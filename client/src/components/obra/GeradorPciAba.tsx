@@ -64,8 +64,8 @@ const botaoSec = "border-[#C9A961]/40 text-[#C9A961] hover:bg-[#C9A961]/10";
 const brl = (v: number, casas = 2) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
 /**
- * Total editável do "Resumo dos custos" (EPIC-030 S-4): aplica ao sair do campo ou no Enter, nunca a cada tecla. Se o valor for recusado,
- * o campo volta ao total atual (a `chave` remonta o campo).
+ * Total editável do "Resumo dos custos" (EPIC-030 S-4): aplica ao sair do campo ou no Enter, nunca a cada tecla. Depois de aplicar (ou recusar),
+ * o campo é remontado pela `chave` e mostra o total que de fato ficou.
  */
 function TotalEditavel({ rotulo, valor, onAplicar }: { rotulo: string; valor: number; onAplicar: (v: number | null) => boolean }) {
   const [chave, setChave] = useState(0);
@@ -75,7 +75,10 @@ function TotalEditavel({ rotulo, valor, onAplicar }: { rotulo: string; valor: nu
       onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
       onBlurValue={(v) => {
         if (v !== null && Math.abs(v - exibido) < 0.005) return;
-        if (!onAplicar(v)) setChave((k) => k + 1);
+        // remonta sempre: recusado volta ao total atual; aceito mostra o total que de fato ficou (pode ser o mais próximo
+        // possível com o BDI, ou até o mesmo de antes — sem isso o campo ficaria mostrando o número digitado)
+        onAplicar(v);
+        setChave((k) => k + 1);
       }} />
   );
 }
