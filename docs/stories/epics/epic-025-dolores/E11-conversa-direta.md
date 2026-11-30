@@ -327,6 +327,24 @@ silenciar aviso (10 tipos × 2 direções), aceitar grupo e funções misturadas
 - Atrito conhecido (pede "pode" a mais): "por favor" no meio do pedido, cliente chamado Dolores, "posvenda" junto, "para de responder
   no grupo…", avisos cujo nome divide palavras com outro tipo.
 
+## Usabilidade (30/11/2026) — cortesia e "só o da …" na confirmação pelo nome
+
+Atrito relatado no portão final de segurança (PASS): "pode o da Emily, por favor" e "pode só o da Emily" pediam um "pode" a mais
+("por"/"favor" não estão na identidade do item; "só" está em `RESTRITIVAS`). Palavras do dono: "Eu não quero ter que decorar comandos".
+
+- `lerConfirmacaoNomeadaSemCortesia` (shared/dolores/ordem-direta.ts): retira, ANTES das travas, (1) cortesia de uma lista FECHADA
+  ("por favor", "por gentileza", "tá bom", "pfv", "pf", "obrigado", "obrigada", "valeu"; "tá" sozinho só no fim) como EXPRESSÃO
+  INTEIRA e só nas PONTAS da frase (até 3); (2) UMA restrição "só/somente/apenas" logo depois da palavra que confirma ("pode só o da…")
+  ou no começo com a confirmação no fim ("só o da … pode"), e só se a palavra seguinte começa o alvo (o/a/do/da/de). O que sobra passa
+  por `lerConfirmacaoNomeada` inteira (negação, exclusão, condição, tempo, verbo de ordem, tipo, 6 palavras). Restrição + "todos" → nada.
+  Um "por" solto, "favor" sozinho, cortesia no meio ou "os" depois do "só" não saem — a frase segue recusada como antes. "ok" já confirma.
+- whatsapp.ts: a leitura COMUM é tentada primeiro; a sem cortesia só se a comum não confirmou nada (falha no meio → não tenta a segunda).
+- pendencia.ts (`tratarConfirmacaoNomeada`): a identidade ganha — palavra retirada que aparece na identidade de QUALQUER item mostrado
+  e esperando → esta leitura não confirma (ex.: cliente "João Valeu Pereira" mostrado → "pode o da Emily, valeu" não executa nada).
+- Intactos: um item só (empate → nada), toda palavra restante na identidade, proposta mostrada e não vencida, mensagem escrita depois
+  da pergunta, sério só com "confirmo" (a cortesia não muda o tipo), tetos 20/30, áudio/anexo e grupo/cliente nunca confirmam.
+- Testes: bloco "E11 — cortesia e \"só o da …\"" no e11-conversa-direta (tabelas de frases que passam/recusam + 7 cenários pelo webhook).
+
 ## Critérios de aceite
 
 - [x] AC1 — "Grupo AA7W aceitar" com nome que bate com UM cliente → aceito e ligado, uma linha, sem pergunta e sem a IA.
@@ -399,6 +417,7 @@ regra nova (feito na hora) e, quando a propriedade era de contaminação, o text
   `server/dolores/c5-e1-voz.test.ts`.
 
 ## Change Log
+- 30/11/2026 — @dev (Dex): usabilidade — cortesia (lista fechada, nas pontas) e "só/somente/apenas o da …" na confirmação pelo nome; leitura comum primeiro; identidade ganha; tabelas e webhook no e11.
 - 24/11/2026 — @qa (Quinn): portão de segurança E11, 13ª rodada — CONCERNS, sem brecha real. @dev: c1, c2, c4, c5 fechados.
 - 24/11/2026 — @dev (Dex): portão de segurança E11, 12ª rodada (T1 e 4 pontos baixos) corrigido; regressões no e11.
 - 24/11/2026 — @dev (Dex): portão de segurança E11, 11ª rodada (R1–R4) corrigido; regressões no e11.
