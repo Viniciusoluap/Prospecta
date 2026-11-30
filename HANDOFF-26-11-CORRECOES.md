@@ -94,3 +94,21 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
 4. Dono: confirmar a PCI no Excel (sem "reparo") e na CAIXA. PCI #345 e Dolores E11 #341 já estão em produção.
 5. Ressalvas baixas em aberto: PCI (uid único, tabela do grupo, validador com CONTINUE), E11 (`grupos-decisao.ts:235`, "pode só o da …") e a
    nota do limite conhecido na story S-2 do Drive.
+1. Conferir a produção da Vercel READY para `8f6692f` e, depois de uma execução do cron da tarde, as contagens em `nomesDrive`.
+2. Portão de QA sobre `64e3a0a..5531076`; com PASS e um dia de contagens coerentes, passo a passo ao dono para cadastrar
+   `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel (Settings › Environment Variables) e redeploy.
+3. Dono: confirmar a PCI no Excel (sem "reparo") e na CAIXA. PCI #345 e Dolores E11 #341 já estão em produção.
+4. Ressalvas baixas em aberto: PCI (uid único, tabela do grupo, validador com CONTINUE) e E11 (`grupos-decisao.ts:235`, "pode só o da …").
+
+## 30/11/2026 — PCI .xls com valores errados no iPad [EPIC-030 S-3]
+Ramo LOCAL `pci-xls-valores` (pasta `/home/user/Prospecta-pci-xls`), sem push. Story: `docs/stories/epics/epic-030-pci-correcoes-24-11/S-3-xls-valores-em-cache.md`.
+- **Causa:** as fórmulas do .xls guardavam o resultado do modelo (70.000 / 127.118,64 / 150.000 / 220.000); o iPad mostra o cache, o Excel
+  e o PDF recalculam. 1.430 de 5.190 fórmulas divergiam.
+- **Feito:** `server/caixa/biff8-cache.ts` grava o resultado recalculado de todas as fórmulas (5.189/5.190; fica `Calculos_Cronograma!D7`);
+  avaliador com OFFSET/DAYS360/LARGE/SMALL/COUNTIF/TEXT "0000"/datas de 1900; leitura do STRING na célula-mãe de fórmula compartilhada;
+  formatador arredonda o meio centavo como o Excel (171.000,00, não 170.999,99).
+- **Testes (a) automáticos:** 19 arquivos / 215 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK; conferência
+  com o LibreOffice (recalcular tudo) 5.213/5.219 iguais (diferenças explicadas na story). **(b) manuais:** nenhum. **(c) produção:** abrir a
+  PCI gerada de novo no iPad (app Arquivos) e conferir o Resumo dos custos e o cronograma; confirmar no Excel.
+- **Pendente:** portão de QA, PR e publicação; medição/PLS fica sem o recálculo geral (ver "Fora desta story" na S-3).
+- **Próximo passo:** @qa revisar o ramo `pci-xls-valores`; @devops abrir o PR.

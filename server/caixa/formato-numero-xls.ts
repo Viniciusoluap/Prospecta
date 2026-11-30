@@ -267,6 +267,29 @@ function preencherInteiro(tokens: Token[], inteiro: string, milhar: boolean): st
   return saida;
 }
 
+/**
+ * `toFixed` como o Excel: arredonda o número com 15 dígitos significativos e meio para cima em decimal (S-3 do EPIC-030).
+ * `toFixed` puro arredonda o binário: 170.999,995 (= 144.915,25 × 1,18) vira 170999,99 e 1,005 vira 1,00; o Excel mostra 171.000,00 e 1,01.
+ */
+export function fixarComoExcel(abs: number, nDec: number): string {
+  const n = Number(abs.toPrecision(15));
+  const txt = String(n);
+  if (/e/i.test(txt)) return n.toFixed(nDec);
+  const [int, dec = ""] = txt.split(".");
+  if (dec.length <= nDec) return nDec ? `${int}.${dec.padEnd(nDec, "0")}` : int;
+  // dígitos em decimal (sem binário): soma 1 na última casa se o próximo dígito for 5 ou mais
+  const digitos = (int + dec.slice(0, nDec)).split("").map(Number);
+  if (Number(dec[nDec]) >= 5) {
+    let k = digitos.length - 1;
+    while (k >= 0 && digitos[k] === 9) digitos[k--] = 0;
+    if (k >= 0) digitos[k]++;
+    else digitos.unshift(1);
+  }
+  const s = digitos.join("");
+  const nInt = s.length - nDec;
+  return nDec ? `${s.slice(0, nInt)}.${s.slice(nInt)}` : s;
+}
+
 function formatarNumeroSecao(tokens: Token[], v: number): TextoFormatado {
   if (tokens.some((t) => t.t === "geral")) {
     const partes = tokens.map((t) => (t.t === "geral" ? formatoGeral(v) : t.t === "lit" ? t.v : ""));
@@ -294,7 +317,7 @@ function formatarNumeroSecao(tokens: Token[], v: number): TextoFormatado {
     expoente = Math.floor(Math.log10(Math.abs(x))) - (nInt - 1);
     x /= Math.pow(10, expoente);
   }
-  const arred = Math.abs(x).toFixed(nDec);
+  const arred = fixarComoExcel(Math.abs(x), nDec);
   let [inteiro, frac = ""] = arred.split(".");
   if (Number(arred) === 0 && x !== 0 && nDec === 0) inteiro = "0";
   // inteiro
