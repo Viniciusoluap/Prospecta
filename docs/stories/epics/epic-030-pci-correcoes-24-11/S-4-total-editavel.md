@@ -54,3 +54,12 @@ sugerida em `server/caixa/formato-numero-xls.ts`: `Number(x.toPrecision(15))` an
   `TotalEditavelPci`
 - `client/src/components/obra/GeradorPciAba.tsx` — `TotalEditavel`, resumo editável, frase da base
 - `server/pci-total-editavel.test.ts`
+
+## Change Log
+
+- 30/11/2026 — @dev (Dex): o BDI dos textos da PCI passa a aparecer como está guardado (`percentualBdiPci` em `shared/pci-gerador.ts`:
+  pt-BR, no mínimo 2 casas, até 6 casas, sem resíduo de ponto flutuante — 18,125 → "18,125"; 18 → "18,00"; 149,9999 → "149,9999").
+  Alinhados os três lugares que arredondavam a 2 casas: o aviso de `editarTotalPci` ("Com o BDI de 18,125%…", antes "18,13%"), a
+  pendência de BDI acima do limite em `pendenciasPci` (18,001% aparecia "18,00% ultrapassa o limite de 18%") e a linha "BDI (x%)" do
+  resumo em `GeradorPciAba.tsx`. Os demais percentuais (etapas/curvas do cronograma) seguem em 2 casas, que é o formato da planilha.
+  +12 testes em `server/pci-total-editavel.test.ts` (38/38); suítes PCI 190/190; tsc limpo; `vite build` ok.
