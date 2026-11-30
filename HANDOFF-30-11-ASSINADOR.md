@@ -27,6 +27,8 @@
 - **Testes:** (a) automáticos — tsc limpo, `vite build` ok, `server/juridico-assinador.test.ts` 24/24, 15 suítes do Jurídico (236 testes) no QA.
   (b) manuais — nenhum em aparelho real. (c) pendentes em produção — o dono: toque/arrasto e download no iPad (Safari); abrir o PDF assinado
   no Adobe Reader e no VALIDAR do ITI com um A1 real.
-- **Em aberto (baixa):** certificado removido em OUTRA aba continua utilizável no Assinador até recarregar a tela (reler no IndexedDB antes de
-  assinar); PDF linearizado e PDF certificado com DocMDP não testados.
-- **Próximo passo exato:** conferir a produção READY para `5faa97f`; ouvir do dono o teste no iPad e no validador.
+- **Fechado (30/11, ramo `fix-assinador-aviso`, commit local):** certificado removido/trocado/com senha esquecida em OUTRA aba — o Assinador
+  relê o IndexedDB antes de assinar (`conferirAntesDeAssinar`) e ao voltar à aba (`visibilitychange`/`focus`). `server/juridico-assinador.test.ts`
+  31/31; 14 suítes do Jurídico 212/212; tsc limpo; `vite build` ok. Não verificado: duas abas reais no iPad/computador.
+- **Em aberto (baixa):** PDF linearizado e PDF certificado com DocMDP não testados.
+- **Próximo passo exato:** portão de QA + push/PR do ramo `fix-assinador-aviso` (pelo orquestrador); depois ouvir do dono o teste no iPad e no validador.

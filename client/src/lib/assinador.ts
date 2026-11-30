@@ -79,6 +79,50 @@ export function situacaoCertificado(c: Pick<CertificadoSalvo, "inicio" | "vencim
   catch (e) { return { usavel: false, texto: e instanceof Error ? e.message : "Certificado fora da validade." }; }
 }
 
+/**
+ * Marca da senha salva de um certificado: muda quando a senha é guardada de novo (iv novo) e vira "" quando é esquecida.
+ * A tela só refaz a leitura da senha quando esta marca muda, para não apagar o que a pessoa digitou ao trocar de aba.
+ */
+export function marcaDaSenhaSalva(c: Pick<CertificadoSalvo, "id" | "senhaSalva"> | undefined): string {
+  return c?.senhaSalva ? `${c.id}:${Array.from(c.senhaSalva.iv).join(",")}` : "";
+}
+
+export const MSG_CERTIFICADO_REMOVIDO = "Este certificado foi removido deste navegador. Escolha outro.";
+export const MSG_SENHA_ESQUECIDA = "A senha salva deste certificado foi apagada neste navegador. Digite a senha para continuar.";
+
+/**
+ * Seleção depois de reler a lista (aba voltou a ficar visível, ou antes de assinar). Mantém o certificado escolhido se ele
+ * ainda existe; se foi removido em outra aba, a seleção fica vazia e a tela avisa (`removido`). Sem seleção anterior
+ * (primeira leitura), escolhe o padrão utilizável, ou o primeiro utilizável.
+ */
+export function selecaoAposAtualizar(rows: CertificadoSalvo[], atual: string, agora = new Date()): { id: string; removido: boolean } {
+  if (atual) return rows.some(c => c.id === atual) ? { id: atual, removido: false } : { id: "", removido: true };
+  const usaveis = rows.filter(c => situacaoCertificado(c, agora).usavel);
+  return { id: usaveis.find(c => c.padrao)?.id || usaveis[0]?.id || "", removido: false };
+}
+
+export type ConferenciaAntesDeAssinar =
+  | { ok: true; cert: CertificadoSalvo; usarSenhaSalva: boolean }
+  | { ok: false; motivo: "removido" | "indisponivel" | "senha"; mensagem: string };
+
+/**
+ * Conferência feita IMEDIATAMENTE antes de assinar, sobre o registro RELIDO do armazenamento do navegador (nunca o objeto da
+ * memória da tela, que pode estar velho se outra aba removeu, trocou ou esqueceu a senha do certificado):
+ * - certificado não existe mais → recusa (`removido`);
+ * - existe → usa o registro relido e reconfere a validade agora (vencido depois de carregado → recusa);
+ * - a senha da memória só vale se a pessoa a digitou nesta tela, ou se a senha salva continua existindo (nesse caso a tela
+ *   relê a senha salva do registro novo — `usarSenhaSalva`); senha salva esquecida em outra aba → pede de novo.
+ */
+export function conferirAntesDeAssinar(relidos: CertificadoSalvo[], id: string, senhaDigitadaAqui: boolean, agora = new Date()): ConferenciaAntesDeAssinar {
+  const cert = id ? relidos.find(c => c.id === id) : undefined;
+  if (!cert) return { ok: false, motivo: "removido", mensagem: MSG_CERTIFICADO_REMOVIDO };
+  const situacao = situacaoCertificado(cert, agora);
+  if (!situacao.usavel) return { ok: false, motivo: "indisponivel", mensagem: situacao.texto };
+  if (senhaDigitadaAqui) return { ok: true, cert, usarSenhaSalva: false };
+  if (!cert.senhaSalva) return { ok: false, motivo: "senha", mensagem: MSG_SENHA_ESQUECIDA };
+  return { ok: true, cert, usarSenhaSalva: true };
+}
+
 /** Maior escala com a qual a marca cabe na página; `null` se nem a menor marca aceita cabe. */
 function escalaMaxima(pagina: Pick<PaginaPdf, "largura" | "altura">) {
   const cabe = Math.min(ESCALA_ASSINADOR.max, pagina.largura / MARCA_ASSINADOR.w, pagina.altura / MARCA_ASSINADOR.h);
