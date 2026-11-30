@@ -69,7 +69,7 @@ export function paginaDoAtalho(atalho: Atalho, total: number): number {
 /** Nome do download: nome original + "-assinado.pdf" (sem repetir o sufixo quando o arquivo já foi assinado aqui). */
 export function nomeAssinado(original: string): string {
   const semCaminho = original.split(/[\\/]/).pop() || "";
-  let base = semCaminho.replace(/\.pdf$/i, "").split("").filter(ch => ch.charCodeAt(0) >= 32 && !'<>:"|?*'.includes(ch)).join("").replace(/\s+/g, " ").trim().slice(0, 150);
+  let base = semCaminho.replace(/\.pdf$/i, "").split("").filter(ch => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127 && !/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/.test(ch) && !'<>:"|?*'.includes(ch)).join("").replace(/\s+/g, " ").trim().slice(0, 150);
   base = base.replace(/-assinado$/i, "");
   return `${base || "documento"}-assinado.pdf`;
 }

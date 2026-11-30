@@ -69,7 +69,7 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
   // Prévia: o pdf.js desenha a página já girada pelo /Rotate, como em qualquer leitor.
   useEffect(() => {
     setPdf(undefined); if (!arquivo) return;
-    let cancelado = false; const task = getDocument({ data: arquivo.bytes.slice() });
+    let cancelado = false; const task = getDocument({ data: arquivo.bytes.slice(), enableXfa: false });
     task.promise.then(p => { if (!cancelado) setPdf(p); }).catch(() => { if (!cancelado) setErro("Não foi possível exibir este PDF."); });
     return () => { cancelado = true; void task.destroy(); };
   }, [arquivo]);
@@ -106,8 +106,12 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const lidas = await lerPdfParaAssinar(bytes);
-      const ultima = paginaDoAtalho("ultima", lidas.length);
-      setPaginas(lidas); setIndice(ultima); setCaixa(caixaInicial(lidas[ultima]));
+      // abre na última página; se a marca não couber nela (página minúscula), na última em que couber
+      let ultima = paginaDoAtalho("ultima", lidas.length);
+      let inicial: ReturnType<typeof caixaInicial> | undefined;
+      for (let i = ultima; i >= 0 && !inicial; i--) { try { inicial = caixaInicial(lidas[i]); ultima = i; } catch { /* tenta a anterior */ } }
+      if (!inicial) inicial = caixaInicial(lidas[ultima]); // nenhuma página comporta a marca: a mensagem do erro explica
+      setPaginas(lidas); setIndice(ultima); setCaixa(inicial);
       setArquivo({ nome: file.name, bytes, assinaturas: 0 });
     } catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível abrir este PDF."); if (entrada.current) entrada.current.value = ""; }
     finally { setOcupado(false); }
