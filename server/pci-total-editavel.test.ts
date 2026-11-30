@@ -7,7 +7,7 @@ import { gerarPlanilhaPci } from "./caixa/pci-gerador.js";
 import { gerarPdfFielPci } from "./caixa/pci-pdf-fiel.js";
 import {
   ABA_PROPOSTA_PCI, calcularTotaisPci, diferencaProducaoImovelPci, editarTotalPci, formularioPciVazio, normalizarFormularioPci,
-  reescalarServicosPci, valorExibidoComoPlanilhaPci, type FormularioPci, type ResultadoTotalEditavelPci,
+  pendenciasPci, percentualBdiPci, reescalarServicosPci, valorExibidoComoPlanilhaPci, type FormularioPci, type ResultadoTotalEditavelPci,
 } from "../shared/pci-gerador.js";
 
 const MODELO = new Uint8Array(readFileSync(new URL("./caixa/__fixtures__/pci-modelo-anonimo.xls", import.meta.url)));
@@ -261,5 +261,36 @@ describe("Codex #349: terreno com fração de centavo (PCI importada)", () => {
       if (r.aviso === null) expect(mostrado).toBe(alvo);
       else expect(Math.abs(mostrado - alvo)).toBeLessThanOrEqual(0.02);
     }
+  });
+});
+
+describe("BDI mostrado como está guardado (aviso e pendência, 30/11/2026)", () => {
+  it.each([
+    [18.125, "18,125"], [18, "18,00"], [18.5, "18,50"], [149.9999, "149,9999"], [18.125000000001, "18,125"], [17.3333333, "17,333333"],
+    [0, "0,00"], [22.5075, "22,5075"], [1234.5, "1.234,50"],
+  ])("%s → %s", (v, esperado) => {
+    expect(percentualBdiPci(v)).toBe(esperado);
+  });
+
+  it("o aviso do total que não fecha mostra 18,125% (e não 18,13%)", () => {
+    const f = { ...casoDoPrint(), campos: { ...casoDoPrint().campos, bdi: 18.125 } } as FormularioPci;
+    let avisos = 0;
+    for (let alvo = 171000; alvo < 171000.5 && avisos < 1; alvo = Math.round((alvo + 0.01) * 100) / 100) {
+      const r = editarTotalPci(f, "servicosComBdi", alvo);
+      if (!r.ok || !r.aviso) continue;
+      avisos++;
+      expect(r.aviso).toContain("Com o BDI de 18,125%,");
+      expect(r.aviso).not.toContain("18,13%");
+    }
+    expect(avisos).toBe(1);
+  });
+
+  it("a pendência de BDI acima do limite não mostra 18,001% como 18,00%", () => {
+    const f = casoDoPrint();
+    f.campos.executor = "Construtora";
+    f.campos.bdi = 18.001;
+    f.campos.justificativaIncidencias = null;
+    const p = pendenciasPci(f).find((x) => x.startsWith("BDI de"));
+    expect(p).toContain("BDI de 18,001% ultrapassa o limite de referência (18%)");
   });
 });

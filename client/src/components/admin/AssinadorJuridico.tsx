@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { toast } from "sonner";
@@ -10,8 +10,8 @@ import { bytesBase64 } from "@/lib/juridico-arquivos";
 import { guardarSenha, listarCertificados, recuperarSenha, type CertificadoSalvo } from "@/lib/certificados-digitais";
 import { layoutDaMarca, linhasDaMarca } from "@/lib/marca-assinatura";
 import {
-  ESCALA_ASSINADOR, assinarNoAssinador, caixaInicial, centralizarEm, escalaDaCaixaNaTela, lerPdfParaAssinar, levarParaPagina,
-  limitarEscala, nomeAssinado, paginaDoAtalho, posicionarCaixa, redimensionar, situacaoCertificado, validarArquivoPdf,
+  ESCALA_ASSINADOR, MSG_CERTIFICADO_REMOVIDO, MSG_SENHA_ESQUECIDA, assinarNoAssinador, caixaInicial, centralizarEm, conferirAntesDeAssinar,
+  escalaDaCaixaNaTela, lerPdfParaAssinar, levarParaPagina, limitarEscala, marcaDaSenhaSalva, nomeAssinado, selecaoAposAtualizar, paginaDoAtalho, posicionarCaixa, redimensionar, situacaoCertificado, validarArquivoPdf,
   type CaixaNaTela, type PaginaPdf,
 } from "@/lib/assinador";
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -48,24 +48,39 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
   const canvas = useRef<HTMLCanvasElement>(null), area = useRef<HTMLDivElement>(null), entrada = useRef<HTMLInputElement>(null);
   const arraste = useRef<{ dx: number; dy: number } | null>(null);
   const caixaRef = useRef(caixa); caixaRef.current = caixa;
+  const selecionadoRef = useRef(selecionado); selecionadoRef.current = selecionado;
 
   const cert = certificados.find(c => c.id === selecionado);
   const situacao = cert ? situacaoCertificado(cert) : null;
   const pagina = paginas[indice];
 
-  useEffect(() => {
-    void listarCertificados(owner).then(rows => {
-      setCertificados(rows);
-      const usaveis = rows.filter(c => situacaoCertificado(c).usavel);
-      setSelecionado(usaveis.find(c => c.padrao)?.id || usaveis[0]?.id || "");
-    }).catch(e => setErro(e instanceof Error ? e.message : "Não foi possível ler os certificados deste navegador."));
+  /** Relê os certificados deste navegador (outra aba pode ter removido, trocado ou esquecido a senha), mantendo a seleção. */
+  const atualizarLista = useCallback(async () => {
+    const rows = await listarCertificados(owner);
+    setCertificados(rows);
+    const nova = selecaoAposAtualizar(rows, selecionadoRef.current);
+    setSelecionado(nova.id);
+    if (nova.removido) setErro(MSG_CERTIFICADO_REMOVIDO);
+    return rows;
   }, [owner]);
-  // Senha salva neste aparelho: usada sem perguntar. Fica só na memória desta tela.
+  useEffect(() => {
+    selecionadoRef.current = "";
+    void atualizarLista().catch(e => setErro(e instanceof Error ? e.message : "Não foi possível ler os certificados deste navegador."));
+  }, [atualizarLista]);
+  // A aba voltou a ficar visível ou ganhou foco: relê a lista (o certificado pode ter sido removido em outra aba).
+  useEffect(() => {
+    const reler = () => { if (document.visibilityState === "visible") void atualizarLista().catch(() => { /* a próxima assinatura relê de novo */ }); };
+    document.addEventListener("visibilitychange", reler); window.addEventListener("focus", reler);
+    return () => { document.removeEventListener("visibilitychange", reler); window.removeEventListener("focus", reler); };
+  }, [atualizarLista]);
+  // Senha salva neste aparelho: usada sem perguntar. Fica só na memória desta tela. Só é relida quando muda o certificado
+  // ou a senha salva dele (guardada de novo / esquecida em outra aba) — reler a lista não apaga o que foi digitado aqui.
+  const marcaSenha = marcaDaSenhaSalva(cert);
   useEffect(() => {
     let ativa = true; setSenha(""); setLembrada(false);
     if (cert) void recuperarSenha(cert).then(s => { if (ativa && s) { setSenha(s); setLembrada(true); } });
     return () => { ativa = false; };
-  }, [selecionado, certificados]);
+  }, [selecionado, marcaSenha]);
   // Prévia: o pdf.js desenha a página já girada pelo /Rotate, como em qualquer leitor.
   useEffect(() => {
     setPdf(undefined); if (!arquivo) return;
@@ -154,13 +169,28 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
     if (!arquivo || !cert || !caixa || !pagina || !situacao?.usavel || !senha) return;
     setOcupado(true); setErro("");
     try {
-      // Senha digitada agora: confere e guarda cifrada neste aparelho (o mesmo fluxo do contrato); depois não pergunta mais.
-      if (!lembrada) { await guardarSenha(cert, senha); setLembrada(true); }
+      // Relê o certificado no armazenamento do navegador AGORA: o objeto da memória pode estar velho (outra aba removeu,
+      // trocou ou esqueceu a senha). Assina só com o registro relido.
+      const conferencia = conferirAntesDeAssinar(await atualizarLista(), cert.id, !lembrada);
+      if (!conferencia.ok) {
+        if (conferencia.motivo === "senha") { setLembrada(false); setSenha(""); }
+        setErro(conferencia.mensagem); return;
+      }
+      const relido = conferencia.cert;
+      let senhaUsada = senha;
+      if (conferencia.usarSenhaSalva) {
+        const salva = await recuperarSenha(relido);
+        if (!salva) { setLembrada(false); setSenha(""); setErro(MSG_SENHA_ESQUECIDA); return; }
+        senhaUsada = salva;
+      } else {
+        // Senha digitada agora: confere e guarda cifrada neste aparelho (o mesmo fluxo do contrato); depois não pergunta mais.
+        await guardarSenha(relido, senhaUsada); setLembrada(true);
+      }
       const montar = async (certificado: Uint8Array, atual: Uint8Array[]) => {
         try { return (await cadeia.mutateAsync({ certificado: bytesBase64(certificado), cadeia: atual.map(bytesBase64) })).intermediarios.map(base64Bytes); }
         catch { return []; }
       };
-      const { bytes } = await assinarNoAssinador(arquivo.bytes, cert, senha, indice, caixa, montar);
+      const { bytes } = await assinarNoAssinador(arquivo.bytes, relido, senhaUsada, indice, caixa, montar);
       baixar(bytes, nomeAssinado(arquivo.nome));
       const assinaturas = arquivo.assinaturas + 1;
       // Próxima assinatura sai sobre este arquivo já assinado (atualização incremental: a anterior continua válida).

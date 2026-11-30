@@ -8,9 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDF, PdfArray, PdfDict, PdfNumber, PdfRef } from "@libpdf/core";
 import { Certificate } from "pkijs";
-import { abrirCertificado, importarCertificado, type CertificadoSalvo } from "../client/src/lib/certificados-digitais";
+import { abrirCertificado, esquecerSenha, importarCertificado, listarCertificados, recuperarSenha, removerCertificado, type CertificadoSalvo } from "../client/src/lib/certificados-digitais";
 import {
-  ESCALA_ASSINADOR, MARCA_ASSINADOR, MAX_PDF_ASSINADOR, assinarNoAssinador, caixaInicial, caixaParaPosicao, centralizarEm,
+  ESCALA_ASSINADOR, MARCA_ASSINADOR, MAX_PDF_ASSINADOR, MSG_CERTIFICADO_REMOVIDO, MSG_SENHA_ESQUECIDA, assinarNoAssinador, caixaInicial,
+  caixaParaPosicao, centralizarEm, conferirAntesDeAssinar, marcaDaSenhaSalva, selecaoAposAtualizar,
   dimensoesNaTela, escalaDaCaixaNaTela, lerPdfParaAssinar, levarParaPagina, limitarEscala, nomeAssinado, paginaDoAtalho,
   posicionarCaixa, redimensionar, situacaoCertificado, validarArquivoPdf, type CaixaNaTela, type PaginaPdf,
 } from "../client/src/lib/assinador";
@@ -304,5 +305,83 @@ describe("assinador — assinatura de ponta a ponta", () => {
       const tudo = espioes.flatMap(s => s.mock.calls.flat().map(x => { try { return typeof x === "string" ? x : JSON.stringify(x); } catch { return String(x); } })).join("\n");
       expect(tudo).not.toContain(SENHA); expect(tudo).not.toContain("senha-errada-secreta");
     } finally { espioes.forEach(s => s.mockRestore()); }
+  }, 60_000);
+});
+
+// Pendência de 30/11/2026: o certificado removido, trocado ou com a senha esquecida em OUTRA aba não pode continuar sendo usado
+// pelo objeto que ficou na memória do Assinador. Antes de assinar, a tela relê o armazenamento e decide por `conferirAntesDeAssinar`.
+describe("assinador — certificado relido antes de assinar (outra aba)", () => {
+  const OWNER = 777;
+  const reexportar = (nome: string, senha: string) => {
+    execFileSync("openssl", ["pkcs12", "-export", "-inkey", join(dir, `${nome}.key`), "-in", join(dir, `${nome}.pem`), "-out", join(dir, `${nome}-nova.pfx`), "-passout", `pass:${senha}`]);
+    return new File([readFileSync(join(dir, `${nome}-nova.pfx`))], `${nome}-nova.pfx`);
+  };
+  const base = (extra: Partial<CertificadoSalvo> = {}): CertificadoSalvo => ({
+    id: "abc", fingerprint: "abc", titular: "T", documento: "", emissor: "E", serial: "1", inicio: "2020-01-01T00:00:00.000Z",
+    vencimento: "2099-01-01T00:00:00.000Z", owner: OWNER, nomeArquivo: "a.pfx", padrao: true, salt: new Uint8Array(16), iv: new Uint8Array(12),
+    protegido: new ArrayBuffer(8), senhaSalva: { iv: new Uint8Array([1, 2, 3]), data: new ArrayBuffer(4) }, ...extra,
+  });
+
+  it("removido em outra aba → recusa com a mensagem clara (lista sem ele)", () => {
+    expect(conferirAntesDeAssinar([], "abc", false)).toEqual({ ok: false, motivo: "removido", mensagem: MSG_CERTIFICADO_REMOVIDO });
+    expect(conferirAntesDeAssinar([base({ id: "outro" })], "abc", true)).toMatchObject({ ok: false, motivo: "removido" });
+    expect(conferirAntesDeAssinar([base()], "", true)).toMatchObject({ ok: false, motivo: "removido" });
+    expect(MSG_CERTIFICADO_REMOVIDO).toBe("Este certificado foi removido deste navegador. Escolha outro.");
+  });
+  it("trocado (reimportado) → usa o registro RELIDO, não o da memória", () => {
+    const relido = base({ salt: new Uint8Array(16).fill(9), nomeArquivo: "novo.pfx" });
+    const r = conferirAntesDeAssinar([relido], "abc", false);
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(r.cert).toBe(relido); expect(r.usarSenhaSalva).toBe(true); }
+  });
+  it("vencido depois de carregado → recusa na hora de assinar (validade reconferida agora)", () => {
+    const relido = base({ vencimento: "2026-12-01T00:00:00.000Z" });
+    expect(conferirAntesDeAssinar([relido], "abc", true, new Date("2026-11-30T12:00:00Z")).ok).toBe(true);
+    expect(conferirAntesDeAssinar([relido], "abc", true, new Date("2026-12-01T00:00:00Z"))).toMatchObject({ ok: false, motivo: "indisponivel", mensagem: expect.stringContaining("vencido") });
+    expect(conferirAntesDeAssinar([base({ inicio: "2099-01-01T00:00:00.000Z", vencimento: "2100-01-01T00:00:00.000Z" })], "abc", true)).toMatchObject({ ok: false, motivo: "indisponivel" });
+  });
+  it("senha salva esquecida em outra aba → pede a senha de novo; digitada nesta tela → vale", () => {
+    const semSenha = base({ senhaSalva: undefined });
+    expect(conferirAntesDeAssinar([semSenha], "abc", false)).toEqual({ ok: false, motivo: "senha", mensagem: MSG_SENHA_ESQUECIDA });
+    expect(conferirAntesDeAssinar([semSenha], "abc", true)).toMatchObject({ ok: true, usarSenhaSalva: false });
+  });
+  it("reler a lista mantém a seleção se o certificado existe; removido → seleção vazia e aviso; primeira leitura → padrão utilizável", () => {
+    const a = base({ id: "a", padrao: false }), b = base({ id: "b", padrao: true }), vencido = base({ id: "v", padrao: true, vencimento: "2020-01-02T00:00:00.000Z" });
+    expect(selecaoAposAtualizar([a, b], "a")).toEqual({ id: "a", removido: false });
+    expect(selecaoAposAtualizar([b], "a")).toEqual({ id: "", removido: true });
+    expect(selecaoAposAtualizar([a, b], "")).toEqual({ id: "b", removido: false });
+    expect(selecaoAposAtualizar([vencido, a], "")).toEqual({ id: "a", removido: false });
+    expect(selecaoAposAtualizar([], "")).toEqual({ id: "", removido: false });
+  });
+  it("a marca da senha salva só muda quando a senha é guardada de novo ou esquecida (reler não apaga o que foi digitado)", () => {
+    expect(marcaDaSenhaSalva(base())).toBe(marcaDaSenhaSalva(base()));
+    expect(marcaDaSenhaSalva(base({ senhaSalva: { iv: new Uint8Array([4]), data: new ArrayBuffer(1) } }))).not.toBe(marcaDaSenhaSalva(base()));
+    expect(marcaDaSenhaSalva(base({ senhaSalva: undefined }))).toBe("");
+    expect(marcaDaSenhaSalva(undefined)).toBe("");
+    expect(marcaDaSenhaSalva(base())).not.toContain("[object");
+  });
+
+  it("de ponta a ponta no armazenamento do navegador: removido, esquecido e trocado em outra aba", async () => {
+    const original = await pdfCom([A4]);
+    const p = await lerPdfParaAssinar(original);
+    const emMemoria = await importarCertificado(OWNER, empresa, SENHA);
+    // outra aba esquece a senha salva → a tela tinha a senha "lembrada" na memória: precisa pedir de novo
+    await esquecerSenha((await listarCertificados(OWNER)).find(c => c.id === emMemoria.id)!);
+    expect(conferirAntesDeAssinar(await listarCertificados(OWNER), emMemoria.id, false)).toMatchObject({ ok: false, motivo: "senha" });
+    // outra aba reimporta o MESMO certificado com OUTRA senha → assina com o registro relido e a senha salva relida
+    const NOVA = "nova-senha-somente-teste";
+    await importarCertificado(OWNER, reexportar("empresa", NOVA), NOVA);
+    const r = conferirAntesDeAssinar(await listarCertificados(OWNER), emMemoria.id, false);
+    expect(r).toMatchObject({ ok: true, usarSenhaSalva: true });
+    if (!r.ok) throw new Error("esperava ok");
+    expect(Array.from(r.cert.salt)).not.toEqual(Array.from(emMemoria.salt));
+    const senhaRelida = await recuperarSenha(r.cert);
+    expect(senhaRelida).toBe(NOVA);
+    // o objeto velho da memória com a senha velha não abre mais o que está guardado; o relido abre
+    await expect(assinarNoAssinador(original, r.cert, SENHA, 0, caixaInicial(p[0]))).rejects.toThrow("Senha do certificado incorreta.");
+    expect(verificarAssinaturas((await assinarNoAssinador(original, r.cert, senhaRelida!, 0, caixaInicial(p[0]))).bytes)).toBe(1);
+    // outra aba remove → recusa, mesmo com a senha digitada nesta tela
+    await removerCertificado(OWNER, emMemoria.id);
+    expect(conferirAntesDeAssinar(await listarCertificados(OWNER), emMemoria.id, true)).toMatchObject({ ok: false, motivo: "removido", mensagem: MSG_CERTIFICADO_REMOVIDO });
   }, 60_000);
 });

@@ -68,12 +68,28 @@
   página com MediaBox/Rotate/Resources herdados; segunda assinatura com outro certificado mantendo a primeira válida
   (OpenSSL + `conferirAssinaturas`); senha fora de log e de mensagem de erro.
 - Testes existentes do Jurídico/certificados: todos passando. `npx tsc --noEmit` limpo.
+- 30/11/2026 (pendência "outra aba"): +7 testes no mesmo arquivo (31 no total) — `conferirAntesDeAssinar` (removido → recusa;
+  trocado → usa o registro relido; vencido depois de carregado → recusa; senha salva esquecida → pede de novo; senha digitada
+  nesta tela → vale), `selecaoAposAtualizar`, `marcaDaSenhaSalva` e um caso de ponta a ponta no IndexedDB (fake-indexeddb):
+  esquecer a senha, reimportar o mesmo A1 com outra senha (o objeto velho da memória não abre mais; o relido assina) e remover.
+  14 suítes do Jurídico: 212/212.
 
 ## Não verificado
 
 - Toque real no iPad e download no Safari do iPad; validação no Adobe Reader e no VALIDAR/ITI com certificado ICP real.
+- Duas abas reais (iPad/Safari e computador): remover/esquecer a senha em "Certificados digitais" numa aba e assinar na outra.
+  A regra está coberta por testes da função pura e do armazenamento; os eventos `visibilitychange`/`focus` da tela não têm teste
+  de navegador.
 
 ## Change Log
 
 - 30/11/2026 — @dev (Dex): story criada a partir do pedido do dono; InProgress → InReview após implementação e testes
   (aguarda portão de QA antes de publicar).
+- 30/11/2026 — @dev (Dex): pendência "certificado removido em outra aba" fechada. Antes de assinar, o Assinador relê os
+  certificados do navegador (`listarCertificados`) e decide por `conferirAntesDeAssinar` (`client/src/lib/assinador.ts`): removido
+  → "Este certificado foi removido deste navegador. Escolha outro." e a lista é atualizada; existente → assina com o registro
+  RELIDO e reconfere a validade; a senha da memória só vale se foi digitada nesta tela ou se a senha salva continua existindo (aí é
+  relida do registro novo); senha esquecida em outra aba → pede de novo. A lista também é relida quando a aba volta a ficar visível
+  ou ganha foco (`visibilitychange`/`focus`), mantendo a seleção se o certificado ainda existe; a senha só é relida quando muda a
+  senha salva (`marcaDaSenhaSalva`), para não apagar o que foi digitado. Fluxo do contrato sem mudança; nada de senha/chave em
+  log, erro ou servidor.

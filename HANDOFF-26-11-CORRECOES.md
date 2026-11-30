@@ -123,3 +123,22 @@ Ramo `claude/inspiring-feynman-e8rqmc` (em `/home/user/Prospecta`), commit local
 - **Testes (a):** 20 arquivos / 244 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK. **(c):** iPad/Excel como antes.
 - **Próximo passo:** novo portão de QA no PR #349; @devops faz o push.
 
+
+## 30/11/2026 — PCI: Excel com valores recalculados e totais editáveis — PUBLICADO (PR #349)
+- **PR #349 mesclado na `main`** (squash `a1b857e`). Sem migração.
+- **S-3 (queixa do dono: Excel errado no iPad).** Causa confirmada: fórmulas saíam com o resultado em cache do modelo. `server/caixa/biff8-cache.ts`
+  (`gravarResultadosRecalculados`) recalcula e grava o cache de todas as fórmulas; avaliador ampliado (OFFSET, DAYS360, LARGE, SMALL, COUNTIF, TEXT,
+  EDATE, XLOOKUP, operador de intervalo, datas de 1900 como o Excel); `fixarComoExcel` (15 dígitos). Modelo real: 5.184 de 5.190 recalculadas
+  (antes 4.953); ficam de fora 5 `MAX(C38:C0)` (nome "C0" vazio no modelo) e 1 TEXT de data (aba oculta). Fixture: 5.189 de 5.190.
+- **S-4 (pedido do dono: total editável).** Quatro totais do "Resumo dos custos" editáveis (`editarTotalPci` em `shared/pci-gerador.ts`,
+  `TotalEditavel` em `GeradorPciAba.tsx`); o total é conferido pelo mesmo caminho da tela/planilha; sem valor exato → mais próximo COM aviso.
+- **Revisões:** portão de QA em 3 rodadas (FAIL: DATE de 1900 na PLS; FAIL: EDATE em fev/1900 na Repactuação; final CONCERNS, libera).
+  Codex: 4 achados P2 corrigidos; última passada sem achados.
+- **Testes:** (a) automáticos — tsc limpo; 20 arquivos / 248 testes (`server/caixa/*`, `pci-*`, `medicao*`, `pls-fiel-pci`, `caixa-medicao`);
+  QA: cache × LibreOffice em 6 PCIs + cache × o que o Excel gravou no modelo real; 20 mil casos aleatórios dos totais. (b) manuais — nenhum.
+  (c) pendentes em produção — o dono gerar a PCI de novo e abrir o .xls no iPad (app Arquivos), no Excel e anexar na CAIXA.
+- **Em aberto (baixa):** VLOOKUP/HLOOKUP com coluna além da largura e valor inexistente grava `#REF!` onde o Excel grava `#N/D` (só células
+  ocultas: `PLS!BI89`, `Repactuação_Prazo!BS65:BS75`); aviso do total mostra o BDI arredondado a 2 casas; medição/PLS (`medicao-xls.ts`) não
+  recebe o recálculo geral (story própria descrita na S-3); visualizador que não arredonde em 15 dígitos pode mostrar 290.999,99 num empate
+  de meio centavo; ressalvas antigas da PCI (uid único das imagens trocadas, tabela de propriedades do grupo, validador com CONTINUE).
+- **Próximo passo exato:** conferir a produção READY para `a1b857e`; ouvir do dono o resultado no iPad/Excel/CAIXA.

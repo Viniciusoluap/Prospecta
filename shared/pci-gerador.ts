@@ -1648,6 +1648,12 @@ export type ResultadoTotalEditavelPci =
 const centavosPci = (v: number) => Math.round(Number(v.toPrecision(15)) * 100);
 const reaisPci = (centavos: number) => centavos / 100;
 const brlPci = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/**
+ * BDI como está guardado, em pt-BR: no mínimo 2 casas e sem cortar as casas que a PCI guarda (18,125 → "18,125"; 18 → "18,00";
+ * 149,9999 → "149,9999"). O teto de 6 casas só tira o resíduo de ponto flutuante (18,125000000001 → "18,125") — nunca arredonda um
+ * BDI real a 2 casas, o que faria 18,125% parecer 18,13% ou 18,001% parecer 18,00% ("ultrapassa o limite de 18%").
+ */
+export const percentualBdiPci = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 
 /** O valor com 2 casas que a planilha MOSTRA (Excel: 15 algarismos significativos e meio centavo para cima). */
 export function valorExibidoComoPlanilhaPci(v: number): number {
@@ -1729,7 +1735,7 @@ export function editarTotalPci(form: FormularioPci, qual: TotalEditavelPci, valo
   const nome = qual === "producao" ? "custo total de produção" : "custo total de serviços com BDI";
   return {
     ...melhor.r,
-    aviso: `Com o BDI de ${brlPci(bdi)}%, a planilha não chega a R$ ${brlPci(reaisPci(alvo))} com os custos em centavos; ` +
+    aviso: `Com o BDI de ${percentualBdiPci(bdi)}%, a planilha não chega a R$ ${brlPci(reaisPci(alvo))} com os custos em centavos; ` +
       `o ${nome} ficou em R$ ${brlPci(reaisPci(melhor.exibido))}, o valor mais próximo.`,
   };
 }
@@ -1895,7 +1901,7 @@ export function pendenciasPci(form: FormularioPci): string[] {
   if (vazio(form.campos.executor)) p.push("Executor da obra não informado (define o limite do BDI).");
   const limite = limiteBdiPci(form.campos.executor);
   const bdi = numeroPci(form.campos.bdi);
-  if (limite !== null && bdi !== null && bdi > limite && vazio(form.campos.justificativaIncidencias)) p.push(`BDI de ${pct(bdi)} ultrapassa o limite de referência (${limite}%) para ${String(form.campos.executor)}: justifique.`);
+  if (limite !== null && bdi !== null && bdi > limite && vazio(form.campos.justificativaIncidencias)) p.push(`BDI de ${percentualBdiPci(bdi)}% ultrapassa o limite de referência (${limite}%) para ${String(form.campos.executor)}: justifique.`);
   const lng = typeof form.campos.longitude === "string" ? coordenadaPciParaCelula(form.campos.longitude, "lng") : null;
   if (lng && lng.hemisferio !== "W") p.push("Longitude: o modelo da CAIXA só aceita hemisfério W (oeste).");
   return p;
