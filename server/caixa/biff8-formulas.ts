@@ -1136,7 +1136,9 @@ export function edateExcel(ini: number, meses: number): number | ErroXls {
   const a2 = Math.floor(total / 12);
   const m2 = total - a2 * 12 + 1;
   if (a2 < 1900 || a2 > 9999) return ERRO_NUM();
-  const ultimo = a2 === 1900 && m2 === 2 ? 29 : new Date(Date.UTC(a2, m2, 0)).getUTCDate(); // 29/02/1900 fictício do Excel
+  // Fevereiro de 1900 termina no dia 28 para a EDATE: o próprio Excel não usa aqui o 29/02/1900 fictício (EDATE(30;1) = 59 —
+  // conferido com o cache que o Excel gravou no modelo oficial: Repactuação_Prazo!J64; portão de QA do PR #349).
+  const ultimo = new Date(Date.UTC(a2, m2, 0)).getUTCDate();
   return dataExcel(a2, m2, Math.min(d, ultimo));
 }
 

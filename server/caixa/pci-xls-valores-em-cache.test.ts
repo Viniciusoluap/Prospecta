@@ -250,6 +250,8 @@ describe("portão de QA (PR #349): datas, DAYS360, EDATE, XLOOKUP e STRING órf�
     expect(String(edateExcel(10, -2))).toBe("#NUM!");
     // valores que o Excel gravou no modelo oficial com a data de início vazia
     expect(edateExcel(0, 24)).toBe(731);
+    expect(edateExcel(30, 1)).toBe(59); // 28/02/1900, não o 29/02/1900 fictício (Repactuação_Prazo!J64 no cache do Excel)
+    expect(edateExcel(31, 1)).toBe(59);
     expect(edateExcel(30, 2)).toBe(90);
     expect(edateExcel(30, 3)).toBe(121);
   });
