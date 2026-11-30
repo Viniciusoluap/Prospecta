@@ -244,6 +244,29 @@ function normalizarIdsDasFotos(regs: Registro[], g: Uint8Array, fo: number) {
  * deles (achado do Codex no PR #345): os pedaços são juntados antes de ler. Devolve `null` quando o fluxo não fecha certinho
  * (tamanho de registro passando do fim, sobra de bytes) — aí quem chama não pode concluir que uma imagem está sem uso.
  */
+/**
+ * Anota em `usadas` os pib de toda tabela de propriedades (0xF00B, 0xF121, 0xF122) do trecho, entrando nos contêineres.
+ * `false` se o trecho não fecha certinho.
+ */
+function anotarPropriedadesComBid(d: Uint8Array, o: number, fim: number, usadas: Set<number>): boolean {
+  while (o < fim) {
+    if (o + 8 > fim) return false;
+    const h = cabecalho(d, o);
+    const fimDele = o + 8 + h.tam;
+    if (fimDele > fim) return false;
+    if (h.tipo === 0xf00b || h.tipo === 0xf121 || h.tipo === 0xf122) {
+      if (h.inst * 6 > h.tam) return false;
+      for (let j = 0; j < h.inst; j++) {
+        const pid = u16(d, o + 8 + 6 * j);
+        if (pid & 0x4000 && !(pid & 0x8000)) usadas.add(u32(d, o + 8 + 6 * j + 2));
+      }
+    }
+    if (h.ver === 0xf && !anotarPropriedadesComBid(d, o + 8, fimDele, usadas)) return false;
+    o = fimDele;
+  }
+  return true;
+}
+
 function referenciasDeImagens(regs: Registro[]): Set<number> | null {
   const usadas = new Set<number>();
   const pilha: Uint8Array[][] = [];
@@ -257,25 +280,7 @@ function referenciasDeImagens(regs: Registro[]): Set<number> | null {
       d.set(x, p);
       p += x.length;
     }
-    const andar = (o: number, fim: number): boolean => {
-      while (o < fim) {
-        if (o + 8 > fim) return false;
-        const h = cabecalho(d, o);
-        const fimDele = o + 8 + h.tam;
-        if (fimDele > fim) return false;
-        if (h.tipo === 0xf00b || h.tipo === 0xf121 || h.tipo === 0xf122) {
-          if (h.inst * 6 > h.tam) return false;
-          for (let j = 0; j < h.inst; j++) {
-            const pid = u16(d, o + 8 + 6 * j);
-            if (pid & 0x4000 && !(pid & 0x8000)) usadas.add(u32(d, o + 8 + 6 * j + 2));
-          }
-        }
-        if (h.ver === 0xf && !andar(o + 8, fimDele)) return false;
-        o = fimDele;
-      }
-      return true;
-    };
-    if (!andar(0, d.length)) integro = false;
+    if (!anotarPropriedadesComBid(d, 0, d.length, usadas)) integro = false;
   };
   for (const r of regs) {
     if (r.tipo === R.BOF) pilha.push([]);
@@ -317,13 +322,18 @@ export function trocarImagensSemUso(pasta: PastaBiff8): { trocadas: number; byte
   if (!bstore) return nada;
   const usadas = referenciasDeImagens(regs);
   if (!usadas) return nada; // desenho que não dá para ler inteiro: não se conclui que alguma imagem está sem uso
+  // S-5 do EPIC-030: a tabela de propriedades padrão do próprio grupo de desenhos (0xF00B/0xF121/0xF122 dentro do
+  // MSODRAWINGGROUP, fora do BStore) também pode apontar imagem (ex.: preenchimento padrão): essas ficam.
+  if (!anotarPropriedadesComBid(g, 8, 8 + raiz.tam, usadas)) return nada;
   const fbses = filhos(g, bstore.o + 8, bstore.o + 8 + bstore.h.tam);
-  const minimo = montarBlip({ dados: PNG_MINIMO, tipo: "png" });
-  w32(minimo, 32, 0); // cRef 0: nenhuma forma usa
   let trocadas = 0;
   const partes: Uint8Array[] = [g.subarray(0, bstore.o + 8)];
   fbses.forEach((f, i) => {
     const original = g.subarray(f.o, f.o + 8 + f.h.tam);
+    // S-5 do EPIC-030: cada entrada trocada ganha um identificador (uid) próprio — o armazenamento não fica com
+    // várias imagens de mesmo uid (o Excel usa o uid para reconhecer imagens iguais).
+    const minimo = montarBlip({ dados: PNG_MINIMO, tipo: "png" }, createHash("md5").update(PNG_MINIMO).update(`imagem-sem-uso-${i + 1}`).digest());
+    w32(minimo, 32, 0); // cRef 0: nenhuma forma usa
     if (f.h.tipo === 0xf007 && !usadas.has(i + 1) && original.length > minimo.length) {
       partes.push(minimo);
       trocadas++;
@@ -366,9 +376,8 @@ export function normalizarIdsDasFotosDaPasta(pasta: PastaBiff8): void {
 }
 
 /** Registro FBSE + BLIP (foto embutida no armazenamento do arquivo). */
-function montarBlip(img: FotoXls): Uint8Array {
+function montarBlip(img: FotoXls, uid: Uint8Array = createHash("md5").update(img.dados).digest()): Uint8Array {
   const png = img.tipo === "png";
-  const uid = createHash("md5").update(img.dados).digest();
   const blipTam = 17 + img.dados.length;
   const blip = new Uint8Array(8 + blipTam);
   w16(blip, 0, ((png ? 0x6e0 : 0x46a) << 4) | 0);
@@ -477,7 +486,7 @@ export function substituirFotos(pasta: PastaBiff8, nomeAba: string, quadros: Qua
 
   // --- novas fotos no armazenamento (BStore)
   const usar = fotos.slice(0, quadros.length);
-  const blips = usar.map(montarBlip);
+  const blips = usar.map((f) => montarBlip(f));
   const acrescimo = blips.reduce((s, b) => s + b.length, 0);
   let grupoNovo: Uint8Array;
   let primeiroPib: number;
