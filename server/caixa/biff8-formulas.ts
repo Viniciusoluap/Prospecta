@@ -10,6 +10,7 @@
  * quem chamou usa o valor em cache da célula com um aviso.
  */
 import { chaveCelula, ErroXls, type AbaXls, type PlanilhaBiff8, type RegraCondicional, type ValorBruto } from "./biff8-planilha.js";
+import { textoDeDataPtBr } from "./formato-numero-xls.js";
 
 export class NaoSuportado extends Error {}
 
@@ -420,8 +421,15 @@ export class AvaliadorBiff8 {
     const n = this.pasta.nomes[indice - 1];
     if (!n) throw new NaoSuportado("nome definido não encontrado");
     const abaEscopo = n.escopo > 0 ? n.escopo - 1 : 0;
+    // S-5 do EPIC-030: nome definido sem fórmula (o "C0" do modelo oficial) é #NAME? no Excel, e o erro segue para quem o usa
+    // (MAX(C38:C0) grava #NAME? no cache do modelo).
+    if (!n.formula.length) {
+      const erro = new ErroXls("#NAME?");
+      this.nomesAval.set(indice, erro);
+      return erro;
+    }
     const arv = this.montar(n.formula, abaEscopo, null);
-    if (!arv) throw new NaoSuportado(`nome "${n.nome}" vazio`);
+    if (!arv) throw new NaoSuportado(`nome "${n.nome}" com elemento não reconhecido`);
     const aba = this.pasta.abas[abaEscopo];
     const v = this.avaliar(arv, aba, 0, 0);
     this.nomesAval.set(indice, v);
@@ -842,10 +850,13 @@ export class AvaliadorBiff8 {
         const n = Math.trunc(idx);
         const largura = vert ? tab.c2 - tab.c1 + 1 : tab.r2 - tab.r1 + 1;
         if (n < 1) return ERRO_VALOR();
-        if (n > largura) return ERRO_REF();
         const total = vert ? tab.r2 - tab.r1 + 1 : tab.c2 - tab.c1 + 1;
         const chaveEm = (k: number) => (vert ? this.valorCelula(tab.aba, tab.r1 + k, tab.c1) : this.valorCelula(tab.aba, tab.r1, tab.c1 + k));
-        const resultadoEm = (k: number) => {
+        // S-5 do EPIC-030: o Excel procura o valor primeiro e só depois confere a coluna/linha pedida — sem correspondência
+        // dá #N/D mesmo com o índice além da tabela (cache do modelo oficial: PLS!BI89, Repactuação_Prazo!BS65:BS75);
+        // com correspondência e índice além da tabela, #REF!.
+        const resultadoEm = (k: number): ValorBruto => {
+          if (n > largura) return ERRO_REF();
           const v = vert ? this.valorCelula(tab.aba, tab.r1 + k, tab.c1 + n - 1) : this.valorCelula(tab.aba, tab.r1 + n - 1, tab.c1 + k);
           return v === null ? 0 : v;
         };
@@ -1078,16 +1089,27 @@ export class AvaliadorBiff8 {
         return temArg(3) ? A(3) : ERRO_NA();
       }
       case "TEXT": {
-        // Só o formato de zeros ("0000"): não depende do idioma do Excel. Datas ("dd/mm/aa") e separadores mudam com o
-        // idioma de quem abre — ficam como no cache (NaoSuportado) em vez de um texto inventado.
+        // Formato de zeros ("0000") e, desde a S-5 do EPIC-030, formatos de data/hora como o Excel em português grava
+        // ("dd/mm/aa" do modelo da CAIXA; nomes de mês e dia em português). Outros formatos numéricos dependem dos
+        // separadores do idioma de quem digitou: ficam como no cache (NaoSuportado) em vez de um texto inventado.
         const fmt = A(1);
-        if (typeof fmt !== "string" || !/^0+$/.test(fmt)) throw new NaoSuportado("TEXT com formato que depende do idioma");
+        if (fmt instanceof ErroXls) return fmt;
         const v = A(0);
         if (v instanceof ErroXls) return v;
+        if (typeof fmt !== "string") throw new NaoSuportado("TEXT com formato que não é texto");
         const n = this.numero(v);
-        if (n instanceof ErroXls) return n;
-        const r = Math.round(Math.abs(n));
-        return (n < 0 && r !== 0 ? "-" : "") + String(r).padStart(fmt.length, "0");
+        if (n instanceof ErroXls) {
+          if (typeof v === "string") return v; // texto que não é número sai como está (Excel)
+          return n;
+        }
+        if (/^0+$/.test(fmt)) {
+          const r = Math.round(Math.abs(n));
+          return (n < 0 && r !== 0 ? "-" : "") + String(r).padStart(fmt.length, "0");
+        }
+        const data = textoDeDataPtBr(n, fmt);
+        if (data !== null) return data;
+        if (textoDeDataPtBr(0, fmt) !== null) return ERRO_VALOR(); // formato de data com serial negativo ou além de 31/12/9999
+        throw new NaoSuportado("TEXT com formato numérico que depende do idioma");
       }
       default:
         throw new NaoSuportado(`função ${nome} não suportada`);

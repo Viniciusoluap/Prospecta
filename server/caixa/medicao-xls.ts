@@ -3,12 +3,15 @@
  * de uma medição: PLS, Repactuação de Prazo ou Alteração de Projeto.
  *
  * Pedido de 18/10. Só os campos de digitação do modelo são alterados; as
- * fórmulas continuam as originais (o Excel recalcula ao abrir) e os principais
- * resultados também são gravados em cache para quem lê o arquivo sem
- * recalcular.
+ * fórmulas continuam as originais (o Excel recalcula ao abrir). S-5 do EPIC-030
+ * (30/11/2026): no fim, o resultado recalculado de TODAS as fórmulas de todas as
+ * abas vira o cache (o iPad e a prévia do Google mostram o cache), como na PCI.
+ * Exceções em que a fórmula do modelo é trocada por valor (decisão H6 do dono,
+ * datas do Editar Obra): AL79/AL80 e o "% proposto" (AT) da Repactuação.
  */
 import type { DadosAlteracao, DadosMedicaoCaixa, DadosPls, DadosRepactuacao, TipoMedicao } from "../../shared/medicao-caixa.js";
 import { PastaBiff8 } from "./biff8.js";
+import { gravarResultadosRecalculados, resumoParaLog, type RelatorioCache } from "./biff8-cache.js";
 import { substituirFotos, trocarImagensSemUso, type FotoXls, type QuadroFoto } from "./biff8-imagens.js";
 import { ABA_ALTERACAO, ABA_PLS, ABA_REPACTUACAO, isoParaSerial, type DadosPci } from "./pci.js";
 import { curvasPadraoPci, situacaoCurvaPls, situacaoPropostoPls, valorCurvaPci, type CurvasPci, type SituacaoCurvaPls, type SituacaoPropostoPls } from "../../shared/pci-curvas.js";
@@ -184,21 +187,40 @@ export function inicioDaMedicao(e: Pick<EntradaMedicaoCaixa, "pci" | "dados" | "
  * (aferido quando houver, senão o PLS, mantido até a próxima medição) e o
  * "Mês referência" (início + n meses).
  */
-export function curvaDeEvolucao(inicio: string | null, medicoes: MedicaoHistorica[], etapas: number) {
+export function curvaDeEvolucao(inicio: string | null, medicoes: MedicaoHistorica[], etapas: number, ultimaComMes: number = etapas) {
+  // S-5 do EPIC-030: os valores ficam com 2 casas, como são gravados em AF/AJ (a planilha calcula AO/BL com eles).
+  const duas = (v: number | undefined) => (v === undefined ? null : Number(v.toFixed(2)));
   const pls = acumuladoPorEtapa(inicio, medicoes);
   const aferido = acumuladoPorEtapa(inicio, medicoes.filter((m) => m.aferido));
-  const linhas: { etapa: number; pls: number | null; aferido: number | null; adotado: number | null; mes: string | null }[] = [];
-  let adotado: number | null = null;
-  const ultima = Math.max(-1, ...Array.from(pls.keys()));
+  const linhas: { etapa: number; numerada: boolean; pls: number | null; aferido: number | null; adotado: number; mes: string | null }[] = [];
+  let adotado = 0;
   for (let k = 0; k <= etapas; k++) {
-    const vPls = pls.get(k) ?? null;
-    const vAf = aferido.get(k) ?? null;
-    // AO: aferido vazio ou 0 → usa o PLS (mesma regra do modelo).
-    if (vAf !== null && vAf !== 0) adotado = vAf;
-    else if (vPls !== null) adotado = vPls;
-    linhas.push({ etapa: k, pls: vPls, aferido: vAf, adotado: k <= ultima ? adotado ?? 0 : null, mes: inicio ? somarMeses(inicio, k) : null });
+    const vPls = duas(pls.get(k));
+    const vAf = duas(aferido.get(k));
+    // AO95 = IF(OR(AJ="";AJ=0);AF;AJ); AO96… = IF(AND(AF="";AJ="");AO anterior;IF(OR(AJ="";AJ=0);AF;AJ)).
+    // Na planilha o adotado segue até a última linha (etapa 72), mesmo depois da última medição.
+    if (k === 0 || vPls !== null || vAf !== null) adotado = vAf !== null && vAf !== 0 ? vAf : vPls ?? 0;
+    const numerada = k <= ultimaComMes;
+    linhas.push({ etapa: k, numerada, pls: vPls, aferido: vAf, adotado, mes: inicio && numerada ? somarMeses(inicio, k) : null });
   }
   return linhas;
+}
+
+/**
+ * S-5 do EPIC-030: última etapa numerada da curva da PLS (coluna AC, e com ela o "Mês referência" AT = IF(AC="";"";BK)).
+ * Fórmulas do modelo: AC95 = 0; AC96:AC124 (etapas 1 a 29) seguem enquanto etapa <= AV83 (= AV82 com repactuação, senão AV78);
+ * AC125 (etapa 30) e AC126:AC167 (31 a 72, nome PosRepro = AV82) só seguem com as etapas repactuadas (AV82; vazio vale 0).
+ */
+export function ultimaEtapaNumerada(e: Pick<EntradaMedicaoCaixa, "pci" | "dados">): number {
+  const p = e.dados.pls;
+  const av82 = p.houveRepactuacao ? p.etapasRepactuadas ?? 0 : 0;
+  const av83 = p.houveRepactuacao ? av82 : e.pci.prazoMeses ?? 0;
+  let ultima = 0;
+  for (let k = 1; k <= 72; k++) {
+    if (k > (k <= 29 ? av83 : av82)) break;
+    ultima = k;
+  }
+  return ultima;
 }
 
 /** Execução do item (PLS!V85:V104): a lista do modelo só aceita 0% a 100% em passos de 5%. */
@@ -221,8 +243,13 @@ export interface SituacaoPls {
   situacaoCurva: SituacaoCurvaPls;
   /** U111 — Situação da obra - Cronograma Proposto. */
   situacaoProposto: SituacaoPropostoPls;
-  /** AS168 — adotado abaixo da curva lenta na etapa da vistoria e nas duas anteriores. */
-  atraso3Etapas: boolean;
+  /**
+   * AS168 = BN99 = XLOOKUP(etapa; BC97:BC133; BF97:BF133; "") — adotado abaixo da curva lenta na etapa da vistoria e nas duas
+   * anteriores. A fórmula BF só existe nas etapas 0 a 30 (BF95:BF125). `null` fora das etapas 2 a 30 (a planilha não responde).
+   */
+  atraso3Etapas: boolean | null;
+  /** O que a planilha mostra em AS168: "Sim"/"Não" (etapas 2 a 30), "0" (31 a 38: BF vazio) ou "" (outras). */
+  atraso3Texto: string;
   /** Dados obrigatórios ausentes: o PDF mostra "pendente: <campo>" (nunca inventa datas). */
   pendencias: string[];
   avisos: string[];
@@ -251,22 +278,23 @@ export function situacaoDaPls(e: EntradaMedicaoCaixa): SituacaoPls {
   const prazoExtrapolado = !!fimContrato && p.dataLevantamento > fimContrato;
   const curvas = curvasPadraoPci(r.valorImovel);
   const etapas = Math.min(72, Math.max(r.prazo ?? 0, e.pci.cronogramaProposto.length - 1, r.etapa ?? 0));
-  const curva = r.etapa === null ? [] : curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas);
+  const curva = r.etapa === null ? [] : curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas, ultimaEtapaNumerada(e));
   const linha = r.etapa === null ? undefined : curva[r.etapa];
   const adotado = linha?.adotado ?? null;
   const acumuladoPls = linha ? linha.pls ?? 0 : null;
   const proposto = r.etapa !== null && r.etapa < e.pci.cronogramaProposto.length ? e.pci.cronogramaProposto[r.etapa] : null;
   const situacaoCurva = situacaoCurvaPls({ etapa: r.etapa, adotado, curvas, prazoExtrapolado });
   const situacaoProposto = situacaoPropostoPls({ etapa: r.etapa, acumuladoPls, proposto, prazoExtrapolado });
-  let atraso3Etapas = false;
-  if (curvas && r.etapa !== null && r.etapa >= 2) {
-    atraso3Etapas = [r.etapa, r.etapa - 1, r.etapa - 2].every((k) => (curva[k]?.adotado ?? 0) < valorCurvaPci(curvas.lenta, k));
+  let atraso3Etapas: boolean | null = null;
+  if (r.etapa !== null && r.etapa >= 2 && r.etapa <= 30) {
+    atraso3Etapas = !!curvas && [r.etapa, r.etapa - 1, r.etapa - 2].every((k) => (curva[k]?.adotado ?? 0) < valorCurvaPci(curvas.lenta, k));
   }
+  const atraso3Texto = atraso3Etapas !== null ? (atraso3Etapas ? "Sim" : "Não") : r.etapa !== null && r.etapa >= 31 && r.etapa <= 38 ? "0" : "";
   if (!e.anteriores.some((m) => m.aferido)) avisos.push("Acumul. Aferido em branco: nenhuma medição anterior foi confirmada como recebida pela CAIXA.");
   e.execucoes.forEach((v, k) => {
     if (v && !execucaoPlsValida(v)) avisos.push(`Execução do item ${k + 1}: ${String(v).replace(".", ",")}% não segue a lista da CAIXA (0% a 100% em passos de 5%).`);
   });
-  return { etapa: r.etapa, fimContrato, prazoExtrapolado, curvas, adotado, acumuladoPls, proposto, situacaoCurva, situacaoProposto, atraso3Etapas, pendencias, avisos };
+  return { etapa: r.etapa, fimContrato, prazoExtrapolado, curvas, adotado, acumuladoPls, proposto, situacaoCurva, situacaoProposto, atraso3Etapas, atraso3Texto, pendencias, avisos };
 }
 
 function preencherPls(pasta: PastaBiff8, e: EntradaMedicaoCaixa) {
@@ -314,13 +342,13 @@ function preencherPls(pasta: PastaBiff8, e: EntradaMedicaoCaixa) {
     // Mesmo limite do PDF: prazo (ou cronograma da PCI), sempre até a etapa atual.
     const etapas = Math.min(72, Math.max(r.prazo ?? 0, e.pci.cronogramaProposto.length - 1, r.etapa));
     const curva = curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas);
+    // Só as entradas (AF = Acumul. PLS, AJ = Acumul. Aferido). O adotado (AO) e o mês de referência (AT) são fórmulas do
+    // modelo e vêm do recálculo geral no fim (S-5 do EPIC-030): antes eram gravados só em cache e o AT passava do prazo.
     for (const l of curva) {
       const linha = 95 + l.etapa;
-      if (l.pls !== null) pasta.escrever(ABA_PLS, `AF${linha}`, Number(l.pls.toFixed(2)));
+      if (l.pls !== null) pasta.escrever(ABA_PLS, `AF${linha}`, l.pls);
       else if (l.etapa > r.etapa) pasta.escrever(ABA_PLS, `AF${linha}`, null);
-      if (l.aferido !== null) escreverSobreFormula(pasta, `AJ${linha}`, Number(l.aferido.toFixed(2)));
-      if (l.adotado !== null) gravarSeFormula(pasta, `AO${linha}`, Number(l.adotado.toFixed(2)));
-      if (l.mes) gravarSeFormula(pasta, `AT${linha}`, isoParaSerial(l.mes));
+      if (l.aferido !== null) escreverSobreFormula(pasta, `AJ${linha}`, l.aferido);
     }
     for (let etapa = etapas + 1; etapa <= 72; etapa++) pasta.escrever(ABA_PLS, `AF${95 + etapa}`, null);
   }
@@ -433,6 +461,11 @@ export function calcularAlteracao(d: DadosAlteracao) {
 
 /** Gera o .xls final a partir do arquivo da PCI do cliente. */
 export function gerarXlsMedicao(arquivoPci: Uint8Array, e: EntradaMedicaoCaixa): Uint8Array {
+  return gerarXlsMedicaoComRelatorio(arquivoPci, e).bytes;
+}
+
+/** Igual a `gerarXlsMedicao`, com o relatório do recálculo das fórmulas (S-5 do EPIC-030). */
+export function gerarXlsMedicaoComRelatorio(arquivoPci: Uint8Array, e: EntradaMedicaoCaixa): { bytes: Uint8Array; cache?: RelatorioCache } {
   const pasta = PastaBiff8.abrir(arquivoPci);
   preencherPls(pasta, e);
   if (e.tipo === "repactuacao" && e.dados.repactuacao) preencherRepactuacao(pasta, e, e.dados.repactuacao);
@@ -450,5 +483,14 @@ export function gerarXlsMedicao(arquivoPci: Uint8Array, e: EntradaMedicaoCaixa):
     }
   });
   trocarImagensSemUso(pasta); // S-2 do EPIC-030: imagem sem uso não pesa no anexo da CAIXA (limite de 5.120 KB)
-  return pasta.salvar();
+  // S-5 do EPIC-030: por último, o cache de todas as fórmulas = recalculado. Se falhar, sai como antes (o Excel recalcula).
+  let cache: RelatorioCache | undefined;
+  try {
+    cache = gravarResultadosRecalculados(pasta);
+    const log = resumoParaLog("medicao.cache_formulas_parcial", cache);
+    if (log) console.info(log);
+  } catch (err) {
+    console.warn(JSON.stringify({ evento: "medicao.cache_formulas_falhou", erro: err instanceof Error ? err.name : "desconhecido", motivo: err instanceof Error ? err.message.slice(0, 200) : "" }));
+  }
+  return { bytes: pasta.salvar(), cache };
 }
