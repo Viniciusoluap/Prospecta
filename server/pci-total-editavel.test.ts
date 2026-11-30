@@ -189,8 +189,8 @@ describe("planilha e PDF gerados mostram o valor digitado", () => {
   // PENDENTE (server/caixa, fora deste escopo): 144.915,25 × 1,18 = 170.999,995 exatos — empate de meio centavo. O Excel e o LibreOffice
   // mostram 171.000,00 (arredondam com 15 algarismos), mas `formatarValorXls` (server/caixa/formato-numero-xls.ts) usa `toFixed` direto
   // sobre o double 170999.99499999998 e o PDF sai 170.999,99 / 290.999,99. Correção sugerida: `Number(x.toPrecision(15))` antes do toFixed.
-  // Quando for corrigido, este teste passa a falhar: troque `it.fails` por `it`.
-  it.fails("PDF: empate de meio centavo sai como no Excel (171.000,00 / 291.000,00)", () => {
+  // Corrigido em `fixarComoExcel` (server/caixa/formato-numero-xls.ts): arredonda com 15 dígitos significativos, como o Excel.
+  it("PDF: empate de meio centavo sai como no Excel (171.000,00 / 291.000,00)", () => {
     const f = ok(editarTotalPci(casoDoPrint(), "producao", 291000)).formulario;
     const pdf = gerarPdfFielPci(gerarPlanilhaPci(MODELO, "xls", f).bytes, { comprimir: false });
     const texto = (end: string) => pdf.textos.filter((t) => t.celula === end).map((t) => t.texto).join(" ");
