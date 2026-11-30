@@ -67,3 +67,21 @@ export function gravarResultadosRecalculados(pasta: PastaBiff8, opcoes: { hoje?:
   naoCalculadas.reverse();
   return { formulas, gravadas, alteradas, naoCalculadas };
 }
+
+/**
+ * Linha de log do recálculo (S-3 do EPIC-030, portão de QA): só contagens, motivos (nome da função/elemento) e endereços —
+ * nunca valores nem dados do cliente. Devolve `null` quando todas as fórmulas foram recalculadas.
+ */
+export function resumoParaLog(evento: string, rel: RelatorioCache): string | null {
+  if (!rel.naoCalculadas.length) return null;
+  const motivos: Record<string, number> = {};
+  for (const n of rel.naoCalculadas) motivos[n.motivo] = (motivos[n.motivo] ?? 0) + 1;
+  return JSON.stringify({
+    evento,
+    formulas: rel.formulas,
+    gravadas: rel.gravadas,
+    foraDoRecalculo: rel.naoCalculadas.length,
+    motivos,
+    celulas: rel.naoCalculadas.slice(0, 20).map((n) => `${n.aba}!${n.celula}`),
+  });
+}

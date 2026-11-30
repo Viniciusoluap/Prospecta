@@ -48,7 +48,7 @@ import { PastaBiff8, colunaParaLetras, type ValidacaoDados, type ValorCelula } f
 import { dimensoesImagem, normalizarIdsDasFotosDaPasta, proporcaoDoQuadro, substituirFotos, trocarImagensSemUso } from "./biff8-imagens.js";
 import { formatarCoordenada, isoParaSerial, serialParaIso } from "./pci.js";
 import { PastaXlsb } from "./xlsb.js";
-import { gravarResultadosRecalculados, type RelatorioCache } from "./biff8-cache.js";
+import { gravarResultadosRecalculados, resumoParaLog, type RelatorioCache } from "./biff8-cache.js";
 
 export interface ResultadoGeracaoPci {
   bytes: Uint8Array;
@@ -266,8 +266,11 @@ function gerarXls(modelo: Uint8Array, form: FormularioPci): ResultadoGeracaoPci 
   let cache: RelatorioCache | undefined;
   try {
     cache = gravarResultadosRecalculados(p);
+    const log = resumoParaLog("pci.cache_formulas_parcial", cache);
+    if (log) console.info(log);
   } catch (e) {
-    console.warn(JSON.stringify({ evento: "pci.cache_formulas_falhou", motivo: e instanceof Error ? e.message : String(e) }));
+    // só o tipo do erro e a mensagem do avaliador/gravador (sem valores de célula)
+    console.warn(JSON.stringify({ evento: "pci.cache_formulas_falhou", erro: e instanceof Error ? e.name : "desconhecido", motivo: e instanceof Error ? e.message.slice(0, 200) : "" }));
   }
   const bytes = p.salvar();
   const aviso = avisoTamanhoPci(bytes.length);

@@ -628,6 +628,10 @@ export class PastaBiff8 {
         const r = resultado(indiceAba, u16(d, 0), u16(d, 2));
         if (!r) continue;
         // O STRING vem depois do FORMULA e, na célula-mãe de fórmula compartilhada/matricial, depois do SHRFMLA/ARRAY/TABLE.
+        // STRING órfão entre o FORMULA e o SHRFMLA/ARRAY/TABLE (deixado pelo `gravarResultado` antigo): sai, fica no máximo um.
+        if (this.registros[indice + 1]?.tipo === R.STRING && [0x04bc, 0x0221, 0x0236].includes(this.registros[indice + 2]?.tipo)) {
+          this.registros.splice(indice + 1, 1);
+        }
         let iStr = indice + 1;
         if ([0x04bc, 0x0221, 0x0236].includes(this.registros[iStr]?.tipo)) iStr++;
         const strAntigo = this.registros[iStr]?.tipo === R.STRING ? this.registros[iStr] : null;

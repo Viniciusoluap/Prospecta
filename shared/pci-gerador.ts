@@ -1689,11 +1689,12 @@ export function reescalarServicosPci(form: FormularioPci, totalCentavos: number)
   if (somaAtual <= 0) return { ok: false, erro: "Preencha antes os custos dos serviços (itens 1 a 20): sem eles não há como distribuir o total pelas incidências." };
   if (atuais.some((v) => v !== null && v < 0)) return { ok: false, erro: "Há custo negativo nos serviços: corrija antes de alterar o total." };
   const novos = atuais.map((v) => (v === null ? null : Math.round((v * totalCentavos) / somaAtual)));
+  // O resíduo do arredondamento vai para o item que ERA o maior (nunca para um item que era 0 ou vazio).
   let maior = -1;
-  novos.forEach((v, i) => { if (v !== null && (maior < 0 || v > (novos[maior] ?? 0))) maior = i; });
+  atuais.forEach((v, i) => { if (v !== null && v > 0 && (maior < 0 || v > (atuais[maior] ?? 0))) maior = i; });
   const residuo = totalCentavos - novos.reduce<number>((s, v) => s + (v ?? 0), 0);
   novos[maior] = (novos[maior] ?? 0) + residuo;
-  if ((novos[maior] ?? 0) < 0) return { ok: false, erro: "Não foi possível distribuir esse total sem deixar um item negativo." };
+  if ((novos[maior] ?? 0) < 0) return { ok: false, erro: "Valor pequeno demais para distribuir entre os itens: digite um total maior." };
   const n = form.custos.length;
   return {
     ok: true,

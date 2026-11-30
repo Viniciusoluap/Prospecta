@@ -208,3 +208,29 @@ describe("planilha e PDF gerados mostram o valor digitado", () => {
     expect(texto("AP152")).toContain("297.000,00");
   });
 });
+
+describe("portão de QA (PR #349): resíduo e totais de poucos centavos", () => {
+  it("o resíduo do arredondamento nunca vai para item que era 0 ou vazio", () => {
+    const f = formularioPciVazio();
+    f.custos = [0, 0.01, 0.01, 0.01, ...Array(15).fill(null)];
+    const r = ok(reescalarServicosPci(f, 1)); // 1 centavo: todos arredondam para 0 e o resíduo vai para um item que tinha valor
+    expect(r.formulario.custos[0]).toBe(0);
+    expect(r.formulario.custos[1]).toBe(0.01);
+    expect(somaItens(r.formulario)).toBe(1);
+  });
+  it("total de poucos centavos que não fecha sem item negativo é recusado com a mensagem certa", () => {
+    const f = formularioPciVazio();
+    f.custos = Array(19).fill(100);
+    const msgs = [1, 2, 3, 4, 5, 6, 7, 8, 10].map((c) => reescalarServicosPci(f, c)).filter((r) => !r.ok).map((r) => (r as { erro: string }).erro);
+    expect(msgs.length).toBeGreaterThan(0);
+    for (const m of msgs) expect(m).toBe("Valor pequeno demais para distribuir entre os itens: digite um total maior.");
+    // quando fecha, nenhum item fica negativo e a soma bate
+    for (const c of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const r = reescalarServicosPci(f, c);
+      if (r.ok) {
+        expect(somaItens(r.formulario)).toBe(c);
+        expect(r.formulario.custos.every((v) => v === null || v >= 0)).toBe(true);
+      }
+    }
+  });
+});

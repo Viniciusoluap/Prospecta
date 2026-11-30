@@ -50,8 +50,18 @@ ficaram como estão: o Excel atual já recalcula ao abrir.
 
 ## Resultado
 
-- 5.189 de 5.190 fórmulas com o cache = valor recalculado; 1 fica com o cache do modelo: `Calculos_Cronograma!D7`
-  (`TEXT(H5;"dd/mm/aa")` — o formato de data depende do idioma do Excel; aba auxiliar oculta, fora de qualquer impressão).
+- **Fixture anônimo** (`__fixtures__/pci-modelo-anonimo.xls`): 5.189 de 5.190 fórmulas com o cache = valor recalculado; 1 fica com o
+  cache: `Calculos_Cronograma!D7` (`TEXT(H5;"dd/mm/aa")` — o formato de data depende do idioma do Excel; aba auxiliar oculta).
+- **Modelo REAL (planilha oficial com macros, medido numa PCI de produção — usada só para medir, fora do repositório):**
+  - antes do portão de QA: 4.953 de 5.190 recalculadas; **237 fora** (EDATE 227, XLOOKUP 4, operador de intervalo 5, TEXT de data 1);
+  - depois: **5.184 de 5.190**; 6 fora: `MAX(C38:C0)` em 5 abas (D36/D33/D51 — o nome definido "C0" está vazio no modelo; o Excel
+    guarda #NAME?) e `Calculos_Cronograma!D7`;
+  - na PCI de produção, 169 fórmulas tinham cache diferente do recalculado; regerada, 0.
+  - As células que ficam de fora MANTÊM o cache do arquivo de origem (modelo ou PCI enviada). Com a versão anterior, isso valia para as 237
+    acima — ex.: `Repactuação_Prazo!J64:J87` e `AO64:AO87` (EDATE), `PLS!U110`, `U111`, `AS168` (XLOOKUP via `BN`).
+  - EDATE e XLOOKUP conferidos com o cache gravado pelo Excel no modelo oficial (ex.: `PLS!BL91` = 731, `BK97` = 90, `Repactuação!J65` = 90,
+    `PLS!BN96:BN100`, `U110`, `U111`, `AS168` iguais). O LibreOffice diverge do Excel em EDATE com data vazia (1 dia) e não calcula XLOOKUP
+    nesta versão — nesses pontos seguimos o Excel.
 - Conferência independente com o LibreOffice (recalcular tudo): 5.213 de 5.219 iguais; as 6 diferenças são da aba oculta
   Calculos_Cronograma com a data da PLS vazia (YEAR/MONTH/DAY de célula vazia: o Excel dá 1900/1/0, o LibreOffice 1899/12/30) e o D7 acima.
   Também `Selo!AP36` com o nome vazio: o Excel compara 0 com "" como diferente (nosso valor), o LibreOffice como igual.
@@ -69,6 +79,19 @@ ficaram como estão: o Excel atual já recalcula ao abrir.
   juntas; o PDF está certo pelas fórmulas. No XLS, Z161, G162, "Tem Justificativa?" (G163/M163) e a coluna AX do cronograma estavam com o
   cache do modelo ("Supera o limite" vinha dele); agora seguem a fórmula.
 - (c) Células de entrada: comparadas campo a campo (formulário completo de teste) — nenhuma diferença; ida e volta (`lerFormularioPci`) igual.
+
+## Portão de QA do PR #349 (FAIL → corrigido em 30/11/2026)
+
+1. (alta) `DATE` antes de 01/03/1900 sem descontar o 29/02/1900 fictício: DATE(1900;1;30) dava 31 (Excel 30). Agora `dataExcel` (30, 60, 0, 1
+   nos casos do QA); com a data de contratação vazia, `PLS!AL79` e `AT95` voltam a 30 (como o cache do Excel).
+2. (média) `DAYS360` americano agora igual ao Excel/LibreOffice: 31/01→28/02 = 28; 01/04→30/04 = 29; 27/02→28/02 = 1; 29/02/2024→28/02/2026 = 718.
+   (A regra "fim no último dia de fevereiro" do NASD clássico NÃO é aplicada pelo Excel; os números do QA confirmam.)
+3. (média) EDATE (`edateExcel`: fim de mês, meses negativos, fração truncada, #NUM!), XLOOKUP só na forma do modelo (exata, do primeiro ao
+   último, vetores 1D do mesmo tamanho; outra forma fica com o cache) e operador de intervalo entre duas referências da mesma aba.
+4. (baixa) STRING órfão (FORMULA, STRING, SHRFMLA, STRING) de PCI antiga: o órfão sai, fica no máximo um STRING no lugar certo.
+5. (baixa) Log `pci.cache_formulas_parcial` (contagens, motivos e até 20 endereços; nunca valores) e `pci.cache_formulas_falhou`.
+6. (baixa, S-4) `reescalarServicosPci`: o resíduo vai para o item que ERA o maior (nunca para item 0/vazio); total que não fecha sem item
+   negativo → "Valor pequeno demais para distribuir entre os itens: digite um total maior."
 
 ## Fora desta story
 
@@ -110,3 +133,5 @@ ficaram como estão: o Excel atual já recalcula ao abrir.
 ## Change Log
 
 - 30/11/2026 — @dev (Dex): implementado; InProgress → InReview.
+- 30/11/2026 — @qa: FAIL no PR #349 (DATE antes de 01/03/1900); InReview → InProgress.
+- 30/11/2026 — @dev (Dex): 6 achados do portão corrigidos; InProgress → InReview.

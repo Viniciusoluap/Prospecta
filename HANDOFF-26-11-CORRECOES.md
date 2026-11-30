@@ -112,3 +112,14 @@ Ramo LOCAL `pci-xls-valores` (pasta `/home/user/Prospecta-pci-xls`), sem push. S
   PCI gerada de novo no iPad (app Arquivos) e conferir o Resumo dos custos e o cronograma; confirmar no Excel.
 - **Pendente:** portão de QA, PR e publicação; medição/PLS fica sem o recálculo geral (ver "Fora desta story" na S-3).
 - **Próximo passo:** @qa revisar o ramo `pci-xls-valores`; @devops abrir o PR.
+
+### 30/11/2026 — portão de QA do PR #349 (FAIL) corrigido
+Ramo `claude/inspiring-feynman-e8rqmc` (em `/home/user/Prospecta`), commit local sem push.
+- DATE antes de 01/03/1900 (alta), DAYS360 americano, EDATE/XLOOKUP/operador de intervalo, STRING órfão, log do recálculo e resíduo do
+  total editável — detalhes na S-3, seção "Portão de QA do PR #349".
+- **Números corrigidos:** "5.189 de 5.190" vale só para o fixture anônimo. Modelo REAL: antes 4.953/5.190 (237 fora: EDATE 227, XLOOKUP 4,
+  intervalo 5, TEXT 1); agora 5.184/5.190 (6 fora: `MAX(C38:C0)` com nome vazio em 5 abas e `Calculos_Cronograma!D7`). O que fica de fora
+  mantém o cache do arquivo de origem.
+- **Testes (a):** 20 arquivos / 244 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK. **(c):** iPad/Excel como antes.
+- **Próximo passo:** novo portão de QA no PR #349; @devops faz o push.
+

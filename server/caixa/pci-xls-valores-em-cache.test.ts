@@ -197,3 +197,87 @@ describe("formatador: meio centavo como o Excel (15 dígitos significativos)", (
     expect(t(12345678.5, "#,##0")).toBe("12.345.679");
   });
 });
+
+describe("portão de QA (PR #349): datas, DAYS360, EDATE, XLOOKUP e STRING órfão", () => {
+  it("DATE desconta o 29/02/1900 fictício do Excel e continua igual nas datas normais", async () => {
+    const { dataExcel, partesDaData } = await import("./biff8-formulas.js");
+    expect(dataExcel(1900, 1, 30)).toBe(30);
+    expect(dataExcel(1900, 2, 29)).toBe(60);
+    expect(dataExcel(1900, 1, 0)).toBe(0);
+    expect(dataExcel(0, 1, 1)).toBe(1);
+    expect(dataExcel(1900, 3, 1)).toBe(61);
+    expect(dataExcel(1900, 3, 0)).toBe(60);
+    expect(dataExcel(2026, 5, 24)).toBe(46166);
+    expect(dataExcel(2026, 14, 1)).toBe(dataExcel(2027, 2, 1));
+    expect(String(dataExcel(1900, 1, -1))).toBe("#NUM!");
+    // ida e volta com YEAR/MONTH/DAY em 0..70
+    for (let s = 0; s <= 70; s++) {
+      const [a, m, d] = partesDaData(s);
+      expect(dataExcel(a, m, d)).toBe(s);
+    }
+  });
+
+  it("PLS com a data de início vazia: AL79 = DATE(…+30) e AT95 saem 30, como o cache do Excel", async () => {
+    const { gravarResultadosRecalculados } = await import("./biff8-cache.js");
+    const p = PastaBiff8.abrir(PCI);
+    p.escrever("PLS", "AL78", null); // data de contratação vazia, como no modelo oficial em branco
+    gravarResultadosRecalculados(p);
+    expect(p.ler("PLS", "AL79")).toBe(30);
+    expect(p.ler("PLS", "AT95")).toBe(30);
+  });
+
+  it("DAYS360 americano como o Excel/LibreOffice; europeu inalterado", async () => {
+    const { dias360 } = await import("./biff8-formulas.js");
+    const d = (a: number, m: number, dia: number) => new Date(Date.UTC(a, m - 1, dia));
+    expect(dias360(d(2026, 1, 31), d(2026, 2, 28), false)).toBe(28);
+    expect(dias360(d(2026, 4, 1), d(2026, 4, 30), false)).toBe(29);
+    expect(dias360(d(2026, 2, 27), d(2026, 2, 28), false)).toBe(1);
+    expect(dias360(d(2024, 2, 29), d(2026, 2, 28), false)).toBe(718);
+    expect(dias360(d(2026, 1, 30), d(2026, 3, 31), false)).toBe(60);
+    expect(dias360(d(2026, 1, 15), d(2026, 3, 31), false)).toBe(76);
+    expect(dias360(d(2026, 1, 15), d(2026, 3, 31), true)).toBe(75);
+    expect(dias360(d(2026, 1, 31), d(2026, 2, 28), true)).toBe(28);
+  });
+
+  it("EDATE: fim de mês, meses negativos, fração truncada, erro e o início vazio (serial 0/30) como o cache do Excel", async () => {
+    const { dataExcel, edateExcel } = await import("./biff8-formulas.js");
+    expect(edateExcel(dataExcel(2026, 1, 31) as number, 1)).toBe(dataExcel(2026, 2, 28));
+    expect(edateExcel(dataExcel(2024, 3, 31) as number, -1)).toBe(dataExcel(2024, 2, 29));
+    expect(edateExcel(dataExcel(2026, 5, 15) as number, -14)).toBe(dataExcel(2025, 3, 15));
+    expect(edateExcel(dataExcel(2026, 5, 15) as number, 2.9)).toBe(dataExcel(2026, 7, 15));
+    expect(edateExcel(dataExcel(2026, 5, 15) as number + 0.75, 1)).toBe(dataExcel(2026, 6, 15));
+    expect(String(edateExcel(-1, 1))).toBe("#NUM!");
+    expect(String(edateExcel(10, -2))).toBe("#NUM!");
+    // valores que o Excel gravou no modelo oficial com a data de início vazia
+    expect(edateExcel(0, 24)).toBe(731);
+    expect(edateExcel(30, 2)).toBe(90);
+    expect(edateExcel(30, 3)).toBe(121);
+  });
+
+  it("STRING órfão de PCI antiga (FORMULA, STRING, SHRFMLA, STRING) fica um só, no lugar certo", async () => {
+    const { gravarResultadosRecalculados } = await import("./biff8-cache.js");
+    const p = PastaBiff8.abrir(PCI);
+    const k = p.registros.findIndex((r, i) => r.tipo === R.FORMULA && p.registros[i + 1]?.tipo === 0x04bc);
+    expect(k).toBeGreaterThan(0);
+    const str = () => ({ tipo: R.STRING, dados: Uint8Array.from([1, 0, 0, 0x58]) });
+    p.registros.splice(k + 1, 0, str()); // órfão antes do SHRFMLA
+    if (p.registros[k + 3]?.tipo !== R.STRING) p.registros.splice(k + 3, 0, str());
+    gravarResultadosRecalculados(p);
+    const tipos = p.registros.slice(k, k + 4).map((r) => r.tipo);
+    expect(tipos[1]).toBe(0x04bc);
+    expect(tipos.filter((t, i) => i <= 3 && t === R.STRING).length).toBeLessThanOrEqual(1);
+    const salvo = p.salvar();
+    expect(validarXls(salvo)).toEqual([]);
+    expect(divergentes(salvo)).toEqual([]);
+  });
+
+  it("log do recálculo: só contagens, motivos e endereços", async () => {
+    const { resumoParaLog } = await import("./biff8-cache.js");
+    const log = resumoParaLog("pci.cache_formulas_parcial", GERADA.cache!);
+    expect(JSON.parse(log!)).toEqual({
+      evento: "pci.cache_formulas_parcial", formulas: GERADA.cache!.formulas, gravadas: GERADA.cache!.gravadas, foraDoRecalculo: 1,
+      motivos: { "TEXT com formato que depende do idioma": 1 }, celulas: ["Calculos_Cronograma!D7"],
+    });
+    expect(resumoParaLog("x", { formulas: 1, gravadas: 1, alteradas: 0, naoCalculadas: [] })).toBeNull();
+  });
+});
