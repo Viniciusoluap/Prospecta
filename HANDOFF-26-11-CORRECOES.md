@@ -123,3 +123,20 @@ Ramo `claude/inspiring-feynman-e8rqmc` (em `/home/user/Prospecta`), commit local
 - **Testes (a):** 20 arquivos / 244 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK. **(c):** iPad/Excel como antes.
 - **Próximo passo:** novo portão de QA no PR #349; @devops faz o push.
 
+
+### 30/11/2026 — medição/PLS com o cache recalculado e o resto das pendências do .xls [EPIC-030 S-5]
+Ramo LOCAL `fix-medicao-cache` (pasta `/home/user/Prospecta-pci-xls`, base `a1b857e`), sem push. Story:
+`docs/stories/epics/epic-030-pci-correcoes-24-11/S-5-medicao-e-restos-do-cache.md`.
+- **Commits:** `6a35539` (medição com recálculo geral; PDF da curva = fórmulas AO/AC/AT; AS168 como a planilha; nome vazio = #NAME?;
+  TEXT de data em português; VLOOKUP/HLOOKUP procuram antes de conferir a coluna; datas de 1900 no formatador) e `e84df40` (uid próprio
+  nas imagens trocadas; propriedades padrão do grupo de desenhos; validador com MSODRAWING + CONTINUE).
+- **Números:** fórmulas não calculadas — PCI anonimizado 1 → 0, PCI oficial 6 → 0; medição sem recálculo (1.381–1.409 fórmulas com cache
+  velho no anonimizado) → 0 divergentes e 0 de fora nos 3 tipos. No modelo oficial (fora do repositório), 12 cenários: validador 0, cache =
+  recálculo e PDF = planilha (AO/AC/AT, U110, U111, AS168, BL89, AL80).
+- **Fórmula trocada por valor:** só as que já eram (H6): PLS!AL79/AL80 com as datas do Editar Obra (justificativa na story).
+- **Limite conhecido:** o modelo anonimizado do teste tem 362 fórmulas EDATE/XLOOKUP como `NA()` (salvo pelo LibreOffice); mês de referência,
+  U110/U111 e AS168 só são conferíveis no modelo oficial.
+- **Testes (a) automáticos:** 21 arquivos / 266 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK.
+  **(b) manuais:** conferência no modelo oficial por script (acima). **(c) produção:** abrir no Excel (sem reparo) e no iPad uma PLS gerada de
+  novo; confirmar na CAIXA.
+- **Próximo passo:** @qa revisar `a1b857e..e84df40`; @devops abrir o PR e publicar.
