@@ -501,15 +501,18 @@ async function reorganizar(fonte: FonteDrive, root: string): Promise<ResultadoOr
  * de um arquivo de Projetos no Drive. Nunca mexe em conteúdo, pasta, permissão nem lixeira. Arquivo na lixeira ou sem
  * permissão de renomear não é tocado; nome já igual não faz chamada de escrita. Em DUAS chamadas separadas, para quem
  * chama poder guardar (e confirmar no banco) o nome que o arquivo tinha ANTES de qualquer escrita:
- *   - `lerArquivoNoDrive`: só leitura (GET de name, trashed, capabilities.canRename);
+ *   - `lerArquivoNoDrive`: só leitura (GET de name, trashed, size, mimeType, capabilities.canRename);
  *   - `trocarNomeNoDrive`: só o PATCH do nome.
  */
-export type ArquivoNoDrive = { nome: string | null; lixeira: boolean; podeRenomear: boolean };
+/** `tamanho`/`mime`: só para a adoção de arquivo da lista sem registro (EPIC-031 S-3); nulos quando o Drive não informa. */
+export type ArquivoNoDrive = { nome: string | null; lixeira: boolean; podeRenomear: boolean; tamanho?: number | null; mime?: string | null };
 export async function lerArquivoNoDrive(fileId: string): Promise<ArquivoNoDrive> {
   const fonte = await fonteObrigatoria();
-  const r = await driveFetch(fonte, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=name,trashed,capabilities(canRename)&supportsAllDrives=true`, {}, "leitura");
-  const info = await r.json() as { name?: string; trashed?: boolean; capabilities?: { canRename?: boolean } };
-  return { nome: typeof info.name === "string" ? info.name : null, lixeira: info.trashed === true, podeRenomear: info.capabilities?.canRename !== false };
+  const r = await driveFetch(fonte, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=name,trashed,size,mimeType,capabilities(canRename)&supportsAllDrives=true`, {}, "leitura");
+  const info = await r.json() as { name?: string; trashed?: boolean; size?: string; mimeType?: string; capabilities?: { canRename?: boolean } };
+  const tamanho = typeof info.size === "string" && /^\d{1,15}$/.test(info.size) ? Number(info.size) : null;
+  return { nome: typeof info.name === "string" ? info.name : null, lixeira: info.trashed === true, podeRenomear: info.capabilities?.canRename !== false,
+    tamanho, mime: typeof info.mimeType === "string" ? info.mimeType.slice(0, 150) : null };
 }
 export async function trocarNomeNoDrive(fileId: string, nome: string): Promise<void> {
   const fonte = await fonteObrigatoria();

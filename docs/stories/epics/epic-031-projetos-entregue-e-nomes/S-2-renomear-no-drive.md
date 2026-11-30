@@ -154,6 +154,30 @@ a lista, a entrega e o registro voltam ao estado de antes: depois de uma passage
 no estado "PATCH aplicado, banco não gravou" ANTES da passagem seguinte, depois de renomeação manual no meio e quando
 a rotina não mexeu no Drive.
 
+**Registro ADOTADO pela rotina** (S-3; `adopted_from_list_at` preenchido — a linha foi criada pela rotina a partir de um
+arquivo que só existia na lista da tela): seguir os passos 1 a 4 acima (o Drive volta pelo `drive_name_before`, a lista pelo
+`list_name_before`/`list_name_target`) e, na MESMA transação dos passos 3 e 4, com as mesmas travas:
+5. **Lista da tela**: no item que tem `documentId = <id>` (em `operational_projects.files` ou nas `deliveries` das revisões do
+   `project_id`), REMOVER a chave `documentId` (a rotina só acrescentou essa chave na adoção; nada mais do item mudou na adoção).
+6. **Registro**: `DELETE FROM project_documents WHERE id = <id> AND adopted_from_list_at IS NOT NULL AND status <> 'deleted';`
+   — só a linha que a rotina criou. Se a pessoa já APAGOU o arquivo pela tela (`status = 'deleted'`), a linha fica: ela registra
+   a exclusão feita pela pessoa (o item já saiu da lista). Linha substituída por um envio novo (`status = 'substituted'` com
+   outro registro apontando `replaced_by_id` para ela) pode ser apagada: a referência volta a nulo (`ON DELETE SET NULL`).
+7. Opcional: `DELETE FROM project_document_adoption_attempts WHERE drive_file_id = '<drive_file_id>';` (só contagem de falhas).
+O teste `server/projetos-nome-drive.test.ts` (função `desfazerAdotado`) executa estes passos e confere Drive, lista, entrega e
+registro iguais aos de antes (sem a linha) depois de uma passagem completa, com o PATCH não aplicado (503) e com o PATCH
+aplicado e o banco falhando.
+
+**Colisão permanente (limite conhecido, registrado no 7º portão de QA):** um arquivo pode ficar em `colisoes` em todas as
+execuções (`drive_rename_error = 'colisao'`, `restante: true`) quando (a) um registro `deleted` ficou com a marca
+`drive_patch_attempted` e um `drive_name_target`/`drive_name_applied` de um PATCH antigo igual ao nome que a tela dá a outro
+arquivo, ou (b) dois arquivos com PATCH aplicado e não confirmado "trocam" de nome entre si. A rotina nunca duplica nem perde
+nome nesses casos; só não termina. **Como destravar:** achar o registro que segura o nome —
+`SELECT id, status, canonical_name, drive_name_target, drive_name_applied, drive_patch_attempted FROM project_documents
+WHERE project_id = <projeto> AND (lower(canonical_name) = lower('<nome>') OR (drive_patch_attempted AND (lower(drive_name_target) = lower('<nome>') OR lower(drive_name_applied) = lower('<nome>'))));`
+— e seguir neste registro o "Como desfazer" acima (com a escrita desligada). No caso (a), conferir antes no Drive que o arquivo
+do registro `deleted` não está mesmo com esse nome; se estiver, é ele quem tem o nome, e o desfazer o devolve ao nome real.
+
 Para parar a rotina de ESCREVER: retirar `PROJETOS_NOME_DRIVE_ESCREVER` da Vercel (ou trocar para outro valor) — ela
 volta a só conferir. Para parar de vez: retirar a chamada `renomearNomesDriveNoCron` de `api/index.ts`.
 
@@ -167,8 +191,8 @@ volta a só conferir. Para parar de vez: retirar a chamada `renomearNomesDriveNo
 - Aplicar a 0175 no Neon de produção (aditiva) antes ou junto da publicação.
 - Ligar a escrita: depois de UM dia só conferindo (contagens em `nomesDrive` nos logs da Vercel), cadastrar
   `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel (decisão/ação do dono).
-- Arquivo da tela sem registro em `project_documents` (só no JSON `files`) não é renomeado nem congelado: continua com
-  o nome antigo no Drive e com o nome calculado na tela (que pode mudar se a lista mudar).
+- ~~Arquivo da tela sem registro em `project_documents` (só no JSON `files`) não é renomeado nem congelado~~ — resolvido na
+  S-3 (`S-3-adotar-arquivos-da-lista.md`): a rotina adota esses arquivos (com a migração 0176) e segue o fluxo normal.
 - Enquanto um arquivo antigo não foi processado, o nome calculado dele pode mudar (ex.: outro arquivo apagado antes); a
   rotina sempre usa o nome da tela no momento da gravação (conferido sob trava) e, depois, ele não muda mais.
 
