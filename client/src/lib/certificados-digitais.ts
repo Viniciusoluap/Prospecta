@@ -1,7 +1,8 @@
 import { P12Signer, PDF, rgb } from "@libpdf/core";
 import { Certificate } from "pkijs";
 import { bytesBase64 } from "./juridico-arquivos";
-import { layoutDaMarca, linhasDaMarca } from "./marca-assinatura";
+import { layoutDaMarca, linhasDaMarca, pontoNaCaixa } from "./marca-assinatura";
+import { geometriaDaPagina, materializarHerdados } from "./pdf-pagina";
 
 export type CertificadoInfo = {
   id: string; titular: string; documento: string; emissor: string;
@@ -104,7 +105,15 @@ export async function definirCertificadoPadrao(owner: number, id: string) {
   });
 }
 
-export type PosicaoAssinatura = { pagina: number; x: number; y: number; largura: number; altura: number };
+export type PosicaoAssinatura = {
+  pagina: number; x: number; y: number; largura: number; altura: number;
+  /**
+   * Assinador (30/11/2026): a marca acompanha o /Rotate da página, para ficar "de pé" como a página aparece no leitor, e
+   * o limite da página é a área visível (CropBox ∩ MediaBox, inclusive herdadas). Ausente (fluxo do contrato) =
+   * comportamento de sempre, desenhada sem girar.
+   */
+  girarComPagina?: boolean;
+};
 
 /** Chave não exportável, persistida por conta/aparelho; não há senha em texto puro no armazenamento. */
 async function chaveDoAparelho(owner: number): Promise<CryptoKey> {
@@ -186,13 +195,25 @@ export async function assinarPdf(bytes: Uint8Array, salvo: CertificadoSalvo, sen
     const pdf = await PDF.load(bytes);
     if (posicao) {
       const { pagina, x, y, largura, altura } = posicao;
-      if (!Number.isInteger(pagina) || pagina < 0 || pagina >= pdf.getPages().length || ![x,y,largura,altura].every(Number.isFinite) || largura < 50 || altura < 25) throw new Error("Escolha uma posição válida para a assinatura.");
+      if (!Number.isInteger(pagina) || pagina < 0 || pagina >= pdf.getPages().length || ![x,y,largura,altura].every(Number.isFinite)) throw new Error("Escolha uma posição válida para a assinatura.");
       const page = pdf.getPage(pagina)!;
-      const limite=page.getCropBox();
+      // Assinador: a página passa a ter seus próprios /Resources, caixas e /Rotate (iguais aos herdados) e a geometria é
+      // lida como o leitor mostra. O fluxo do contrato (sem `girarComPagina`) continua exatamente como antes.
+      if (posicao.girarComPagina) materializarHerdados(pdf, page);
+      const geometria = posicao.girarComPagina ? geometriaDaPagina(pdf, page) : null;
+      const rotacao = geometria ? geometria.rotacao : 0;
+      // Largura e altura da marca como ela aparece no leitor (numa página deitada, trocam de lugar no espaço do PDF).
+      const [naTelaL, naTelaA] = rotacao === 90 || rotacao === 270 ? [altura, largura] : [largura, altura];
+      if (naTelaL < 50 || naTelaA < 25) throw new Error("Escolha uma posição válida para a assinatura.");
+      const limite=geometria ? geometria.caixa : page.getCropBox();
       if (x < limite.x || y < limite.y || x + largura > limite.x+limite.width + 1 || y + altura > limite.y+limite.height + 1) throw new Error("A assinatura deve ficar dentro da página.");
-      const marca = layoutDaMarca(largura, altura, linhasDaMarca(info.titular, info.documento, new Date()));
+      const marca = layoutDaMarca(naTelaL, naTelaA, linhasDaMarca(info.titular, info.documento, new Date()));
       page.drawRectangle({ x,y,width:largura,height:altura,borderColor:rgb(0.15,0.25,0.4),borderWidth:marca.borda });
-      marca.linhas.forEach(linha => page.drawText(linha.texto, { x:x+linha.x,y:y+altura-linha.base,size:marca.fonte,color:rgb(0.1,0.18,0.3) }));
+      if (!rotacao) marca.linhas.forEach(linha => page.drawText(linha.texto, { x:x+linha.x,y:y+altura-linha.base,size:marca.fonte,color:rgb(0.1,0.18,0.3) }));
+      else marca.linhas.forEach(linha => {
+        const p = pontoNaCaixa(rotacao, { x, y, largura, altura }, linha.x, linha.base);
+        page.drawText(linha.texto, { x:p.x, y:p.y, size:marca.fonte, color:rgb(0.1,0.18,0.3), rotate:{ angle: rotacao } });
+      });
     }
     const result = await pdf.sign({ signer, level: "B-B", digestAlgorithm: "SHA-256", reason: "Assinatura digital de documento no Jurídico Prospecta" });
     if (result.warnings.length) throw new Error("O PDF exige tratamento adicional para preservar suas assinaturas. Use o arquivo original ou um assinador compatível.");

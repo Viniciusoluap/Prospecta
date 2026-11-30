@@ -120,6 +120,24 @@ export function caixaNaEscala(caixa: CaixaRelativa, escala: number): CaixaRelati
   return { w, h, x: limitar(cx - w / 2, 0, 1 - w), y: limitar(cy - h / 2, 0, 1 - h) };
 }
 
+export type RotacaoPagina = 0 | 90 | 180 | 270;
+
+/**
+ * Assinador (30/11/2026): ponto da marca, medido como aparece na tela (`a` para a direita e `b` para baixo a partir do canto
+ * superior esquerdo da caixa), levado ao espaço do PDF de uma caixa `x,y,largura,altura` (origem embaixo à esquerda) numa
+ * página com /Rotate `rotacao` (graus no sentido horário, como o leitor gira a página). Com rotação 0 é o mesmo cálculo de
+ * sempre: (x + a, y + altura − b).
+ */
+export function pontoNaCaixa(rotacao: RotacaoPagina, caixa: { x: number; y: number; largura: number; altura: number }, a: number, b: number) {
+  const { x, y, largura, altura } = caixa;
+  switch (rotacao) {
+    case 90: return { x: x + b, y: y + a };
+    case 180: return { x: x + largura - a, y: y + b };
+    case 270: return { x: x + largura - b, y: y + altura - a };
+    default: return { x: x + a, y: y + altura - b };
+  }
+}
+
 /** Centraliza a marca no ponto tocado/arrastado (fração da página), sem sair da página. */
 export function moverCaixa(caixa: CaixaRelativa, fx: number, fy: number): CaixaRelativa {
   return { ...caixa, x: limitar(fx - caixa.w / 2, 0, 1 - caixa.w), y: limitar(fy - caixa.h / 2, 0, 1 - caixa.h) };
