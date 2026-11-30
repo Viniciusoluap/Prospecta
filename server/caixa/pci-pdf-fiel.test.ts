@@ -4,6 +4,7 @@ import { formularioPciVazio, normalizarFormularioPci, type FormularioPci } from 
 import { AvaliadorBiff8 } from "./biff8-formulas.js";
 import { chaveCelula, ErroXls, PlanilhaBiff8, posicaoDoEndereco, type AbaXls, type CelulaXls } from "./biff8-planilha.js";
 import { formatarValorXls } from "./formato-numero-xls.js";
+import { PastaBiff8 } from "./biff8.js";
 import { gerarPlanilhaPci } from "./pci-gerador.js";
 import { ABA_PCI, gerarPdfFielPci } from "./pci-pdf-fiel.js";
 
@@ -173,12 +174,17 @@ describe("PDF fiel da PCI (modelo anonimizado + formulário sintético)", () => 
   });
 
   it("não usa o resultado velho guardado no arquivo (cache do exemplo do modelo)", () => {
-    // o .xls gerado ainda traz o cache do exemplo em AP149; o PDF mostra o valor novo
-    expect(bruto("AP149")).not.toBe(80000);
+    // S-3 do EPIC-030: o .xls gerado já sai com o cache recalculado (AP149 = 80.000, não os 70.000 do exemplo do modelo)
+    expect(bruto("AP149")).toBe(80000);
     expect(f.get("AP149")).toBe(80000);
     const textos = PDF.textos.filter((t) => t.celula === "AP149").map((t) => t.texto);
     expect(textos).toContain("80.000,00");
     expect(PDF.avisos.filter((a) => /fórmula não recalculada/.test(a))).toEqual([]);
+    // arquivo com cache velho (valor do terreno trocado sem recalcular): o PDF continua recalculando
+    const velho = PastaBiff8.abrir(MODELO);
+    velho.escrever("Proposta_Constr_Individual", "AR73", 80000);
+    const pdfVelho = gerarPdfFielPci(velho.salvar(), { comprimir: false, hoje: new Date("2026-11-24T12:00:00Z") });
+    expect(pdfVelho.formulas.get("AP149")).toBe(80000);
   });
 
   it("gera um PDF A4 de 3 páginas com os textos principais, em menos de 3 s", () => {

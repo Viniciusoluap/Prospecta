@@ -54,8 +54,10 @@ const FUNCOES: Record<number, [string, number]> = {
   126: ["ISERR", 1], 127: ["ISTEXT", 1], 128: ["ISNUMBER", 1], 129: ["ISBLANK", 1], 130: ["T", 1], 131: ["N", 1],
   169: ["COUNTA", -1], 183: ["PRODUCT", -1], 190: ["ISNONTEXT", 1], 197: ["TRUNC", -1], 198: ["ISLOGICAL", 1],
   212: ["ROUNDUP", 2], 213: ["ROUNDDOWN", 2], 221: ["TODAY", 0], 228: ["SUMPRODUCT", -1], 336: ["CONCATENATE", -1],
-  337: ["POWER", 2], 342: ["RADIANS", 1], 343: ["DEGREES", 1], 344: ["SUBTOTAL", -1], 345: ["SUMIF", -1], 346: ["COUNTIF", -1],
+  337: ["POWER", 2], 342: ["RADIANS", 1], 343: ["DEGREES", 1], 344: ["SUBTOTAL", -1], 345: ["SUMIF", -1], 346: ["COUNTIF", 2],
   347: ["COUNTBLANK", 1], 255: ["(suplemento)", -1],
+  // S-3 do EPIC-030 (cache do .xls): funções que o modelo usa fora da área de impressão (PLS, Repactuação, Calculos_Cronograma).
+  78: ["OFFSET", -1], 220: ["DAYS360", -1], 325: ["LARGE", 2], 326: ["SMALL", 2],
 };
 
 const OPERADORES: Record<number, string> = {
@@ -974,6 +976,13 @@ export class AvaliadorBiff8 {
       case "DAY": case "MONTH": case "YEAR": {
         const n = this.numero(A(0));
         if (n instanceof ErroXls) return n;
+        if (n < 0) return ERRO_NUM();
+        // Excel conta 1900 como bissexto: 0 = "00/01/1900", 1..59 = 01/01 a 28/02/1900, 60 = "29/02/1900" (S-3 do EPIC-030).
+        if (n < 61) {
+          const s = Math.floor(n);
+          const [dia, mes] = s === 0 ? [0, 1] : s === 60 ? [29, 2] : s <= 31 ? [s, 1] : [s - 31, 2];
+          return nome === "DAY" ? dia : nome === "MONTH" ? mes : 1900;
+        }
         const d = serialParaData(n);
         return nome === "DAY" ? d.getUTCDate() : nome === "MONTH" ? d.getUTCMonth() + 1 : d.getUTCFullYear();
       }
@@ -983,10 +992,96 @@ export class AvaliadorBiff8 {
         const base = dataParaSerial(new Date(Date.UTC(h.getFullYear(), h.getMonth(), h.getDate())));
         return nome === "TODAY" ? base : base + (h.getHours() * 3600 + h.getMinutes() * 60 + h.getSeconds()) / 86400;
       }
+      case "OFFSET": {
+        const base = args[0] ? this.avaliar(args[0], aba, linha, coluna) : null;
+        if (!base || typeof base !== "object" || base instanceof ErroXls) return base instanceof ErroXls ? base : ERRO_VALOR();
+        const dl = this.numero(A(1));
+        const dc = this.numero(A(2));
+        if (dl instanceof ErroXls) return dl;
+        if (dc instanceof ErroXls) return dc;
+        const alt = temArg(3) ? this.numero(A(3)) : base.r2 - base.r1 + 1;
+        const lar = temArg(4) ? this.numero(A(4)) : base.c2 - base.c1 + 1;
+        if (alt instanceof ErroXls) return alt;
+        if (lar instanceof ErroXls) return lar;
+        const r1 = base.r1 + Math.trunc(dl);
+        const c1 = base.c1 + Math.trunc(dc);
+        const h = Math.trunc(alt);
+        const w = Math.trunc(lar);
+        if (h < 1 || w < 1 || r1 < 0 || c1 < 0 || r1 + h - 1 > 65535 || c1 + w - 1 > 255) return ERRO_REF();
+        return { tipo: "intervalo", aba: base.aba, r1, c1, r2: r1 + h - 1, c2: c1 + w - 1 };
+      }
+      case "DAYS360": {
+        const a = this.numero(A(0));
+        const b = this.numero(A(1));
+        if (a instanceof ErroXls) return a;
+        if (b instanceof ErroXls) return b;
+        const europeu = temArg(2) ? this.logico(A(2)) : false;
+        if (europeu instanceof ErroXls) return europeu;
+        return dias360(serialParaData(Math.floor(a)), serialParaData(Math.floor(b)), europeu);
+      }
+      case "LARGE": case "SMALL": {
+        const nums = this.valores([args[0]], aba, linha, coluna);
+        const lista: number[] = [];
+        for (const { v, deIntervalo } of nums) {
+          if (v instanceof ErroXls) return v;
+          if (typeof v === "number") lista.push(v);
+          else if (!deIntervalo) {
+            const n = this.numero(v);
+            if (n instanceof ErroXls) return n;
+            lista.push(n);
+          }
+        }
+        const k = this.numero(A(1));
+        if (k instanceof ErroXls) return k;
+        const kk = Math.ceil(k);
+        if (kk < 1 || kk > lista.length) return ERRO_NUM();
+        lista.sort((x, y) => (nome === "LARGE" ? y - x : x - y));
+        return lista[kk - 1];
+      }
+      case "TEXT": {
+        // Só o formato de zeros ("0000"): não depende do idioma do Excel. Datas ("dd/mm/aa") e separadores mudam com o
+        // idioma de quem abre — ficam como no cache (NaoSuportado) em vez de um texto inventado.
+        const fmt = A(1);
+        if (typeof fmt !== "string" || !/^0+$/.test(fmt)) throw new NaoSuportado("TEXT com formato que depende do idioma");
+        const v = A(0);
+        if (v instanceof ErroXls) return v;
+        const n = this.numero(v);
+        if (n instanceof ErroXls) return n;
+        const r = Math.round(Math.abs(n));
+        return (n < 0 && r !== 0 ? "-" : "") + String(r).padStart(fmt.length, "0");
+      }
       default:
         throw new NaoSuportado(`função ${nome} não suportada`);
     }
   }
+}
+
+/** DAYS360 do Excel: método americano (NASD, padrão) ou europeu. */
+function dias360(ini: Date, fim: Date, europeu: boolean): number {
+  let d1 = ini.getUTCDate();
+  const m1 = ini.getUTCMonth() + 1;
+  const a1 = ini.getUTCFullYear();
+  let d2 = fim.getUTCDate();
+  let m2 = fim.getUTCMonth() + 1;
+  let a2 = fim.getUTCFullYear();
+  if (europeu) {
+    if (d1 === 31) d1 = 30;
+    if (d2 === 31) d2 = 30;
+  } else {
+    const ultimoDia = (a: number, m: number, d: number) => new Date(Date.UTC(a, m, 0)).getUTCDate() === d;
+    if (ultimoDia(a1, m1, d1)) d1 = 30;
+    if (ultimoDia(a2, m2, d2)) {
+      if (d1 < 30) {
+        d2 = 1;
+        m2++;
+        if (m2 > 12) {
+          m2 = 1;
+          a2++;
+        }
+      } else d2 = 30;
+    }
+  }
+  return (a2 - a1) * 360 + (m2 - m1) * 30 + (d2 - d1);
 }
 
 function mesmoTipo(a: ValorBruto, b: ValorBruto): boolean {
@@ -1021,7 +1116,8 @@ function criterio(c: ValorBruto): (v: ValorBruto) => boolean {
     const m = /^(<=|>=|<>|<|>|=)?(.*)$/.exec(c)!;
     const op = m[1] ?? "=";
     const alvoTxt = m[2];
-    const n = Number(alvoTxt);
+    // Número no critério vem do "&" com vírgula decimal (Excel em português: "<"&29,35 vira "<29,35").
+    const n = /^-?\d+,\d+$/.test(alvoTxt.trim()) ? Number(alvoTxt.trim().replace(",", ".")) : Number(alvoTxt);
     const alvo: ValorBruto = alvoTxt !== "" && Number.isFinite(n) ? n : alvoTxt;
     return (v) => {
       if (op === "=" && alvo === "") return v === null || v === "";

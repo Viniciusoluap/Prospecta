@@ -49,6 +49,13 @@ export interface Registro {
 
 export type ValorCelula = number | string | boolean | null;
 
+/** Resultado de fórmula a gravar em cache (S-3 do EPIC-030). `codigo` = código BIFF8 do erro (0x07 #DIV/0!, 0x2A #N/D…). */
+export type ResultadoEmCache =
+  | { tipo: "numero"; valor: number }
+  | { tipo: "texto"; valor: string }
+  | { tipo: "logico"; valor: boolean }
+  | { tipo: "erro"; codigo: number };
+
 /**
  * Lote 03, correção 10: validação de dados (registro DV) de uma aba. Só leitura.
  * `opcoes` = itens da lista (literal ou intervalo da própria aba resolvido);
@@ -341,7 +348,10 @@ export class PastaBiff8 {
       case R.FORMULA: {
         if (u16(d, 12) !== 0xffff) return f64(d, 6);
         if (d[6] === 0) {
-          const prox = this.registros[indice + 1];
+          // Na célula-mãe de fórmula compartilhada/matricial o STRING vem depois do SHRFMLA/ARRAY/TABLE (S-3 do EPIC-030).
+          let iStr = indice + 1;
+          if ([0x04bc, 0x0221, 0x0236].includes(this.registros[iStr]?.tipo)) iStr++;
+          const prox = this.registros[iStr];
           if (prox?.tipo === R.STRING) {
             const qtd = u16(prox.dados, 0);
             const largo = (prox.dados[2] & 1) === 1;
@@ -579,23 +589,66 @@ export class PastaBiff8 {
       if (!this.abrange(reg, linha, coluna)) continue;
       if (reg.tipo !== R.FORMULA) throw new Error(`${nomeAba}!${endereco} não é fórmula.`);
       const d = reg.dados;
-      const temString = this.registros[indice + 1]?.tipo === R.STRING;
+      let iStr = indice + 1; // depois do SHRFMLA/ARRAY/TABLE, na célula-mãe (S-3 do EPIC-030)
+      if ([0x04bc, 0x0221, 0x0236].includes(this.registros[iStr]?.tipo)) iStr++;
+      const temString = this.registros[iStr]?.tipo === R.STRING;
       if (typeof valor === "number") {
         escreveF64(d, 6, valor);
-        if (temString) this.registros.splice(indice + 1, 1);
+        if (temString) this.registros.splice(iStr, 1);
       } else if (valor === null) {
         d.set([2, 0, 0x2a, 0, 0, 0, 0xff, 0xff], 6); // #N/D
-        if (temString) this.registros.splice(indice + 1, 1);
+        if (temString) this.registros.splice(iStr, 1);
       } else {
         d.set([0, 0, 0, 0, 0, 0, 0xff, 0xff], 6);
         const s = codificaStringSst(valor.slice(0, 255));
         const reg2: Registro = { tipo: R.STRING, dados: s };
-        if (temString) this.registros[indice + 1] = reg2;
-        else this.registros.splice(indice + 1, 0, reg2);
+        if (temString) this.registros[iStr] = reg2;
+        else this.registros.splice(iStr, 0, reg2);
       }
       return;
     }
     throw new Error(`${nomeAba}!${endereco} não existe no modelo.`);
+  }
+
+  /**
+   * S-3 do EPIC-030 (30/11/2026): grava o resultado em cache de TODAS as fórmulas das abas (quem abre sem recalcular — app
+   * Arquivos do iPad, prévia do Google, leitor da CAIXA — mostra o cache). Só os 8 bytes de resultado do FORMULA e o STRING
+   * que o segue mudam; tokens, estilo, flags e o resto do registro ficam como estão. `resultado` devolve `undefined` quando
+   * não sabe calcular a célula: o cache antigo fica. Retorna quantas fórmulas foram gravadas e quantas mudaram de valor.
+   */
+  gravarCachesDasFormulas(resultado: (indiceAba: number, linha: number, coluna: number) => ResultadoEmCache | undefined): { gravadas: number; alteradas: number } {
+    let gravadas = 0;
+    let alteradas = 0;
+    this.abas.forEach((aba, indiceAba) => {
+      const formulas = this.celulasDaAba(aba).filter(({ reg }) => reg.tipo === R.FORMULA);
+      // De trás para a frente: inserir/remover um STRING não desloca os índices ainda por processar.
+      for (let f = formulas.length - 1; f >= 0; f--) {
+        const { indice, reg } = formulas[f];
+        const d = reg.dados;
+        const r = resultado(indiceAba, u16(d, 0), u16(d, 2));
+        if (!r) continue;
+        // O STRING vem depois do FORMULA e, na célula-mãe de fórmula compartilhada/matricial, depois do SHRFMLA/ARRAY/TABLE.
+        let iStr = indice + 1;
+        if ([0x04bc, 0x0221, 0x0236].includes(this.registros[iStr]?.tipo)) iStr++;
+        const strAntigo = this.registros[iStr]?.tipo === R.STRING ? this.registros[iStr] : null;
+        const antes = Array.from(d.subarray(6, 14)).join(",") + (strAntigo ? "|" + Array.from(strAntigo.dados).join(",") : "");
+        let novoStr: Uint8Array | null = null;
+        if (r.tipo === "numero" && Number.isFinite(r.valor)) escreveF64(d, 6, r.valor === 0 ? 0 : r.valor);
+        else if (r.tipo === "texto" && r.valor === "") d.set([3, 0, 0, 0, 0, 0, 0xff, 0xff], 6);
+        else if (r.tipo === "texto") {
+          d.set([0, 0, 0, 0, 0, 0, 0xff, 0xff], 6);
+          novoStr = codificaStringSst(r.valor);
+        } else if (r.tipo === "logico") d.set([1, 0, r.valor ? 1 : 0, 0, 0, 0, 0xff, 0xff], 6);
+        else d.set([2, 0, r.tipo === "erro" ? r.codigo : 0x24, 0, 0, 0, 0xff, 0xff], 6); // número não finito vira #NUM!
+        if (novoStr && strAntigo) strAntigo.dados = novoStr;
+        else if (novoStr) this.registros.splice(iStr, 0, { tipo: R.STRING, dados: novoStr });
+        else if (strAntigo) this.registros.splice(iStr, 1);
+        gravadas++;
+        const depois = Array.from(d.subarray(6, 14)).join(",") + (novoStr ? "|" + Array.from(novoStr).join(",") : "");
+        if (antes !== depois) alteradas++;
+      }
+    });
+    return { gravadas, alteradas };
   }
 
   /** Monta o SST (original + novas strings) e o EXTSST coerentes. */
