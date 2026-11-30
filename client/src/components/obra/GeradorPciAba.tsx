@@ -30,7 +30,11 @@ import {
   calcularTotaisPci,
   custoDaIncidenciaPci,
   custosDigitadosComoPercentualPci,
+  diferencaProducaoImovelPci,
+  editarTotalPci,
   incidenciaDoCustoPci,
+  type TotalEditavelPci,
+  valorExibidoComoPlanilhaPci,
   camposTrocadosPorEngenheiroPci,
   compararPreenchimentoPci,
   ORIGEM_CONFIRMADA_PCI,
@@ -58,6 +62,26 @@ import {
 const campoCls = "bg-[#1A2332] border-[#C9A961]/30 text-white placeholder:text-gray-500";
 const botaoSec = "border-[#C9A961]/40 text-[#C9A961] hover:bg-[#C9A961]/10";
 const brl = (v: number, casas = 2) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+
+/**
+ * Total editável do "Resumo dos custos" (EPIC-030 S-4): aplica ao sair do campo ou no Enter, nunca a cada tecla. Depois de aplicar (ou recusar),
+ * o campo é remontado pela `chave` e mostra o total que de fato ficou.
+ */
+function TotalEditavel({ rotulo, valor, onAplicar }: { rotulo: string; valor: number; onAplicar: (v: number | null) => boolean }) {
+  const [chave, setChave] = useState(0);
+  const exibido = valorExibidoComoPlanilhaPci(valor);
+  return (
+    <NumeroInput key={chave} aria-label={`${rotulo} (R$)`} value={exibido} negativo={false} enterKeyHint="done" className={`${campoCls} text-right`}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+      onBlurValue={(v) => {
+        if (v !== null && Math.abs(v - exibido) < 0.005) return;
+        // remonta sempre: recusado volta ao total atual; aceito mostra o total que de fato ficou (pode ser o mais próximo
+        // possível com o BDI, ou até o mesmo de antes — sem isso o campo ficaria mostrando o número digitado)
+        onAplicar(v);
+        setChave((k) => k + 1);
+      }} />
+  );
+}
 
 type Engenheiro = { id: string; nome: string | null; email: string | null; telefone: string | null; crea: string | null; creaUf: string | null; engenheiro: boolean };
 
@@ -532,6 +556,7 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
   const porM2 = (v: number) => (areaTotal ? brl(v / areaTotal) : "—");
   const baseCustos = baseDosCustosPci(form);
   const custosEmPercentual = custosDigitadosComoPercentualPci(form);
+  const difImovel = diferencaProducaoImovelPci(form);
   const terreno = numeroPci(form.campos.valorTerreno) ?? 0;
   const areaTerreno = numeroPci(form.campos.areaTerreno);
   // Revisão do PR #180: .xlsm/.xlsb geram a partir da versão .xls compatível — o servidor informa se ela existe.
@@ -629,7 +654,7 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
                 </table>
                 {baseCustos === null
                   ? <p className="mt-1 text-xs text-yellow-200">Para digitar pelo percentual, preencha o valor do imóvel e o valor do terreno em "Áreas e características" (o imóvel tem de valer mais que o terreno). Enquanto isso, digite os valores em R$.</p>
-                  : <p className="mt-1 text-xs text-gray-400">Base dos percentuais: {brl(baseCustos)} = (valor do imóvel − valor do terreno) ÷ (1 + BDI). Com 100% preenchido, o custo de produção fecha no valor do imóvel{Math.abs(totais.totalServicos - baseCustos) > 0.05 ? ` — faltam ${brl(baseCustos - totais.totalServicos)} (${brl(100 - (incidenciaDoCustoPci(form, totais.totalServicos) ?? 0), 2)}%)` : ""}.</p>}
+                  : <p className="mt-1 text-xs text-gray-400">Base dos percentuais: {brl(baseCustos)} = (valor do imóvel − valor do terreno) ÷ (1 + BDI). Com 100% preenchido, o custo de produção fecha no valor do imóvel{difImovel !== null && Math.abs(difImovel) >= 0.005 ? ` — hoje o custo de produção está ${brl(Math.abs(difImovel))} ${difImovel > 0 ? "acima" : "abaixo"} do valor do imóvel (diferença de ${brl(totais.totalServicos - baseCustos)} no custo de serviços)` : ""}.</p>}
                 {custosEmPercentual && (
                   <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-2 text-sm text-yellow-100">
                     <AlertTriangle className="h-4 w-4 shrink-0" /> Os custos somam exatamente 100,00: parecem percentuais digitados no campo de R$.
@@ -639,13 +664,28 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
                 <table className="mt-3 w-full text-sm" aria-label="Resumo dos custos">
                   <thead><tr className="text-left text-gray-400"><th className="p-1">Resumo dos custos (como na planilha)</th><th className="p-1 text-right">Total (R$)</th><th className="p-1 text-right">Por m² (R$)</th></tr></thead>
                   <tbody>
-                    <tr className="border-t border-white/10"><td className="p-1">Valor do terreno</td><td className="p-1 text-right">{brl(terreno)}</td><td className="p-1 text-right">{areaTerreno ? brl(terreno / areaTerreno) : "—"}</td></tr>
-                    <tr className="border-t border-white/10"><td className="p-1">Custo total de serviços</td><td className="p-1 text-right">{brl(totais.totalServicos)}</td><td className="p-1 text-right">{porM2(totais.totalServicos)}</td></tr>
-                    <tr className="border-t border-white/10"><td className="p-1">Custo total de serviços com BDI</td><td className="p-1 text-right">{brl(totais.totalComBdi)}</td><td className="p-1 text-right">{porM2(totais.totalComBdi)}</td></tr>
-                    <tr className="border-t border-white/10 font-semibold"><td className="p-1">Custo total de produção (terreno + serviços com BDI)</td><td className="p-1 text-right">{brl(totais.custoProducao)}</td><td className="p-1 text-right">{porM2(totais.custoProducao)}</td></tr>
+                    {/* EPIC-030 S-4: os quatro totais são editáveis; aplicam ao sair do campo ou no Enter e recalculam os itens pela incidência. */}
+                    {([
+                      ["terreno", "Valor do terreno", terreno, areaTerreno ? brl(terreno / areaTerreno) : "—"],
+                      ["servicos", "Custo total de serviços", totais.totalServicos, porM2(totais.totalServicos)],
+                      ["servicosComBdi", "Custo total de serviços com BDI", totais.totalComBdi, porM2(totais.totalComBdi)],
+                      ["producao", "Custo total de produção (terreno + serviços com BDI)", totais.custoProducao, porM2(totais.custoProducao)],
+                    ] as [TotalEditavelPci, string, number, string][]).map(([qual, rotulo, valor, m2]) => (
+                      <tr key={qual} className={`border-t border-white/10${qual === "producao" ? " font-semibold" : ""}`}>
+                        <td className="p-1">{rotulo}</td>
+                        <td className="p-1 min-w-[150px]"><TotalEditavel rotulo={rotulo} valor={valor} onAplicar={(v) => {
+                          const r = editarTotalPci(form, qual, v);
+                          if (!r.ok) { toast.error(r.erro); return false; }
+                          setForm(r.formulario);
+                          if (r.aviso) toast.warning(r.aviso);
+                          return true;
+                        }} /></td>
+                        <td className="p-1 text-right">{m2}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                <p className="mt-1 text-xs text-gray-400">O terreno é dividido pela área do terreno; os demais, pela área construída total.</p>
+                <p className="mt-1 text-xs text-gray-400">Os totais podem ser digitados: os custos dos itens 1 a 20 são recalculados mantendo a incidência de cada um (o terreno muda só o valor do terreno). O terreno é dividido pela área do terreno; os demais, pela área construída total.</p>
                 <p id="pci-servicos-adicionais" className="mt-3 text-xs font-semibold text-gray-300">Serviços adicionais (somam no item 20 "Outros")</p>
                 <table aria-labelledby="pci-servicos-adicionais" className="w-full text-sm">
                   <thead className="text-left text-gray-400">

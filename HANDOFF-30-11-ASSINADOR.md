@@ -15,3 +15,18 @@
 
 ## Próximo passo
 1. Portão de QA (@qa) na story S-1. 2. Push/PR/merge (@devops) — o commit está só local. 3. Teste do dono no iPad.
+
+
+## Publicação (30/11/2026)
+- **PR #348 mesclado na `main`** (squash `5faa97f`). Sem migração, sem biblioteca nova.
+- Commits: `e7d9173` (Assinador), `0d8b65b` (Codex: prévia acompanha a largura ao girar o iPad; página pequena vira mensagem),
+  `aa211d9` (ressalvas do QA: abre na última página em que a marca cabe; nome sem caracteres invisíveis; prévia sem XFA).
+- **Portão de QA: PASS** (assinatura válida conferida com `pdfsig` e `openssl cms` em PDFs de 1 a 3.000 páginas, rotações, caixas deslocadas,
+  A6–A0, AcroForm, xref em stream, PDF já assinado por terceiro + 3 assinaturas; posição medida no PDF renderizado, erro < 3 pt; nada além do
+  certificado público vai ao servidor). **Codex:** 3 achados P2 corrigidos; última passada sem achados.
+- **Testes:** (a) automáticos — tsc limpo, `vite build` ok, `server/juridico-assinador.test.ts` 24/24, 15 suítes do Jurídico (236 testes) no QA.
+  (b) manuais — nenhum em aparelho real. (c) pendentes em produção — o dono: toque/arrasto e download no iPad (Safari); abrir o PDF assinado
+  no Adobe Reader e no VALIDAR do ITI com um A1 real.
+- **Em aberto (baixa):** certificado removido em OUTRA aba continua utilizável no Assinador até recarregar a tela (reler no IndexedDB antes de
+  assinar); PDF linearizado e PDF certificado com DocMDP não testados.
+- **Próximo passo exato:** conferir a produção READY para `5faa97f`; ouvir do dono o teste no iPad e no validador.

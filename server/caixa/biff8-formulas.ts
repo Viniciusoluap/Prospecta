@@ -54,8 +54,10 @@ const FUNCOES: Record<number, [string, number]> = {
   126: ["ISERR", 1], 127: ["ISTEXT", 1], 128: ["ISNUMBER", 1], 129: ["ISBLANK", 1], 130: ["T", 1], 131: ["N", 1],
   169: ["COUNTA", -1], 183: ["PRODUCT", -1], 190: ["ISNONTEXT", 1], 197: ["TRUNC", -1], 198: ["ISLOGICAL", 1],
   212: ["ROUNDUP", 2], 213: ["ROUNDDOWN", 2], 221: ["TODAY", 0], 228: ["SUMPRODUCT", -1], 336: ["CONCATENATE", -1],
-  337: ["POWER", 2], 342: ["RADIANS", 1], 343: ["DEGREES", 1], 344: ["SUBTOTAL", -1], 345: ["SUMIF", -1], 346: ["COUNTIF", -1],
+  337: ["POWER", 2], 342: ["RADIANS", 1], 343: ["DEGREES", 1], 344: ["SUBTOTAL", -1], 345: ["SUMIF", -1], 346: ["COUNTIF", 2],
   347: ["COUNTBLANK", 1], 255: ["(suplemento)", -1],
+  // S-3 do EPIC-030 (cache do .xls): funções que o modelo usa fora da área de impressão (PLS, Repactuação, Calculos_Cronograma).
+  78: ["OFFSET", -1], 220: ["DAYS360", -1], 325: ["LARGE", 2], 326: ["SMALL", 2],
 };
 
 const OPERADORES: Record<number, string> = {
@@ -500,7 +502,18 @@ export class AvaliadorBiff8 {
   }
 
   private operar(no: Extract<No, { k: "op" }>, aba: AbaXls, linha: number, coluna: number): Valor {
-    if (no.op === ":" || no.op === "," || no.op === " ") throw new NaoSuportado("operador de intervalo não suportado");
+    if (no.op === ":") {
+      // Operador de intervalo (C38:nome): só entre duas referências da mesma aba; erro de um lado passa adiante (S-3 do EPIC-030).
+      const x = this.avaliar(no.a, aba, linha, coluna);
+      if (x instanceof ErroXls) return x;
+      const y = this.avaliar(no.b, aba, linha, coluna);
+      if (y instanceof ErroXls) return y;
+      const ehIntervalo = (v: Valor): v is Intervalo => !!v && typeof v === "object" && !(v instanceof ErroXls);
+      if (!ehIntervalo(x) || !ehIntervalo(y)) throw new NaoSuportado("operador de intervalo com valor que não é referência");
+      if (x.aba !== y.aba) return ERRO_REF();
+      return { tipo: "intervalo", aba: x.aba, r1: Math.min(x.r1, y.r1), c1: Math.min(x.c1, y.c1), r2: Math.max(x.r2, y.r2), c2: Math.max(x.c2, y.c2) };
+    }
+    if (no.op === "," || no.op === " ") throw new NaoSuportado("operador de união/interseção não suportado");
     const a = this.escalar(this.avaliar(no.a, aba, linha, coluna));
     const b = this.escalar(this.avaliar(no.b, aba, linha, coluna));
     if (a instanceof ErroXls) return a;
@@ -959,8 +972,7 @@ export class AvaliadorBiff8 {
         if (y instanceof ErroXls) return y;
         if (m instanceof ErroXls) return m;
         if (d instanceof ErroXls) return d;
-        const ano = y < 1900 ? y + 1900 : y;
-        return dataParaSerial(new Date(Date.UTC(ano, m - 1, d)));
+        return dataExcel(y, m, d);
       }
       case "TIME": {
         const h = this.numero(A(0));
@@ -974,8 +986,9 @@ export class AvaliadorBiff8 {
       case "DAY": case "MONTH": case "YEAR": {
         const n = this.numero(A(0));
         if (n instanceof ErroXls) return n;
-        const d = serialParaData(n);
-        return nome === "DAY" ? d.getUTCDate() : nome === "MONTH" ? d.getUTCMonth() + 1 : d.getUTCFullYear();
+        if (n < 0) return ERRO_NUM();
+        const [ano, mes, dia] = partesDaData(Math.floor(n));
+        return nome === "DAY" ? dia : nome === "MONTH" ? mes : ano;
       }
       case "TODAY":
       case "NOW": {
@@ -983,10 +996,164 @@ export class AvaliadorBiff8 {
         const base = dataParaSerial(new Date(Date.UTC(h.getFullYear(), h.getMonth(), h.getDate())));
         return nome === "TODAY" ? base : base + (h.getHours() * 3600 + h.getMinutes() * 60 + h.getSeconds()) / 86400;
       }
+      case "OFFSET": {
+        const base = args[0] ? this.avaliar(args[0], aba, linha, coluna) : null;
+        if (!base || typeof base !== "object" || base instanceof ErroXls) return base instanceof ErroXls ? base : ERRO_VALOR();
+        const dl = this.numero(A(1));
+        const dc = this.numero(A(2));
+        if (dl instanceof ErroXls) return dl;
+        if (dc instanceof ErroXls) return dc;
+        const alt = temArg(3) ? this.numero(A(3)) : base.r2 - base.r1 + 1;
+        const lar = temArg(4) ? this.numero(A(4)) : base.c2 - base.c1 + 1;
+        if (alt instanceof ErroXls) return alt;
+        if (lar instanceof ErroXls) return lar;
+        const r1 = base.r1 + Math.trunc(dl);
+        const c1 = base.c1 + Math.trunc(dc);
+        const h = Math.trunc(alt);
+        const w = Math.trunc(lar);
+        if (h < 1 || w < 1 || r1 < 0 || c1 < 0 || r1 + h - 1 > 65535 || c1 + w - 1 > 255) return ERRO_REF();
+        return { tipo: "intervalo", aba: base.aba, r1, c1, r2: r1 + h - 1, c2: c1 + w - 1 };
+      }
+      case "DAYS360": {
+        const a = this.numero(A(0));
+        const b = this.numero(A(1));
+        if (a instanceof ErroXls) return a;
+        if (b instanceof ErroXls) return b;
+        const europeu = temArg(2) ? this.logico(A(2)) : false;
+        if (europeu instanceof ErroXls) return europeu;
+        return dias360(serialParaData(Math.floor(a)), serialParaData(Math.floor(b)), europeu);
+      }
+      case "LARGE": case "SMALL": {
+        const nums = this.valores([args[0]], aba, linha, coluna);
+        const lista: number[] = [];
+        for (const { v, deIntervalo } of nums) {
+          if (v instanceof ErroXls) return v;
+          if (typeof v === "number") lista.push(v);
+          else if (!deIntervalo) {
+            const n = this.numero(v);
+            if (n instanceof ErroXls) return n;
+            lista.push(n);
+          }
+        }
+        const k = this.numero(A(1));
+        if (k instanceof ErroXls) return k;
+        const kk = Math.ceil(k);
+        if (kk < 1 || kk > lista.length) return ERRO_NUM();
+        lista.sort((x, y) => (nome === "LARGE" ? y - x : x - y));
+        return lista[kk - 1];
+      }
+      case "EDATE": {
+        const ini = this.numero(A(0));
+        const meses = this.numero(A(1));
+        if (ini instanceof ErroXls) return ini;
+        if (meses instanceof ErroXls) return meses;
+        return edateExcel(ini, meses);
+      }
+      case "XLOOKUP": {
+        // Só a forma que o modelo usa: correspondência exata (modo 0 ou omitido), busca do primeiro ao último (1 ou omitido),
+        // vetores de uma linha ou coluna do mesmo tamanho. Outra forma fica com o cache.
+        const modo = temArg(4) ? this.numero(A(4)) : 0;
+        const busca = temArg(5) ? this.numero(A(5)) : 1;
+        if (modo !== 0 || busca !== 1) throw new NaoSuportado("XLOOKUP com modo de busca não suportado");
+        const chave = A(0);
+        if (chave instanceof ErroXls) return chave;
+        const onde = args[1] ? this.avaliar(args[1], aba, linha, coluna) : null;
+        const ret = args[2] ? this.avaliar(args[2], aba, linha, coluna) : null;
+        if (onde instanceof ErroXls) return onde;
+        if (ret instanceof ErroXls) return ret;
+        if (!onde || typeof onde !== "object" || !ret || typeof ret !== "object") return ERRO_VALOR();
+        const vertical = onde.c1 === onde.c2;
+        if (!vertical && onde.r1 !== onde.r2) throw new NaoSuportado("XLOOKUP com matriz de busca 2D");
+        const n = vertical ? onde.r2 - onde.r1 + 1 : onde.c2 - onde.c1 + 1;
+        const nRet = vertical ? ret.r2 - ret.r1 + 1 : ret.c2 - ret.c1 + 1;
+        if (nRet !== n || (vertical ? ret.c1 !== ret.c2 : ret.r1 !== ret.r2)) throw new NaoSuportado("XLOOKUP com matriz de retorno de outro formato");
+        for (let k = 0; k < n; k++) {
+          const v = this.valorCelula(onde.aba, vertical ? onde.r1 + k : onde.r1, vertical ? onde.c1 : onde.c1 + k);
+          if (v !== null && !(v instanceof ErroXls) && mesmoTipo(v, chave) && comparar(v, chave) === 0) {
+            const r = vertical ? ret.r1 + k : ret.r1;
+            const c = vertical ? ret.c1 : ret.c1 + k;
+            return { tipo: "intervalo", aba: ret.aba, r1: r, c1: c, r2: r, c2: c };
+          }
+        }
+        return temArg(3) ? A(3) : ERRO_NA();
+      }
+      case "TEXT": {
+        // Só o formato de zeros ("0000"): não depende do idioma do Excel. Datas ("dd/mm/aa") e separadores mudam com o
+        // idioma de quem abre — ficam como no cache (NaoSuportado) em vez de um texto inventado.
+        const fmt = A(1);
+        if (typeof fmt !== "string" || !/^0+$/.test(fmt)) throw new NaoSuportado("TEXT com formato que depende do idioma");
+        const v = A(0);
+        if (v instanceof ErroXls) return v;
+        const n = this.numero(v);
+        if (n instanceof ErroXls) return n;
+        const r = Math.round(Math.abs(n));
+        return (n < 0 && r !== 0 ? "-" : "") + String(r).padStart(fmt.length, "0");
+      }
       default:
         throw new NaoSuportado(`função ${nome} não suportada`);
     }
   }
+}
+
+/** DAYS360 do Excel: método americano (NASD, padrão) ou europeu. */
+export function dias360(ini: Date, fim: Date, europeu: boolean): number {
+  // Mesma regra do Excel/LibreOffice (S-3 do EPIC-030, portão de QA): no americano, início no último dia de fevereiro vale 30;
+  // fim 31 só vira 30 quando o início é 30 (ou 31). Não há regra de "fim no último dia de fevereiro".
+  let d1 = ini.getUTCDate();
+  const m1 = ini.getUTCMonth() + 1;
+  const a1 = ini.getUTCFullYear();
+  let d2 = fim.getUTCDate();
+  const m2 = fim.getUTCMonth() + 1;
+  const a2 = fim.getUTCFullYear();
+  if (d1 === 31) d1 = 30;
+  else if (!europeu && m1 === 2 && d1 === new Date(Date.UTC(a1, 2, 0)).getUTCDate()) d1 = 30;
+  if (d2 === 31) {
+    if (europeu) d2 = 30;
+    else if (d1 === 30) d2 = 30;
+  }
+  return (a2 - a1) * 360 + (m2 - m1) * 30 + (d2 - d1);
+}
+
+/**
+ * DATE do Excel (sistema 1900): ano 0–1899 soma 1900; mês e dia fora da faixa rolam; antes de 01/03/1900 desconta o 29/02/1900
+ * fictício (DATE(1900;1;30)=30, DATE(1900;2;29)=60, DATE(1900;1;0)=0). Resultado negativo ou ano fora de 0–9999 → #NUM!.
+ */
+/** Ano, mês e dia de um serial do Excel: 0 = "00/01/1900", 1..59 = 01/01 a 28/02/1900, 60 = "29/02/1900" fictício. */
+export function partesDaData(serial: number): [number, number, number] {
+  if (serial < 61) {
+    const s = Math.floor(serial);
+    return s === 0 ? [1900, 1, 0] : s === 60 ? [1900, 2, 29] : s <= 31 ? [1900, 1, s] : [1900, 2, s - 31];
+  }
+  const d = serialParaData(serial);
+  return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()];
+}
+
+/** EDATE do Excel: mesmo dia N meses depois (ou antes), limitado ao fim do mês; frações truncadas; início negativo → #NUM!. */
+export function edateExcel(ini: number, meses: number): number | ErroXls {
+  if (ini < 0) return ERRO_NUM();
+  const [a, m, d] = partesDaData(Math.trunc(ini));
+  const total = a * 12 + (m - 1) + Math.trunc(meses);
+  const a2 = Math.floor(total / 12);
+  const m2 = total - a2 * 12 + 1;
+  if (a2 < 1900 || a2 > 9999) return ERRO_NUM();
+  // Fevereiro de 1900 termina no dia 28 para a EDATE: o próprio Excel não usa aqui o 29/02/1900 fictício (EDATE(30;1) = 59 —
+  // conferido com o cache que o Excel gravou no modelo oficial: Repactuação_Prazo!J64; portão de QA do PR #349).
+  const ultimo = new Date(Date.UTC(a2, m2, 0)).getUTCDate();
+  return dataExcel(a2, m2, Math.min(d, ultimo));
+}
+
+export function dataExcel(y: number, m: number, d: number): number | ErroXls {
+  let ano = Math.trunc(y);
+  if (ano < 0 || ano > 9999) return ERRO_NUM();
+  if (ano < 1900) ano += 1900;
+  const meses = ano * 12 + Math.trunc(m) - 1;
+  const a = Math.floor(meses / 12);
+  const mes = meses - a * 12;
+  if (a < 1900 || a > 9999) return ERRO_NUM();
+  let s0 = dataParaSerial(new Date(Date.UTC(a, mes, 1)));
+  if (s0 < 61) s0 -= 1;
+  const r = s0 + Math.trunc(d) - 1;
+  return r < 0 ? ERRO_NUM() : r;
 }
 
 function mesmoTipo(a: ValorBruto, b: ValorBruto): boolean {
@@ -1021,7 +1188,8 @@ function criterio(c: ValorBruto): (v: ValorBruto) => boolean {
     const m = /^(<=|>=|<>|<|>|=)?(.*)$/.exec(c)!;
     const op = m[1] ?? "=";
     const alvoTxt = m[2];
-    const n = Number(alvoTxt);
+    // Número no critério vem do "&" com vírgula decimal (Excel em português: "<"&29,35 vira "<29,35").
+    const n = /^-?\d+,\d+$/.test(alvoTxt.trim()) ? Number(alvoTxt.trim().replace(",", ".")) : Number(alvoTxt);
     const alvo: ValorBruto = alvoTxt !== "" && Number.isFinite(n) ? n : alvoTxt;
     return (v) => {
       if (op === "=" && alvo === "") return v === null || v === "";

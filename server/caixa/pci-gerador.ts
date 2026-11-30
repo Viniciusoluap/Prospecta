@@ -48,6 +48,7 @@ import { PastaBiff8, colunaParaLetras, type ValidacaoDados, type ValorCelula } f
 import { dimensoesImagem, normalizarIdsDasFotosDaPasta, proporcaoDoQuadro, substituirFotos, trocarImagensSemUso } from "./biff8-imagens.js";
 import { formatarCoordenada, isoParaSerial, serialParaIso } from "./pci.js";
 import { PastaXlsb } from "./xlsb.js";
+import { gravarResultadosRecalculados, resumoParaLog, type RelatorioCache } from "./biff8-cache.js";
 
 export interface ResultadoGeracaoPci {
   bytes: Uint8Array;
@@ -55,6 +56,8 @@ export interface ResultadoGeracaoPci {
   formato: "xls";
   /** Campos que o modelo não aceitou (célula inexistente ou fórmula). */
   avisos: string[];
+  /** S-3 do EPIC-030: fórmulas com o resultado recalculado gravado em cache (e as que ficaram com o cache antigo). */
+  cache?: RelatorioCache;
 }
 
 // ─── conversão campo ↔ célula ────────────────────────────────────────────────
@@ -258,10 +261,21 @@ function gerarXls(modelo: Uint8Array, form: FormularioPci): ResultadoGeracaoPci 
   // fora do grupo da aba (PCI salva pelo código antigo) é corrigida mesmo quando não há foto nova.
   if (!form.imagem) normalizarIdsDasFotosDaPasta(p);
   trocarImagensSemUso(p);
+  // S-3 do EPIC-030: por último, o resultado recalculado de TODAS as fórmulas vira o cache (o iPad e a prévia do Google
+  // mostram o cache; o PDF já mostrava o recalculado). Se o recálculo falhar, sai o arquivo como antes (o Excel recalcula).
+  let cache: RelatorioCache | undefined;
+  try {
+    cache = gravarResultadosRecalculados(p);
+    const log = resumoParaLog("pci.cache_formulas_parcial", cache);
+    if (log) console.info(log);
+  } catch (e) {
+    // só o tipo do erro e a mensagem do avaliador/gravador (sem valores de célula)
+    console.warn(JSON.stringify({ evento: "pci.cache_formulas_falhou", erro: e instanceof Error ? e.name : "desconhecido", motivo: e instanceof Error ? e.message.slice(0, 200) : "" }));
+  }
   const bytes = p.salvar();
   const aviso = avisoTamanhoPci(bytes.length);
   if (aviso) avisos.push(aviso);
-  return { bytes, formato: "xls", avisos };
+  return { bytes, formato: "xls", avisos, cache };
 }
 
 /**
