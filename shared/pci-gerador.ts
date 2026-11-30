@@ -1632,6 +1632,121 @@ export function custosDigitadosComoPercentualPci(form: FormularioPci): { custos:
   };
 }
 
+// ─── totais editáveis do "Resumo dos custos" (EPIC-030 S-4, pedido do dono em 30/11/2026) ─────────────────
+//
+// A planilha oficial NÃO arredonda: AB141 (BDI) = AB140 × AN141 ÷ 100, AB142 = AB140 + AB141, AP152 = AP149 + AB142 — e o Excel
+// só arredonda na EXIBIÇÃO (2 casas). Os itens são digitados em centavos; então "fechar ao centavo" quer dizer: o valor que a planilha
+// MOSTRA é o digitado. As contas abaixo são feitas em inteiros (centavos × 10.000) para não depender de erro de ponto flutuante.
+
+/** Os quatro totais do "Resumo dos custos" que a tela deixa editar. */
+export type TotalEditavelPci = "terreno" | "servicos" | "servicosComBdi" | "producao";
+
+export type ResultadoTotalEditavelPci =
+  | { ok: true; formulario: FormularioPci; /** Preenchido quando o total pedido não pode ser mostrado exato (ver `editarTotalPci`). */ aviso: string | null }
+  | { ok: false; erro: string };
+
+const centavosPci = (v: number) => Math.round(Number(v.toPrecision(15)) * 100);
+const reaisPci = (centavos: number) => centavos / 100;
+const brlPci = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** O valor com 2 casas que a planilha MOSTRA (Excel: 15 algarismos significativos e meio centavo para cima). */
+export function valorExibidoComoPlanilhaPci(v: number): number {
+  const x = Number(v.toPrecision(15));
+  return Math.sign(x) * (Math.floor(Math.abs(x) * 100 + 0.5 + 1e-7) / 100);
+}
+
+/** BDI em centésimos de ponto percentual (18% → 1800); a planilha multiplica por (1 + BDI). */
+function fatorBdiPci(form: FormularioPci): number {
+  return 10000 + Math.round((numeroPci(form.campos.bdi) ?? 0) * 100);
+}
+
+/**
+ * O total de serviços (em centavos) cuja soma com o BDI — mais `baseCentavos` (o terreno, no custo de produção) — a planilha mostra
+ * como `alvoCentavos`. Com BDI, a soma anda de (1 + BDI) centavos em (1 + BDI) centavos, então nem todo alvo tem um valor exato:
+ * nesse caso devolve o mais próximo (`exato: false`).
+ */
+function servicosParaExibirPci(alvoCentavos: number, baseCentavos: number, fator: number): { servicos: number; exibido: number; exato: boolean } {
+  const exibe = (s: number) => Math.floor((baseCentavos * 10000 + s * fator + 5000) / 10000);
+  const resto = alvoCentavos * 10000 - 5000 - baseCentavos * 10000;
+  const candidato = Math.max(0, Math.ceil(resto / fator));
+  if (exibe(candidato) === alvoCentavos) return { servicos: candidato, exibido: alvoCentavos, exato: true };
+  // Sem valor exato: o mais próximo (empate fica com o de baixo).
+  const abaixo = Math.max(0, candidato - 1);
+  const escolhido = Math.abs(exibe(abaixo) - alvoCentavos) <= Math.abs(exibe(candidato) - alvoCentavos) ? abaixo : candidato;
+  return { servicos: escolhido, exibido: exibe(escolhido), exato: false };
+}
+
+/**
+ * Reescala os 19 custos e os serviços adicionais (item 20) para somarem `totalCentavos`, mantendo a incidência (custo ÷ total de serviços,
+ * como a coluna "Incidência" da planilha) de cada um. Cada valor é arredondado ao centavo; o resíduo do arredondamento vai inteiro para o
+ * MAIOR valor (empate: o primeiro na ordem 1..19 e depois os adicionais), que é onde o centavo menos pesa na incidência. Campo vazio
+ * continua vazio; zero continua zero.
+ */
+export function reescalarServicosPci(form: FormularioPci, totalCentavos: number): ResultadoTotalEditavelPci {
+  if (!Number.isInteger(totalCentavos) || totalCentavos <= 0) return { ok: false, erro: "O custo total de serviços precisa ser maior que zero." };
+  const atuais = [...form.custos, ...form.adicionais.map((a) => a.valor)].map((v) => (v === null ? null : centavosPci(v)));
+  const somaAtual = atuais.reduce<number>((s, v) => s + (v ?? 0), 0);
+  if (somaAtual <= 0) return { ok: false, erro: "Preencha antes os custos dos serviços (itens 1 a 20): sem eles não há como distribuir o total pelas incidências." };
+  if (atuais.some((v) => v !== null && v < 0)) return { ok: false, erro: "Há custo negativo nos serviços: corrija antes de alterar o total." };
+  const novos = atuais.map((v) => (v === null ? null : Math.round((v * totalCentavos) / somaAtual)));
+  let maior = -1;
+  novos.forEach((v, i) => { if (v !== null && (maior < 0 || v > (novos[maior] ?? 0))) maior = i; });
+  const residuo = totalCentavos - novos.reduce<number>((s, v) => s + (v ?? 0), 0);
+  novos[maior] = (novos[maior] ?? 0) + residuo;
+  if ((novos[maior] ?? 0) < 0) return { ok: false, erro: "Não foi possível distribuir esse total sem deixar um item negativo." };
+  const n = form.custos.length;
+  return {
+    ok: true,
+    aviso: null,
+    formulario: {
+      ...form,
+      custos: novos.slice(0, n).map((v) => (v === null ? null : reaisPci(v))),
+      adicionais: form.adicionais.map((a, i) => ({ ...a, valor: novos[n + i] === null ? null : reaisPci(novos[n + i]!) })),
+    },
+  };
+}
+
+/**
+ * Edição de um total do "Resumo dos custos" (pedido do dono em 30/11/2026: "quando eu quiser alterar o valor ele poder alterar esse valor
+ * total e recalcular tudo automaticamente"):
+ * - "producao" = X → serviços com BDI = X − terreno → serviços = isso ÷ (1 + BDI), reescalando os itens (terreno não muda);
+ * - "servicosComBdi" = Y → serviços = Y ÷ (1 + BDI), mesma reescala;
+ * - "servicos" = S → mesma reescala, exata ao centavo;
+ * - "terreno" = T → muda só o valor do terreno (o mesmo campo de "Áreas e características"); os serviços não mudam.
+ * O valor do imóvel nunca muda. Valor inválido ou que não fecha: `ok: false` e nada muda. Quando o BDI impede mostrar exatamente o valor
+ * digitado (a soma com BDI anda em passos maiores que 1 centavo), usa o mais próximo e devolve o `aviso`.
+ */
+export function editarTotalPci(form: FormularioPci, qual: TotalEditavelPci, valor: number | null): ResultadoTotalEditavelPci {
+  if (valor === null || !Number.isFinite(valor)) return { ok: false, erro: "Digite um valor em reais." };
+  if (valor < 0) return { ok: false, erro: "O valor não pode ser negativo." };
+  const alvo = centavosPci(valor);
+  if (qual === "terreno") return { ok: true, aviso: null, formulario: definirCampoPci(form, "valorTerreno", reaisPci(alvo)) };
+  if (qual === "servicos") return reescalarServicosPci(form, alvo);
+  const fator = fatorBdiPci(form);
+  if (fator <= 0) return { ok: false, erro: "Confira o BDI antes de alterar o total." };
+  const terreno = qual === "producao" ? centavosPci(numeroPci(form.campos.valorTerreno) ?? 0) : 0;
+  if (qual === "producao" && alvo <= terreno) {
+    return { ok: false, erro: `O custo total de produção precisa ser maior que o valor do terreno (R$ ${brlPci(reaisPci(terreno))}).` };
+  }
+  if (alvo <= 0) return { ok: false, erro: "O custo total de serviços com BDI precisa ser maior que zero." };
+  const conta = servicosParaExibirPci(alvo, terreno, fator);
+  const r = reescalarServicosPci(form, conta.servicos);
+  if (!r.ok || conta.exato) return r;
+  const nome = qual === "producao" ? "custo total de produção" : "custo total de serviços com BDI";
+  return {
+    ...r,
+    aviso: `Com o BDI de ${brlPci(numeroPci(form.campos.bdi) ?? 0)}%, a planilha não chega a R$ ${brlPci(reaisPci(alvo))} com os custos em centavos; ` +
+      `o ${nome} ficou em R$ ${brlPci(reaisPci(conta.exibido))}, o valor mais próximo.`,
+  };
+}
+
+/** Diferença (R$) entre o custo total de produção, como a planilha mostra, e o valor do imóvel; null sem valor do imóvel. */
+export function diferencaProducaoImovelPci(form: FormularioPci): number | null {
+  const imovel = numeroPci(form.campos.valorImovel);
+  if (imovel === null) return null;
+  return reaisPci(centavosPci(valorExibidoComoPlanilhaPci(calcularTotaisPci(form).custoProducao)) - centavosPci(imovel));
+}
+
 // ─── cronograma físico-financeiro (Lote 03, correção 06) ─────────────────────
 
 /** Limite do pré-executado (AX161: "Ultrapassa limite permitido" acima de 70%). */

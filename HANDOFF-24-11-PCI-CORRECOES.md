@@ -42,6 +42,15 @@ Ramo: `claude/inspiring-feynman-e8rqmc` (PR #338, rascunho). **Nada publicado ai
 - PR #338 mesclado na `main` (squash `1d6bb11`), depois de 3 rodadas do Codex (2 achados corrigidos, a 3ª sem achados).
 - Produção da Vercel `dpl_9TVacobwCc9C5ibH7k35Tie8UPtu` READY, no ar em https://www.prospectaconstrucoes.com. Sem migração.
 
+## S-4 — totais editáveis no "Resumo dos custos" (30/11/2026, ramo local `pci-total-editavel`, sem push)
+- Story: `docs/stories/epics/epic-030-pci-correcoes-24-11/S-4-total-editavel.md`. Código: `editarTotalPci`/`reescalarServicosPci` em
+  `shared/pci-gerador.ts`; `TotalEditavel` em `GeradorPciAba.tsx`; testes `server/pci-total-editavel.test.ts` (21 passam).
+- (a) Automáticos: tsc limpo; todos os `server/pci-*.test.ts` passam. (b) Manuais: nenhum (sem tela aqui). (c) Produção: o dono digitar
+  291.000,00 na obra do print e gerar.
+- Pendente (server/caixa, outro agente): PDF fiel imprime 170.999,99 no empate 170.999,995 (Excel mostra 171.000,00) — `toPrecision(15)`
+  antes do `toFixed` em `formato-numero-xls.ts`; depois trocar o `it.fails` do teste por `it`.
+- Próximo: portão de QA, push/PR, publicação.
+
 ## Próximo passo exato
 1. O dono abre o Gerador de PCI da obra, usa "Converter em R$" nos custos, escolhe a parte da foto e gera; confere o PDF e a planilha
    no Google Planilhas (iPad).
