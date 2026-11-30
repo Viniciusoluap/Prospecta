@@ -231,8 +231,10 @@ function validarDesenhosDasAbas(regs: Reg[], clusters: { dgid: number; csp: numb
   const usoBlip = new Map<number, number>();
   let nivel = 0;
   let aba = -1;
-  let desenhos: number[] = [];
+  // Cada MSODRAWING com os CONTINUE que vêm logo depois é um pedaço só do desenho da aba (como o gerador lê; S-5 do EPIC-030).
+  let desenhos: number[][] = [];
   let objs: number[] = [];
+  let anterior = -1;
   const fecharAba = () => {
     if (desenhos.length) erros.push(...validarDesenhoDaAba(regs, desenhos, objs, clusters, usoBlip, aba));
   };
@@ -242,7 +244,12 @@ function validarDesenhosDasAbas(regs: Reg[], clusters: { dgid: number; csp: numb
       desenhos = [];
       objs = [];
     }
-    if (nivel === 1 && r.tipo === T.MSODRAWING) desenhos.push(i);
+    if (nivel === 1 && r.tipo === T.MSODRAWING) desenhos.push([i]);
+    else if (nivel === 1 && r.tipo === T.CONTINUE && anterior === T.MSODRAWING && desenhos.length) {
+      desenhos[desenhos.length - 1].push(i);
+      return; // o CONTINUE segue o mesmo pedaço (anterior continua MSODRAWING)
+    }
+    anterior = r.tipo;
     if (nivel === 1 && r.tipo === T.OBJ && u16(r.dados, 0) === 0x15) objs.push(u16(r.dados, 6));
     if (r.tipo === T.EOF && nivel-- === 1) fecharAba();
   });
@@ -254,10 +261,11 @@ function validarDesenhosDasAbas(regs: Reg[], clusters: { dgid: number; csp: numb
   return erros;
 }
 
-function validarDesenhoDaAba(regs: Reg[], idx: number[], objs: number[], clusters: { dgid: number; csp: number }[], usoBlip: Map<number, number>, aba: number): string[] {
+function validarDesenhoDaAba(regs: Reg[], cadeias: number[][], objs: number[], clusters: { dgid: number; csp: number }[], usoBlip: Map<number, number>, aba: number): string[] {
   const erros: string[] = [];
   const pre = `aba ${aba}:`;
-  const s = juntar(idx.map((k) => regs[k].dados));
+  const pedacos = cadeias.map((c) => ({ k: c[0], dados: juntar(c.map((k) => regs[k].dados)), prox: regs[c[c.length - 1] + 1] }));
+  const s = juntar(pedacos.map((p) => p.dados));
   const dg = esc(s, 0);
   if (dg.tipo !== 0xf002) return [`${pre} 1º desenho não é dgContainer`];
   if (8 + dg.tam !== s.length) erros.push(`${pre} dgContainer declara ${dg.tam} bytes e os desenhos somam ${s.length - 8}`);
@@ -286,11 +294,9 @@ function validarDesenhoDaAba(regs: Reg[], idx: number[], objs: number[], cluster
   // A lista suspensa da validação de dados (OBJ do tipo 0x14) é desenhada pelo próprio Excel com o id "spidCur", fora dos grupos:
   // o modelo oficial já vem assim. Qualquer outra forma (foto, ícone, caixa) tem de estar num grupo de ids deste desenho.
   const listasSuspensas = new Set<number>();
-  for (const k of idx) {
-    const prox = regs[k + 1];
+  for (const { dados: d, prox } of pedacos) {
     if (prox?.tipo !== T.OBJ || u16(prox.dados, 0) !== 0x15 || u16(prox.dados, 4) !== 0x14) continue;
     const meus: number[] = [];
-    const d = regs[k].dados;
     const varrer = (o: number, fim: number) => {
       while (o + 8 <= fim) {
         const h = esc(d, o);
@@ -309,9 +315,9 @@ function validarDesenhoDaAba(regs: Reg[], idx: number[], objs: number[], cluster
     else if ((spid & 0x3ff) >= c.csp) erros.push(`${pre} forma ${spid} além do último id registrado no grupo (${c.csp})`);
   }
   if (new Set(objs).size !== objs.length) erros.push(`${pre} id de objeto (OBJ) repetido`);
-  for (const k of idx.slice(1)) {
-    const t = esc(regs[k].dados, 0).tipo;
-    const prox = regs[k + 1]?.tipo;
+  for (const { k, dados, prox: p } of pedacos.slice(1)) {
+    const t = esc(dados, 0).tipo;
+    const prox = p?.tipo;
     if (t === 0xf004 && prox !== T.OBJ) erros.push(`${pre} forma em ${regs[k].pos} sem OBJ logo depois`);
     if (t === 0xf00d && prox !== T.TXO) erros.push(`${pre} caixa de texto em ${regs[k].pos} sem TXO logo depois`);
   }

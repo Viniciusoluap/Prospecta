@@ -274,6 +274,78 @@ describe("PCI .xls — estrutura que o Excel e a CAIXA exigem (S-2 do EPIC-030)"
     expect(trocarImagensSemUso(partida).trocadas).toBe(esperado);
   });
 
+  it("S-5: cada imagem trocada pelo PNG 1×1 tem identificador (uid) próprio, no FBSE e no BLIP", () => {
+    const r = gerarPlanilhaPci(modeloOficial, "xls", formulario());
+    const trocadas = imagensDoArmazenamento(r.bytes).filter((x) => x.png1x1);
+    expect(trocadas.length).toBeGreaterThan(1);
+    const uids = trocadas.map((x) => Buffer.from(x.fbse.subarray(10, 26)).toString("hex"));
+    expect(new Set(uids).size).toBe(uids.length);
+    trocadas.forEach((x, k) => expect(Buffer.from(x.fbse.subarray(44 + 8, 44 + 24)).toString("hex")).toBe(uids[k])); // rgbUid1 do BLIP
+    expect(validarXls(r.bytes)).toEqual([]);
+  });
+
+  it("S-5: imagem apontada pela tabela de propriedades padrão do grupo de desenhos (MSODRAWINGGROUP) não é trocada", () => {
+    const p = PastaBiff8.abrir(modeloOficial);
+    const regs = p.registros;
+    const ini = regs.findIndex((r) => r.tipo === R.MSODRAWINGGROUP);
+    let fim = ini + 1;
+    while (regs[fim]?.tipo === R.CONTINUE) fim++;
+    const pedacos = regs.slice(ini, fim).map((r) => r.dados);
+    const g = Buffer.concat(pedacos.map((d) => Buffer.from(d)));
+    // acha a tabela de propriedades (0xF00B) que é filha direta do dggContainer
+    let o = 8;
+    let opt = -1;
+    while (o < 8 + u32(g, 4)) {
+      if (u16(g, o + 2) === 0xf00b) opt = o;
+      o += 8 + u32(g, o + 4);
+    }
+    expect(opt).toBeGreaterThan(0);
+    const usadas = referenciadas(modeloOficial);
+    const alvo = imagensDoArmazenamento(modeloOficial).findIndex((x, i) => !usadas.has(i + 1) && !x.png1x1 && x.fbse.length > 1000) + 1;
+    expect(alvo).toBeGreaterThan(0);
+    // troca a 1ª propriedade da tabela por "pib = alvo" (fBid), mesmo tamanho, gravando no pedaço certo
+    const escrever = (pos: number, bytes: number[]) => {
+      bytes.forEach((b, k) => {
+        let x = pos + k;
+        for (const d of pedacos) {
+          if (x < d.length) {
+            d[x] = b;
+            return;
+          }
+          x -= d.length;
+        }
+      });
+    };
+    escrever(opt + 8, [0x04, 0x41, alvo & 0xff, (alvo >> 8) & 0xff, 0, 0]);
+    const salvo = p.salvar();
+    const antes = imagensDoArmazenamento(salvo)[alvo - 1];
+    const q = PastaBiff8.abrir(salvo);
+    expect(trocarImagensSemUso(q).trocadas).toBeGreaterThan(0);
+    const depois = imagensDoArmazenamento(q.salvar())[alvo - 1];
+    expect(depois.png1x1).toBe(false);
+    expect(Buffer.compare(Buffer.from(depois.fbse), Buffer.from(antes.fbse))).toBe(0);
+  });
+
+  it("S-5: o validador junta MSODRAWING + CONTINUE como o gerador (desenho partido não acusa erro falso)", () => {
+    const p = PastaBiff8.abrir(modeloOficial);
+    const regs = p.registros;
+    let partidos = 0;
+    for (let k = regs.length - 1; k >= 0; k--) {
+      const d = regs[k].dados;
+      if (regs[k].tipo !== R.MSODRAWING || d.length < 40) continue;
+      const meio = d.length >> 1;
+      regs.splice(k, 1, { tipo: R.MSODRAWING, dados: d.slice(0, meio) }, { tipo: R.CONTINUE, dados: d.slice(meio) });
+      partidos++;
+    }
+    expect(partidos).toBeGreaterThan(0);
+    expect(validarXls(p.salvar())).toEqual([]);
+    // e continua acusando um desenho de fato quebrado
+    const q = PastaBiff8.abrir(modeloOficial);
+    const desenho = q.registros.find((r) => r.tipo === R.MSODRAWING)!;
+    desenho.dados = desenho.dados.slice(0, desenho.dados.length - 3);
+    expect(validarXls(q.salvar()).some((e) => /dgContainer|passa do contêiner|fora do fluxo/.test(e))).toBe(true);
+  });
+
   it("Codex #345: desenho que não dá para ler inteiro — nenhuma imagem é trocada", () => {
     const p = PastaBiff8.abrir(modeloOficial);
     const desenho = p.registros.find((r) => r.tipo === R.MSODRAWING)!;

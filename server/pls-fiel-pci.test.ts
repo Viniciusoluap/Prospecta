@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PastaBiff8 } from "./caixa/biff8";
 import { formatarCoordenada, isoParaSerial, lerPci } from "./caixa/pci";
-import { calcularPls, curvaDeEvolucao, gerarXlsMedicao, type EntradaMedicaoCaixa } from "./caixa/medicao-xls";
+import { calcularPls, curvaDeEvolucao, gerarXlsMedicao, ultimaEtapaNumerada, type EntradaMedicaoCaixa } from "./caixa/medicao-xls";
 import { gerarPdfMedicao } from "./caixa/medicao-pdf";
 import { dadosFixosDasMedicoes, dadosPlsPadrao, normalizarDadosMedicao, validarDadosMedicao } from "../shared/medicao-caixa";
 
@@ -98,7 +98,22 @@ describe("4) curva de evolução preenchida", () => {
     expect(curva[2]).toMatchObject({ pls: 20, aferido: null, adotado: 20 });
     expect(curva[3]).toMatchObject({ pls: 29.35, adotado: 29.35 });
     expect(curva[0]).toMatchObject({ pls: null, adotado: 0 });
-    expect(curva[4]).toMatchObject({ pls: null, adotado: null });
+    // S-5 do EPIC-030: como a fórmula AO da planilha, o adotado segue o último valor nas etapas sem medição.
+    expect(curva[4]).toMatchObject({ pls: null, adotado: 29.35 });
+    expect(curva[6]).toMatchObject({ pls: null, adotado: 29.35, numerada: true });
+  });
+  it("S-5: etapa e mês de referência só até o prazo, como as fórmulas AC/AT da PLS", () => {
+    const medicoes = [{ data: "2026-06-25", progresso: 10.1 }];
+    const curva = curvaDeEvolucao("2026-05-04", medicoes, 8, 6);
+    expect(curva.map((l) => l.numerada)).toEqual([true, true, true, true, true, true, true, false, false]);
+    expect(curva[6].mes).toBe("2026-11-04");
+    expect(curva[7].mes).toBeNull();
+    expect(curva[8].adotado).toBe(10.1);
+    const e = entrada();
+    expect(ultimaEtapaNumerada(e)).toBe(6);
+    expect(ultimaEtapaNumerada({ ...e, pci: { ...e.pci, prazoMeses: 48 } })).toBe(29); // AC125 em diante só com etapas repactuadas (AV82)
+    expect(ultimaEtapaNumerada(entrada({}, { houveRepactuacao: true, etapasRepactuadas: 48 }))).toBe(48);
+    expect(ultimaEtapaNumerada(entrada({}, { houveRepactuacao: true, etapasRepactuadas: null }))).toBe(0); // AV83 = AV82 vazio
   });
   it("XLS grava PLS (AF), aferido (AJ) e mês de referência (AT)", () => {
     const e = entrada({ obra: { inicio: "2026-05-04", termino: null } });
@@ -106,21 +121,38 @@ describe("4) curva de evolução preenchida", () => {
     expect(xls.ler("PLS", "AF96")).toBe(10.1);
     expect(xls.ler("PLS", "AF98")).toBe(29.35);
     expect(xls.ler("PLS", "AJ96")).toBe(10.1);
-    expect(xls.ler("PLS", "AT96")).toBe(isoParaSerial("2026-06-04"));
+    // S-5 do EPIC-030: AO e AT ficam com o resultado das próprias fórmulas (antes o AT era gravado só em cache). O mês de
+    // referência = EDATE(início; etapa) no modelo oficial; no modelo anonimizado do teste a coluna BK veio como NA() (o
+    // LibreOffice que o anonimizou não conhece EDATE), então aqui se confere a fórmula, e o mês em si pelo PDF e pela curva.
+    expect(xls.ler("PLS", "AO97")).toBe(20);
+    expect(xls.ler("PLS", "AO99")).toBe(29.35); // sem medição: segue o último valor
+    expect(xls.ehFormula("PLS", "AT96")).toBe(true);
+    const pdf = Buffer.from(gerarPdfMedicao(MODELO, e)).toString("latin1");
+    expect(pdf).toContain("04/06/2026");
   });
   it("QA: mês de referência só até o prazo; término sem data da obra mantém a fórmula; repactuação prevalece", () => {
-    const xls = PastaBiff8.abrir(gerarXlsMedicao(MODELO, entrada({ obra: { inicio: "2026-05-04", termino: null } })));
-    expect(xls.ler("PLS", "AT101")).toBe(isoParaSerial("2026-11-04")); // etapa 6 = prazo
-    expect(xls.ler("PLS", "AT110")).not.toBe(isoParaSerial("2027-08-04"));
+    const e = entrada({ obra: { inicio: "2026-05-04", termino: null } });
+    const xls = PastaBiff8.abrir(gerarXlsMedicao(MODELO, e));
+    expect(xls.ler("PLS", "AC101")).toBe(6); // etapa 6 = prazo
+    expect(xls.ler("PLS", "AC102")).toBe(""); // depois do prazo a planilha não numera a etapa…
+    expect(xls.ler("PLS", "AT110")).toBe(""); // …nem dá o mês de referência
+    const pdf = Buffer.from(gerarPdfMedicao(MODELO, e)).toString("latin1");
+    expect(pdf).toContain("04/11/2026");
+    expect(pdf).not.toContain("04/12/2026");
     expect(xls.ehFormula("PLS", "AL80")).toBe(true);
     const rep = calcularPls(entrada({ obra: { inicio: "2026-05-04", termino: "2026-11-30" } }, { houveRepactuacao: true, etapasRepactuadas: 9 }));
     expect(rep.termino).toBe("2027-02-04");
   });
   it("Codex: PDF mostra a curva inteira mesmo com prazo de 48 etapas", () => {
-    const e = entrada({ obra: { inicio: "2026-05-04", termino: null } });
-    e.pci = { ...e.pci, prazoMeses: 48 };
+    // S-5 do EPIC-030: acima da etapa 29 a PLS só numera com etapas repactuadas (AC125:AC167 comparam com AV82).
+    const e = entrada({ obra: { inicio: "2026-05-04", termino: null } }, { houveRepactuacao: true, etapasRepactuadas: 48 });
     const pdf = Buffer.from(gerarPdfMedicao(MODELO, e)).toString("latin1");
     expect(pdf).toContain("04/05/2030"); // mês de referência da etapa 48
+    const sem = entrada({ obra: { inicio: "2026-05-04", termino: null } });
+    sem.pci = { ...sem.pci, prazoMeses: 48 };
+    const pdf2 = Buffer.from(gerarPdfMedicao(MODELO, sem)).toString("latin1");
+    expect(pdf2).toContain("04/10/2028"); // etapa 29
+    expect(pdf2).not.toContain("04/11/2028"); // etapa 30: em branco, como na planilha
   });
   it("Codex: sem nº de contrato válido, o placeholder do modelo é apagado do XLS", () => {
     const xls = PastaBiff8.abrir(gerarXlsMedicao(MODELO, entrada()));

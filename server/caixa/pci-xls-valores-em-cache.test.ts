@@ -60,9 +60,10 @@ describe("S-3 — PCI .xls com o resultado das fórmulas em cache", () => {
   it("todas as fórmulas de todas as abas saem com o cache igual ao valor recalculado", () => {
     expect(divergentes(PCI)).toEqual([]);
     expect(GERADA.cache?.formulas).toBeGreaterThan(5000);
-    // só uma fórmula não é calculada: TEXT com formato de data que depende do idioma do Excel (aba auxiliar oculta)
-    expect(GERADA.cache?.naoCalculadas).toEqual([{ aba: "Calculos_Cronograma", celula: "D7", motivo: "TEXT com formato que depende do idioma" }]);
-    expect(GERADA.cache?.gravadas).toBe((GERADA.cache?.formulas ?? 0) - 1);
+    // S-5 do EPIC-030: nenhuma fica de fora (o TEXT(H5;"dd/mm/aa") de Calculos_Cronograma!D7 agora é calculado como o Excel em português)
+    expect(GERADA.cache?.naoCalculadas).toEqual([]);
+    expect(GERADA.cache?.gravadas).toBe(GERADA.cache?.formulas);
+    expect(PastaBiff8.abrir(PCI).ler("Calculos_Cronograma", "D7")).toMatch(/^\d\d\/\d\d\/\d\d a \d\d\/\d\d\/\d\d$/);
   });
 
   it("o modelo tinha o cache velho do exemplo (os números do print do iPad)", () => {
@@ -275,10 +276,11 @@ describe("portão de QA (PR #349): datas, DAYS360, EDATE, XLOOKUP e STRING órf�
 
   it("log do recálculo: só contagens, motivos e endereços", async () => {
     const { resumoParaLog } = await import("./biff8-cache.js");
-    const log = resumoParaLog("pci.cache_formulas_parcial", GERADA.cache!);
-    expect(JSON.parse(log!)).toEqual({
-      evento: "pci.cache_formulas_parcial", formulas: GERADA.cache!.formulas, gravadas: GERADA.cache!.gravadas, foraDoRecalculo: 1,
-      motivos: { "TEXT com formato que depende do idioma": 1 }, celulas: ["Calculos_Cronograma!D7"],
+    expect(resumoParaLog("pci.cache_formulas_parcial", GERADA.cache!)).toBeNull(); // S-5: nada fica de fora no modelo de teste
+    const rel = { formulas: 10, gravadas: 9, alteradas: 3, naoCalculadas: [{ aba: "Calculos_Cronograma", celula: "D7", motivo: "TEXT com formato numérico que depende do idioma" }] };
+    expect(JSON.parse(resumoParaLog("pci.cache_formulas_parcial", rel)!)).toEqual({
+      evento: "pci.cache_formulas_parcial", formulas: 10, gravadas: 9, foraDoRecalculo: 1,
+      motivos: { "TEXT com formato numérico que depende do idioma": 1 }, celulas: ["Calculos_Cronograma!D7"],
     });
     expect(resumoParaLog("x", { formulas: 1, gravadas: 1, alteradas: 0, naoCalculadas: [] })).toBeNull();
   });
