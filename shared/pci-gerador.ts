@@ -1655,25 +1655,24 @@ export function valorExibidoComoPlanilhaPci(v: number): number {
   return Math.sign(x) * (Math.floor(Math.abs(x) * 100 + 0.5 + 1e-7) / 100);
 }
 
-/** BDI em centésimos de ponto percentual (18% → 1800); a planilha multiplica por (1 + BDI). */
-function fatorBdiPci(form: FormularioPci): number {
-  return 10000 + Math.round((numeroPci(form.campos.bdi) ?? 0) * 100);
-}
-
 /**
  * O total de serviços (em centavos) cuja soma com o BDI — mais `baseCentavos` (o terreno, no custo de produção) — a planilha mostra
- * como `alvoCentavos`. Com BDI, a soma anda de (1 + BDI) centavos em (1 + BDI) centavos, então nem todo alvo tem um valor exato:
- * nesse caso devolve o mais próximo (`exato: false`).
+ * como `alvoCentavos`. Usa o BDI com TODA a precisão guardada (uma PCI importada pode ter 18,125%), e a mesma conta e o mesmo
+ * arredondamento de exibição da planilha (`valorExibidoComoPlanilhaPci`) — achado do Codex no PR #349. Com BDI, a soma anda de
+ * (1 + BDI) centavos em (1 + BDI) centavos, então nem todo alvo tem um valor exato: nesse caso devolve o mais próximo (`exato: false`).
  */
-function servicosParaExibirPci(alvoCentavos: number, baseCentavos: number, fator: number): { servicos: number; exibido: number; exato: boolean } {
-  const exibe = (s: number) => Math.floor((baseCentavos * 10000 + s * fator + 5000) / 10000);
-  const resto = alvoCentavos * 10000 - 5000 - baseCentavos * 10000;
-  const candidato = Math.max(0, Math.ceil(resto / fator));
-  if (exibe(candidato) === alvoCentavos) return { servicos: candidato, exibido: alvoCentavos, exato: true };
-  // Sem valor exato: o mais próximo (empate fica com o de baixo).
-  const abaixo = Math.max(0, candidato - 1);
-  const escolhido = Math.abs(exibe(abaixo) - alvoCentavos) <= Math.abs(exibe(candidato) - alvoCentavos) ? abaixo : candidato;
-  return { servicos: escolhido, exibido: exibe(escolhido), exato: false };
+function servicosParaExibirPci(alvoCentavos: number, baseCentavos: number, bdi: number): { servicos: number; exibido: number; exato: boolean } {
+  const fator = 1 + bdi / 100;
+  const exibe = (s: number) => centavosPci(valorExibidoComoPlanilhaPci(reaisPci(baseCentavos) + reaisPci(s) * fator));
+  const estimado = Math.max(0, Math.round((alvoCentavos - baseCentavos) / fator));
+  let melhor = estimado;
+  // vizinhança pequena em torno da estimativa: o menor valor que mostra exatamente o alvo; senão, o mais próximo (empate: o de baixo)
+  for (let s = Math.max(0, estimado - 3); s <= estimado + 3; s++) {
+    const d = Math.abs(exibe(s) - alvoCentavos);
+    if (d === 0) return { servicos: s, exibido: alvoCentavos, exato: true };
+    if (d < Math.abs(exibe(melhor) - alvoCentavos)) melhor = s;
+  }
+  return { servicos: melhor, exibido: exibe(melhor), exato: false };
 }
 
 /**
@@ -1723,14 +1722,14 @@ export function editarTotalPci(form: FormularioPci, qual: TotalEditavelPci, valo
   const alvo = centavosPci(valor);
   if (qual === "terreno") return { ok: true, aviso: null, formulario: definirCampoPci(form, "valorTerreno", reaisPci(alvo)) };
   if (qual === "servicos") return reescalarServicosPci(form, alvo);
-  const fator = fatorBdiPci(form);
-  if (fator <= 0) return { ok: false, erro: "Confira o BDI antes de alterar o total." };
+  const bdi = numeroPci(form.campos.bdi) ?? 0;
+  if (!Number.isFinite(bdi) || bdi <= -100) return { ok: false, erro: "Confira o BDI antes de alterar o total." };
   const terreno = qual === "producao" ? centavosPci(numeroPci(form.campos.valorTerreno) ?? 0) : 0;
   if (qual === "producao" && alvo <= terreno) {
     return { ok: false, erro: `O custo total de produção precisa ser maior que o valor do terreno (R$ ${brlPci(reaisPci(terreno))}).` };
   }
   if (alvo <= 0) return { ok: false, erro: "O custo total de serviços com BDI precisa ser maior que zero." };
-  const conta = servicosParaExibirPci(alvo, terreno, fator);
+  const conta = servicosParaExibirPci(alvo, terreno, bdi);
   const r = reescalarServicosPci(form, conta.servicos);
   if (!r.ok || conta.exato) return r;
   const nome = qual === "producao" ? "custo total de produção" : "custo total de serviços com BDI";

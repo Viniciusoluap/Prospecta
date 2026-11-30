@@ -234,3 +234,18 @@ describe("portão de QA (PR #349): resíduo e totais de poucos centavos", () => 
     }
   });
 });
+
+describe("Codex #349: BDI com mais de duas casas (PCI importada)", () => {
+  it.each([18.125, 17.333, 22.5075])("BDI %s%%: o total mostrado é o digitado, ou o mais próximo COM aviso — nunca outro valor em silêncio", (bdi) => {
+    const f = { ...casoDoPrint(), campos: { ...casoDoPrint().campos, bdi } } as FormularioPci;
+    for (const [qual, alvo] of [["servicosComBdi", 171000], ["producao", 291000], ["servicosComBdi", 98765.43]] as const) {
+      const r = editarTotalPci(f, qual, alvo);
+      expect(r.ok).toBe(true);
+      if (!r.ok) continue;
+      const t = calcularTotaisPci(r.formulario);
+      const mostrado = valorExibidoComoPlanilhaPci(qual === "producao" ? t.custoProducao : t.totalComBdi);
+      if (r.aviso === null) expect(mostrado).toBe(alvo);
+      else expect(Math.abs(mostrado - alvo)).toBeLessThanOrEqual(0.02);
+    }
+  });
+});
