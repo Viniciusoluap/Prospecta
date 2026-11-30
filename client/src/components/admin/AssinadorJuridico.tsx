@@ -73,6 +73,14 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
     task.promise.then(p => { if (!cancelado) setPdf(p); }).catch(() => { if (!cancelado) setErro("Não foi possível exibir este PDF."); });
     return () => { cancelado = true; void task.destroy(); };
   }, [arquivo]);
+  // Girar o iPad ou redimensionar a janela: a prévia é refeita na largura nova (a marca é guardada em pontos da página e
+  // desenhada em %, então continua no mesmo lugar do documento).
+  const [larguraDisponivel, setLarguraDisponivel] = useState(0);
+  useEffect(() => {
+    const medir = () => setLarguraDisponivel(window.innerWidth * 10000 + window.innerHeight);
+    window.addEventListener("resize", medir); window.addEventListener("orientationchange", medir);
+    return () => { window.removeEventListener("resize", medir); window.removeEventListener("orientationchange", medir); };
+  }, []);
   useEffect(() => {
     if (!pdf || !pagina || !canvas.current || !area.current) return;
     let cancelado = false; let render: ReturnType<Awaited<ReturnType<PDFDocumentProxy["getPage"]>>["render"]> | undefined;
@@ -87,7 +95,7 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
       render = page.render({ canvas: c, viewport: v, transform: [2, 0, 0, 2, 0, 0] }); await render.promise;
     }).catch(e => { if (!cancelado && e?.name !== "RenderingCancelledException") setErro("Não foi possível mostrar esta página."); });
     return () => { cancelado = true; render?.cancel(); };
-  }, [pdf, indice, pagina]);
+  }, [pdf, indice, pagina, larguraDisponivel]);
 
   async function escolherArquivo(file: File | undefined) {
     setErro(""); setArquivo(null); setPaginas([]); setCaixa(null);
@@ -106,7 +114,13 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
   }
   function irPara(novo: number) {
     if (!paginas[novo] || novo === indice) return;
-    try { setCaixa(c => c && pagina ? levarParaPagina(c, pagina, paginas[novo]) : caixaInicial(paginas[novo])); setIndice(novo); setErro(""); }
+    // a conta é feita AQUI, fora do atualizador de estado: se a página nova for pequena demais para a marca, o erro cai no
+    // catch e vira mensagem (dentro do atualizador ele escaparia para a tela de erro do aplicativo); a página só muda se deu certo
+    try {
+      const atual = caixaRef.current;
+      const nova = atual && pagina ? levarParaPagina(atual, pagina, paginas[novo]) : caixaInicial(paginas[novo]);
+      setCaixa(nova); setIndice(novo); setErro("");
+    }
     catch (e) { setErro(e instanceof Error ? e.message : "Não foi possível usar esta página."); }
   }
   /** Ponto do toque em pt da página (como aparece na tela). */
@@ -201,7 +215,7 @@ export default function AssinadorJuridico({ owner, irParaCertificados }: { owner
           </select> de {paginas.length}</label>
       </div>
       <p className="text-sm text-gray-300">Toque na página para levar a assinatura até lá, ou arraste a marca com o dedo ou o mouse. Ela nunca sai da página.</p>
-      <div ref={area} style={tamanhoTela} className="relative max-w-full touch-none select-none overflow-hidden bg-white"
+      <div ref={area} style={tamanhoTela ? { width: tamanhoTela.width, aspectRatio: `${tamanhoTela.width} / ${tamanhoTela.height}` } : undefined} className="relative max-w-full touch-none select-none overflow-hidden bg-white"
         onPointerDown={tocar} onPointerMove={arrastar} onPointerUp={soltar} onPointerCancel={soltar}>
         <canvas ref={canvas} className="block h-auto w-full" />
         {pdf && <div className="pointer-events-none absolute overflow-hidden border-solid border-blue-700 bg-blue-100/80 text-blue-950"
