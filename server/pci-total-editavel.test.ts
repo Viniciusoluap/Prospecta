@@ -249,3 +249,17 @@ describe("Codex #349: BDI com mais de duas casas (PCI importada)", () => {
     }
   });
 });
+
+describe("Codex #349: terreno com fração de centavo (PCI importada)", () => {
+  it("produção digitada = produção mostrada, ou aviso — com o terreno como está guardado", () => {
+    const f = { ...casoDoPrint(), campos: { ...casoDoPrint().campos, valorTerreno: 120000.004 } } as FormularioPci;
+    for (const alvo of [291000.04, 291000, 250000.37]) {
+      const r = editarTotalPci(f, "producao", alvo);
+      expect(r.ok).toBe(true);
+      if (!r.ok) continue;
+      const mostrado = valorExibidoComoPlanilhaPci(calcularTotaisPci(r.formulario).custoProducao);
+      if (r.aviso === null) expect(mostrado).toBe(alvo);
+      else expect(Math.abs(mostrado - alvo)).toBeLessThanOrEqual(0.02);
+    }
+  });
+});

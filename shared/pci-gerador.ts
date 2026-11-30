@@ -1656,26 +1656,6 @@ export function valorExibidoComoPlanilhaPci(v: number): number {
 }
 
 /**
- * O total de serviços (em centavos) cuja soma com o BDI — mais `baseCentavos` (o terreno, no custo de produção) — a planilha mostra
- * como `alvoCentavos`. Usa o BDI com TODA a precisão guardada (uma PCI importada pode ter 18,125%), e a mesma conta e o mesmo
- * arredondamento de exibição da planilha (`valorExibidoComoPlanilhaPci`) — achado do Codex no PR #349. Com BDI, a soma anda de
- * (1 + BDI) centavos em (1 + BDI) centavos, então nem todo alvo tem um valor exato: nesse caso devolve o mais próximo (`exato: false`).
- */
-function servicosParaExibirPci(alvoCentavos: number, baseCentavos: number, bdi: number): { servicos: number; exibido: number; exato: boolean } {
-  const fator = 1 + bdi / 100;
-  const exibe = (s: number) => centavosPci(valorExibidoComoPlanilhaPci(reaisPci(baseCentavos) + reaisPci(s) * fator));
-  const estimado = Math.max(0, Math.round((alvoCentavos - baseCentavos) / fator));
-  let melhor = estimado;
-  // vizinhança pequena em torno da estimativa: o menor valor que mostra exatamente o alvo; senão, o mais próximo (empate: o de baixo)
-  for (let s = Math.max(0, estimado - 3); s <= estimado + 3; s++) {
-    const d = Math.abs(exibe(s) - alvoCentavos);
-    if (d === 0) return { servicos: s, exibido: alvoCentavos, exato: true };
-    if (d < Math.abs(exibe(melhor) - alvoCentavos)) melhor = s;
-  }
-  return { servicos: melhor, exibido: exibe(melhor), exato: false };
-}
-
-/**
  * Reescala os 19 custos e os serviços adicionais (item 20) para somarem `totalCentavos`, mantendo a incidência (custo ÷ total de serviços,
  * como a coluna "Incidência" da planilha) de cada um. Cada valor é arredondado ao centavo; o resíduo do arredondamento vai inteiro para o
  * MAIOR valor (empate: o primeiro na ordem 1..19 e depois os adicionais), que é onde o centavo menos pesa na incidência. Campo vazio
@@ -1729,14 +1709,28 @@ export function editarTotalPci(form: FormularioPci, qual: TotalEditavelPci, valo
     return { ok: false, erro: `O custo total de produção precisa ser maior que o valor do terreno (R$ ${brlPci(reaisPci(terreno))}).` };
   }
   if (alvo <= 0) return { ok: false, erro: "O custo total de serviços com BDI precisa ser maior que zero." };
-  const conta = servicosParaExibirPci(alvo, terreno, bdi);
-  const r = reescalarServicosPci(form, conta.servicos);
-  if (!r.ok || conta.exato) return r;
+  // A conta inversa é só uma ESTIMATIVA; quem decide é o total que a planilha de fato mostra depois da reescala, calculado pelo mesmo
+  // caminho da tela e da planilha (`calcularTotaisPci` com o terreno e o BDI como estão guardados — uma PCI importada pode ter BDI de
+  // 3+ casas ou terreno com fração de centavo; achados do Codex no PR #349). Procura na vizinhança o menor total de serviços que mostra
+  // exatamente o alvo; se não existe (a soma com BDI anda em passos maiores que 1 centavo), fica com o mais próximo e avisa.
+  const terrenoReal = qual === "producao" ? numeroPci(form.campos.valorTerreno) ?? 0 : 0;
+  const estimado = Math.max(1, Math.round((reaisPci(alvo) - terrenoReal) / (1 + bdi / 100) * 100));
+  let melhor: { r: ResultadoTotalEditavelPci & { ok: true }; exibido: number } | null = null;
+  let primeiroErro: ResultadoTotalEditavelPci | null = null;
+  for (let sv = Math.max(1, estimado - 3); sv <= estimado + 3; sv++) {
+    const r = reescalarServicosPci(form, sv);
+    if (!r.ok) { primeiroErro ??= r; continue; }
+    const t = calcularTotaisPci(r.formulario);
+    const exibido = centavosPci(valorExibidoComoPlanilhaPci(qual === "producao" ? t.custoProducao : t.totalComBdi));
+    if (exibido === alvo) return r;
+    if (!melhor || Math.abs(exibido - alvo) < Math.abs(melhor.exibido - alvo)) melhor = { r, exibido };
+  }
+  if (!melhor) return primeiroErro ?? { ok: false, erro: "Não foi possível distribuir este total entre os itens." };
   const nome = qual === "producao" ? "custo total de produção" : "custo total de serviços com BDI";
   return {
-    ...r,
-    aviso: `Com o BDI de ${brlPci(numeroPci(form.campos.bdi) ?? 0)}%, a planilha não chega a R$ ${brlPci(reaisPci(alvo))} com os custos em centavos; ` +
-      `o ${nome} ficou em R$ ${brlPci(reaisPci(conta.exibido))}, o valor mais próximo.`,
+    ...melhor.r,
+    aviso: `Com o BDI de ${brlPci(bdi)}%, a planilha não chega a R$ ${brlPci(reaisPci(alvo))} com os custos em centavos; ` +
+      `o ${nome} ficou em R$ ${brlPci(reaisPci(melhor.exibido))}, o valor mais próximo.`,
   };
 }
 
