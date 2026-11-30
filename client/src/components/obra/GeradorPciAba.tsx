@@ -48,6 +48,7 @@ import {
   localDataPci,
   misturaPessoaPci,
   numeroPci,
+  percentualBdiPci,
   pendenciasPci,
   sugestoesDoModeloPci,
   type CampoPci,
@@ -648,7 +649,7 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
                   </tbody>
                   <tfoot className="font-semibold">
                     <tr><td /><td className="p-1">Custo total de serviços</td><td className="p-1">{brl(incidenciaDoCustoPci(form, totais.totalServicos) ?? 0, 2)}%</td><td className="p-1">{brl(totais.totalServicos)}</td></tr>
-                    <tr><td /><td className="p-1">BDI ({brl(numeroPci(form.campos.bdi) ?? 0)}%)</td><td /><td className="p-1">{brl(totais.valorBdi)}</td></tr>
+                    <tr><td /><td className="p-1">BDI ({percentualBdiPci(numeroPci(form.campos.bdi) ?? 0)}%)</td><td /><td className="p-1">{brl(totais.valorBdi)}</td></tr>
                     <tr><td /><td className="p-1">Custo total com BDI</td><td /><td className="p-1">{brl(totais.totalComBdi)}</td></tr>
                   </tfoot>
                 </table>
