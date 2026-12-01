@@ -140,3 +140,13 @@ Ramo LOCAL `fix-medicao-cache` (pasta `/home/user/Prospecta-pci-xls`, base `a1b8
   **(b) manuais:** conferência no modelo oficial por script (acima). **(c) produção:** abrir no Excel (sem reparo) e no iPad uma PLS gerada de
   novo; confirmar na CAIXA.
 - **Próximo passo:** @qa revisar `a1b857e..e84df40`; @devops abrir o PR e publicar.
+
+### 01/12/2026 — PR #351: achado do Codex (P2) e 2 LOW do portão de QA corrigidos [EPIC-030 S-5]
+Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seção "Portão de QA e Codex do PR #351").
+- **P2:** AF/AJ do arquivo enviado em etapa sem medição contaminavam o adotado (AO97 = 0 com o PDF em 10,1). Agora as 73 linhas de AF/AJ
+  ficam exatamente com o histórico (vazio onde não há medição). **LOW 1:** sem contratação ou repactuação sem etapas, o PDF dá "PRAZO
+  EXTRAPOLADO" como a planilha (muda o teste antigo do Lote 03 "situação vazia"; pendências continuam). **LOW 2:** `[h]:mm`, `[hh]`,
+  Geral/letras fora de código ficam com o cache, TEXT com lógico devolve o texto.
+- **Testes (a):** 21 arquivos / 273 testes por arquivo e `tsc` OK. **(b):** modelo oficial, 17 cenários (14 PDF = planilha; 3 com dados
+  faltando só diferem nas datas "pendente"). **(c):** Excel/iPad/CAIXA como antes.
+- **Próximo passo:** novo portão de QA no PR #351; @devops faz o push.

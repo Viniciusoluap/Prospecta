@@ -12,6 +12,7 @@
 import type { DadosAlteracao, DadosMedicaoCaixa, DadosPls, DadosRepactuacao, TipoMedicao } from "../../shared/medicao-caixa.js";
 import { PastaBiff8 } from "./biff8.js";
 import { gravarResultadosRecalculados, resumoParaLog, type RelatorioCache } from "./biff8-cache.js";
+import { edateExcel } from "./biff8-formulas.js";
 import { substituirFotos, trocarImagensSemUso, type FotoXls, type QuadroFoto } from "./biff8-imagens.js";
 import { ABA_ALTERACAO, ABA_PLS, ABA_REPACTUACAO, isoParaSerial, type DadosPci } from "./pci.js";
 import { curvasPadraoPci, situacaoCurvaPls, situacaoPropostoPls, valorCurvaPci, type CurvasPci, type SituacaoCurvaPls, type SituacaoPropostoPls } from "../../shared/pci-curvas.js";
@@ -161,7 +162,10 @@ export function calcularPls(e: EntradaMedicaoCaixa) {
   const prazo = e.dados.pls.houveRepactuacao && e.dados.pls.etapasRepactuadas ? e.dados.pls.etapasRepactuadas : e.pci.prazoMeses;
   // Com repactuação informada na PLS, o término passa a ser início + etapas repactuadas.
   const repactuada = e.dados.pls.houveRepactuacao && !!e.dados.pls.etapasRepactuadas;
-  const termino = (!repactuada ? e.obra?.termino : null) ?? (inicio && prazo ? somarMeses(inicio, prazo) : null);
+  // "Houve repactuação" sem as etapas: AV83 = AV82 vazio e a planilha dá término = início + 0; o PDF marca "pendente" (portão de
+  // QA do PR #351) em vez de inventar o término com o prazo original.
+  const semEtapas = e.dados.pls.houveRepactuacao && !e.dados.pls.etapasRepactuadas;
+  const termino = (!repactuada ? e.obra?.termino : null) ?? (inicio && prazo && !semEtapas ? somarMeses(inicio, prazo) : null);
   return { execucaoObra, acumulado, anterior, executadoEtapa: acumulado - anterior, inicio, etapa, prazo, termino, ...contrato };
 }
 
@@ -275,7 +279,12 @@ export function situacaoDaPls(e: EntradaMedicaoCaixa): SituacaoPls {
   const repactuada = p.houveRepactuacao && !!p.etapasRepactuadas;
   if (p.houveRepactuacao && !p.etapasRepactuadas) pendencias.push("Etapas repactuadas");
   const fimContrato = repactuada ? (r.inicio ? somarMeses(r.inicio, p.etapasRepactuadas!) : null) : r.dataContratacao ? somarMeses(r.dataContratacao, 24) : null;
-  const prazoExtrapolado = !!fimContrato && p.dataLevantamento > fimContrato;
+  // BN98/BN100: IF(AL81 > BL89; "PRAZO EXTRAPOLADO"; …), BL89 = IF(CronoRepro="sim"; EDATE(AL79; AV82); EDATE(AL78; 24)).
+  // Com dados faltando, a planilha compara com datas de 1900 (AL78 vazio → 731; AL79 vazio → 30; etapas repactuadas vazias → 0
+  // meses) e dá "PRAZO EXTRAPOLADO": o PDF mostra o mesmo (portão de QA do PR #351), e a pendência continua listada acima.
+  const al79 = r.inicio ? isoParaSerial(r.inicio) : 30;
+  const bl89 = p.houveRepactuacao ? edateExcel(al79, p.etapasRepactuadas ?? 0) : edateExcel(r.dataContratacao ? isoParaSerial(r.dataContratacao) : 0, 24);
+  const prazoExtrapolado = typeof bl89 === "number" && isoParaSerial(p.dataLevantamento) > bl89;
   const curvas = curvasPadraoPci(r.valorImovel);
   const etapas = Math.min(72, Math.max(r.prazo ?? 0, e.pci.cronogramaProposto.length - 1, r.etapa ?? 0));
   const curva = r.etapa === null ? [] : curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas, ultimaEtapaNumerada(e));
@@ -344,13 +353,16 @@ function preencherPls(pasta: PastaBiff8, e: EntradaMedicaoCaixa) {
     const curva = curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas);
     // Só as entradas (AF = Acumul. PLS, AJ = Acumul. Aferido). O adotado (AO) e o mês de referência (AT) são fórmulas do
     // modelo e vêm do recálculo geral no fim (S-5 do EPIC-030): antes eram gravados só em cache e o AT passava do prazo.
-    for (const l of curva) {
-      const linha = 95 + l.etapa;
-      if (l.pls !== null) pasta.escrever(ABA_PLS, `AF${linha}`, l.pls);
-      else if (l.etapa > r.etapa) pasta.escrever(ABA_PLS, `AF${linha}`, null);
-      if (l.aferido !== null) escreverSobreFormula(pasta, `AJ${linha}`, l.aferido);
+    // As 73 linhas (etapas 0 a 72) ficam exatamente com o histórico informado: etapa sem medição fica EM BRANCO (achado do Codex
+    // no PR #351). AF/AJ que já vinham no arquivo enviado (PLS antiga, modelo preenchido) contaminavam o adotado: a fórmula AO
+    // só repete o valor anterior com AF e AJ vazios — um 0 deixado ali vira adotado 0, enquanto o PDF repetia a medição anterior.
+    for (let etapa = 0; etapa <= 72; etapa++) {
+      const l = curva[etapa];
+      const linha = 95 + etapa;
+      pasta.escrever(ABA_PLS, `AF${linha}`, l?.pls ?? null);
+      if (l?.aferido != null) escreverSobreFormula(pasta, `AJ${linha}`, l.aferido);
+      else if (!pasta.ehFormula(ABA_PLS, `AJ${linha}`)) pasta.escrever(ABA_PLS, `AJ${linha}`, null);
     }
-    for (let etapa = etapas + 1; etapa <= 72; etapa++) pasta.escrever(ABA_PLS, `AF${95 + etapa}`, null);
   }
 }
 

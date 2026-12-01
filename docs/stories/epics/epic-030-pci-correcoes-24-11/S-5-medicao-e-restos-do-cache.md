@@ -75,6 +75,32 @@ Excel no modelo oficial: `PLS!BG89`, `BI89`, `Repactuação_Prazo!BS65:BS73` (#N
 - (c) `biff8-validador.ts` junta MSODRAWING + CONTINUE (cada pedaço do desenho) como o gerador; o OBJ/TXO é conferido depois do último CONTINUE.
 - Achado no caminho: `usar.map(montarBlip)` passaria o índice como uid quando `montarBlip` ganhou o 2º parâmetro — trocado por `map((f) => montarBlip(f))`.
 
+## Portão de QA e Codex do PR #351 (01/12/2026)
+
+1. **(P2 Codex / MEDIUM QA) AF/AJ que vinham no arquivo contaminavam o adotado.** O arquivo enviado pode trazer AF/AJ preenchidos (o modelo
+   anonimizado traz AF95:AF98 de uma PLS antiga). Quando havia etapa sem medição no histórico, ficava o valor do arquivo; a fórmula AO só
+   repete o valor anterior com AF e AJ VAZIOS (`AND(AF="";AJ="")`): um 0 ali vira adotado 0, enquanto o PDF repetia a medição anterior.
+   Reproduzido no anonimizado: medição de 10,1% na etapa 1 e a atual na 3 → AO97 = 0 (PDF 10,1); só a etapa 1 e a atual na 9 → AO98 = 29,35
+   (sobra do arquivo). Correção: as 73 linhas (etapas 0 a 72) ficam exatamente com o histórico informado: AF = medição ou EM BRANCO; AJ =
+   aferido ou em branco (se no modelo AJ for fórmula, não é tocado). Medição anterior que está no histórico continua; nenhuma fórmula trocada.
+   No modelo oficial AF/AJ vêm vazios (não reproduzia), e os 2 cenários novos de intervalo deram PDF = planilha.
+2. **(LOW) Situação com dados faltando.** Sem data de contratação, BL89 = `EDATE(AL78 vazio; 24)` = 731 (1901) e, com "houve repactuação" sem
+   as etapas, BL89 = `EDATE(AL79; 0)`: a planilha dá "PRAZO EXTRAPOLADO" em U110/U111 e o PDF dava "NORMAL"/vazio. O cálculo do PDF passou a
+   usar o mesmo BL89 (`edateExcel`), mostrando "PRAZO EXTRAPOLADO"; as pendências continuam listadas. Com repactuação sem etapas, o término do
+   PDF fica "pendente" (antes inventava início + prazo original; a planilha dá início + 0).
+   **Muda uma decisão anterior** (Lote 03, correção 08, teste `pci-lote3.test.ts` "dados faltando: nunca inventa — situação vazia"): a
+   situação deixa de sair vazia e passa a ser a da planilha. O teste foi ajustado (pendências e "pendente" no PDF continuam conferidos).
+   Diferença que fica, de propósito: com início/contratação ausentes, a planilha mostra datas de 1900 (AT, AL80) e o PDF mostra "pendente"
+   (regra de nunca imprimir data inventada).
+3. **(LOW) Formatos.** `[h]:mm` com 1,5 dava "36:01" (o "mm" virava mês) → "36:00"; `[hh]`, `[mm]`, `[ss]` com zeros; "Geral"/"General",
+   letra que não é código de data fora de aspas ("semana dd") e colchete de cor/idioma (`[$-416]`) → `null` (fica o cache); `TEXT(VERDADEIRO;…)`
+   devolve "VERDADEIRO" (e "FALSO"), como o Excel. O mesmo vale para o formatador do PDF fiel nas horas corridas.
+
+Testes novos em `medicao-e-restos-do-cache.test.ts` (6): intervalo 1 → 3 (AO96:AO98 = 10,1 / 10,1 / 29,35 e AF97 limpo), intervalo 1 → 9,
+situação com dados faltando, horas corridas, formatos que ficam com o cache, TEXT com lógico/texto/negativo. Rodados por arquivo: 21 arquivos,
+273 testes passando; `tsc` limpo. Modelo oficial: 17 cenários; nos 14 com os dados completos, PDF = planilha em tudo; nos 3 com dados faltando,
+U110/U111/AS168 iguais e só as datas "pendente" diferem (acima).
+
 ## Testes
 
 - Novo `server/caixa/medicao-e-restos-do-cache.test.ts` (14): medição dos 3 tipos com cache = recálculo, 0 de fora, validador 0, < 5.120 KB;
@@ -105,8 +131,9 @@ Excel no modelo oficial: `PLS!BG89`, `BI89`, `Repactuação_Prazo!BS65:BS73` (#N
 - `server/caixa/biff8-formulas.ts`, `server/caixa/formato-numero-xls.ts`
 - `server/caixa/biff8-imagens.ts`, `server/caixa/biff8-validador.ts`
 - `server/caixa/medicao-e-restos-do-cache.test.ts` (novo), `server/caixa/pci-xls-estrutura.test.ts`, `server/caixa/pci-xls-valores-em-cache.test.ts`
-- `server/pls-fiel-pci.test.ts`, `server/caixa-medicao.test.ts`
+- `server/pls-fiel-pci.test.ts`, `server/caixa-medicao.test.ts`, `server/pci-lote3.test.ts`
 
 ## Change Log
 
 - 30/11/2026 — @dev (Dex): implementado (commits `6a35539`, `e84df40`); Draft → InReview.
+- 01/12/2026 — @dev (Dex): achados do Codex (P2) e do portão de QA (2 LOW) do PR #351 corrigidos; continua InReview.

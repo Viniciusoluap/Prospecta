@@ -105,6 +105,49 @@ describe("S-5 (1) — medição .xls coerente: cache = recálculo em todas as f�
     expect((pdf.match(/\(29,35\)/g) ?? []).length).toBeGreaterThan(5);
   });
 
+  it("Codex #351: etapa sem medição no histórico não herda o AF do arquivo enviado (AO e PDF seguem a medição anterior)", () => {
+    // o modelo anonimizado traz AF95:AF98 preenchidos (PLS antiga); a etapa 2 não tem medição no histórico
+    const e = { ...entrada("pls"), anteriores: [{ data: "2026-06-25", progresso: 10.1 }] };
+    const { p, av, divergentes, naoCalculadas } = conferir(gerarXlsMedicaoComRelatorio(MODELO, e).bytes);
+    expect(divergentes).toEqual([]);
+    expect(naoCalculadas).toEqual([]);
+    const aba = p.aba("PLS");
+    const v = (linha: number, coluna: number) => av.resultado(aba, linha - 1, coluna).valor;
+    const AF = 31, AJ = 35, AO = 40;
+    const curva = curvaDeEvolucao("2026-05-24", [...e.anteriores, { data: "2026-08-25", progresso: 29.349997 }], 72, ultimaEtapaNumerada(e));
+    expect(curva[2]).toMatchObject({ pls: null, adotado: 10.1 });
+    for (const l of curva) expect(v(95 + l.etapa, AO), `AO${95 + l.etapa}`).toBeCloseTo(l.adotado, 9);
+    expect(v(97, AO)).toBe(10.1);
+    expect(v(95, AF)).toBeNull(); // etapa 0 sem medição: AF95 em branco (o 0 do modelo sai)
+    expect(aba.celulas.get(chaveCelula(96, AF))?.valor ?? null).toBeNull(); // AF97 limpo
+    expect(v(96, AF)).toBe(10.1); // medição anterior do histórico continua
+    expect(aba.celulas.get(chaveCelula(95, AJ))?.valor ?? null).toBeNull(); // sem aferido no histórico: AJ96 em branco
+  });
+
+  it("Codex #351 (QA): medição só na etapa 1 e atual na 9 — o 29,35 que sobrava em AF98 no arquivo não vira adotado", () => {
+    const e = { ...entrada("pls", { dataLevantamento: "2027-02-25" }), anteriores: [{ data: "2026-06-25", progresso: 10.1 }] };
+    const { p, av, divergentes } = conferir(gerarXlsMedicaoComRelatorio(MODELO, e).bytes);
+    expect(divergentes).toEqual([]);
+    const aba = p.aba("PLS");
+    const AO = 40;
+    for (let linha = 96; linha <= 103; linha++) expect(av.resultado(aba, linha - 1, AO).valor, `AO${linha}`).toBe(10.1);
+    expect(av.resultado(aba, 103, AO).valor).toBeCloseTo(29.35, 9); // AO104 = etapa 9
+  });
+
+  it("QA #351: sem data de contratação, ou repactuação sem etapas, o PDF dá PRAZO EXTRAPOLADO como a planilha (BL89 em 1900/1901)", () => {
+    const base = entrada("pls");
+    const sem = { ...base, pci: { ...base.pci, dataContratacao: null }, dados: { ...base.dados, pls: { ...base.dados.pls, dataContratacao: null } } };
+    const s1 = situacaoDaPls(sem as EntradaMedicaoCaixa);
+    expect(s1.situacaoCurva).toBe("PRAZO EXTRAPOLADO");
+    expect(s1.situacaoProposto).toBe("PRAZO EXTRAPOLADO");
+    expect(s1.pendencias).toContain("Data de contratação");
+    const s2 = situacaoDaPls(entrada("pls", { houveRepactuacao: true, etapasRepactuadas: null }));
+    expect(s2.situacaoCurva).toBe("PRAZO EXTRAPOLADO");
+    expect(s2.pendencias).toContain("Etapas repactuadas");
+    expect(situacaoDaPls(entrada("pls")).situacaoCurva).toBe("NORMAL"); // com os dados, segue a curva
+    expect(situacaoDaPls(entrada("pls", { houveRepactuacao: true, etapasRepactuadas: 9 })).prazoExtrapolado).toBe(false);
+  });
+
   it("etapa atual depois do prazo: AF entra, mas a planilha (e o PDF) não dão mês de referência depois do prazo", () => {
     const e = entrada("pls", { dataLevantamento: "2027-02-25" });
     const { p, divergentes } = conferir(gerarXlsMedicaoComRelatorio(MODELO, e).bytes);
@@ -151,6 +194,21 @@ describe("S-5 (2) — TEXT com data como o Excel em português", () => {
     expect(textoDeDataPtBr(s, "h a/p")).toBe("1 P");
     expect(textoDeDataPtBr(s, "dd/mm/aaaa hh:mm")).toBe("24/05/2026 13:05");
     expect(textoDeDataPtBr(46166 + 0.9999999, "dd/mm hh:mm:ss")).toBe("25/05 00:00:00"); // arredonda o segundo e vira o dia
+  });
+  it("QA #351: horas corridas [h]/[hh]/[mm]/[ss] e minuto depois delas", () => {
+    expect(textoDeDataPtBr(1.5, "[h]:mm")).toBe("36:00");
+    expect(textoDeDataPtBr(1.5, "[hh]:mm")).toBe("36:00");
+    expect(textoDeDataPtBr(0.25, "[hh]:mm")).toBe("06:00");
+    expect(textoDeDataPtBr(1.5, "[mm]:ss")).toBe("2160:00");
+    expect(textoDeDataPtBr(0.0006944444, "[ss]")).toBe("60");
+  });
+  it("QA #351: Geral/General, letra que não é código de data e colchete de cor/idioma ficam com o cache (null)", () => {
+    expect(textoDeDataPtBr(1, "Geral")).toBeNull();
+    expect(textoDeDataPtBr(1, "General")).toBeNull();
+    expect(textoDeDataPtBr(46166, "semana dd")).toBeNull();
+    expect(textoDeDataPtBr(46166, "[$-416]dd/mm")).toBeNull();
+    expect(textoDeDataPtBr(46166, '"semana" dd')).toBe("semana 24");
+    expect(textoDeDataPtBr(46166, "\\s dd")).toBe("s 24");
   });
   it("formato que não é de data, ou serial negativo: o chamador decide (null)", () => {
     expect(textoDeDataPtBr(1, "#.##0,00")).toBeNull();
@@ -222,6 +280,19 @@ describe("S-5 (3) — VLOOKUP/HLOOKUP: procura primeiro, confere a coluna depois
     expect(proch(2, 2)).toBe("b");
     expect(proch(9, 3)).toBe("#N/A");
     expect(proch(2, 3)).toBe("#REF!");
+  });
+});
+
+describe("QA #351 — TEXT com lógico devolve o texto, como o Excel", () => {
+  it("TEXT(VERDADEIRO;\"0\") = \"VERDADEIRO\"; TEXT(\"abc\";\"dd/mm/aa\") = \"abc\"; TEXT(-1;\"dd/mm/aa\") = #VALUE!", () => {
+    const { calc } = planilha({});
+    const TEXTO = (v: number[], f: string) => calc([...v, ...ptgStr(f), 0x41, 48, 0]); // ptgFunc TEXT (iftab 48)
+    expect(TEXTO(ptgBool(true), "0")).toBe("VERDADEIRO");
+    expect(TEXTO(ptgBool(false), "dd/mm/aa")).toBe("FALSO");
+    expect(TEXTO(ptgStr("abc"), "dd/mm/aa")).toBe("abc");
+    expect(TEXTO([...ptgInt(1), 0x13], "dd/mm/aa")).toBe("#VALUE!"); // -1 (ptgUminus)
+    expect(TEXTO(ptgInt(0), "dd/mm/aa")).toBe("00/01/00");
+    expect(TEXTO(ptgInt(7), "0000")).toBe("0007");
   });
 });
 

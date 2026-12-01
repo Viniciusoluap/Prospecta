@@ -222,7 +222,8 @@ function formatarData(tokens: Token[], serial: number): TextoFormatado {
         // minuto quando vem depois de hora ou antes de segundo
         const ant = tokens.slice(0, k).reverse().find((x) => x.t === "data");
         const dep = tokens.slice(k + 1).find((x) => x.t === "data");
-        const minuto = v.length <= 2 && ((ant && ant.t === "data" && ant.v.startsWith("h")) || (dep && dep.t === "data" && dep.v.startsWith("s")));
+        // [h]/[hh] (horas corridas) também contam como hora; [s]/[ss] como segundo (portão de QA do PR #351)
+        const minuto = v.length <= 2 && ((ant && ant.t === "data" && /^\[?h/.test(ant.v)) || (dep && dep.t === "data" && /^\[?s/.test(dep.v)));
         if (minuto) partes.push(v.length === 1 ? String(mi) : String(mi).padStart(2, "0"));
         else if (v.length === 1) partes.push(String(pd.mes));
         else if (v.length === 2) partes.push(String(pd.mes).padStart(2, "0"));
@@ -233,8 +234,9 @@ function formatarData(tokens: Token[], serial: number): TextoFormatado {
         const hh = temAmPm ? ((h + 11) % 12) + 1 : h;
         partes.push(v.length === 1 ? String(hh) : String(hh).padStart(2, "0"));
       } else if (v.startsWith("s")) partes.push(v.length === 1 ? String(s) : String(s).padStart(2, "0"));
-      else if (v === "[h]") partes.push(String(dias * 24 + h));
-      else if (v === "[mm]" || v === "[m]") partes.push(String((dias * 24 + h) * 60 + mi));
+      else if (/^\[h+\]$/.test(v)) partes.push(String(dias * 24 + h).padStart(v.length - 2, "0"));
+      else if (/^\[m+\]$/.test(v)) partes.push(String((dias * 24 + h) * 60 + mi).padStart(v.length - 2, "0"));
+      else if (/^\[s+\]$/.test(v)) partes.push(String(((dias * 24 + h) * 60 + mi) * 60 + s).padStart(v.length - 2, "0"));
       else if (v === "ampm") partes.push(h < 12 ? "AM" : "PM");
       else if (v === "a/p") partes.push(h < 12 ? "A" : "P");
     } else partes.push("");
@@ -436,6 +438,9 @@ export function formatarValorXls(valor: number | string | boolean | null, format
  * dia em português. Devolve `null` para formato que não seja só de data/hora (o chamador decide o que fazer).
  */
 export function textoDeDataPtBr(serial: number, formato: string): string | null {
+  // Só formato de data/hora: "Geral"/"General", letra que não é código de data fora de aspas (ex.: "semana dd") e colchete que
+  // não seja hora/minuto/segundo corridos (cor, idioma) devolvem null — o chamador mantém o cache (portão de QA do PR #351).
+  if (!formatoSoDeData(formato)) return null;
   // troca o ano em português ("a") pelo código interno ("y"), fora de aspas, escapes e de AM/PM ou A/P
   let fmt = "";
   for (let i = 0; i < formato.length; i++) {
@@ -469,4 +474,37 @@ export function textoDeDataPtBr(serial: number, formato: string): string | null 
   if (fixos.some((t) => t === null)) return null;
   if (!Number.isFinite(serial) || serial < 0 || serial >= 2958466) return null;
   return formatarData(fixos as Token[], serial).texto;
+}
+
+function formatoSoDeData(formato: string): boolean {
+  for (let i = 0; i < formato.length; i++) {
+    const ch = formato[i];
+    if (ch === '"') {
+      const fim = formato.indexOf('"', i + 1);
+      if (fim < 0) return false;
+      i = fim;
+      continue;
+    }
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      const fim = formato.indexOf("]", i);
+      if (fim < 0 || !/^(h+|m+|s+)$/i.test(formato.slice(i + 1, fim))) return false;
+      i = fim;
+      continue;
+    }
+    const resto = formato.slice(i).toLowerCase();
+    if (resto.startsWith("am/pm")) {
+      i += 4;
+      continue;
+    }
+    if (resto.startsWith("a/p")) {
+      i += 2;
+      continue;
+    }
+    if (ch.toLowerCase() !== ch.toUpperCase() && !"dmyahsDMYAHS".includes(ch)) return false; // letra que não é código de data
+  }
+  return true;
 }
