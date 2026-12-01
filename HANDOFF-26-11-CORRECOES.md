@@ -86,6 +86,33 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
   arquivos com PATCH aplicado e não confirmado trocam de nome entre si. Não duplica nem perde nome; aparece em `nomesDrive.colisoes` e
   `restante: true`. Destrava seguindo o "Como desfazer" da story no registro que segura o nome. (Ainda falta escrever isso na story.)
 
+## Projetos — a rotina do Drive ADOTA os arquivos da tela sem registro [EPIC-031 S-3] — commits LOCAIS (30/11)
+- **Ramo local** `fix-drive-fora-do-registro` (sobre `a1b857e`), sem push/PR. Story `docs/stories/epics/epic-031-projetos-entregue-e-nomes/S-3-adotar-arquivos-da-lista.md`.
+- **Por quê:** a tela mostrava 17 arquivos em 3 projetos e a rotina só reconhecia 7 (os com linha em `project_documents`); os 10 que
+  existem só no JSON nunca seriam renomeados. Agora a rotina cria a linha (status `substituted`, `adopted_from_list_at`) e grava o
+  `documentId` no item, na mesma transação e sob as mesmas travas, e segue o fluxo normal de renomeação. Entregas de revisão também.
+- **Migração nova (aditiva, NÃO aplicada):** `drizzle/0176_projeto_documentos_adotados_da_lista.sql` (coluna `adopted_from_list_at` +
+  tabela `project_document_adoption_attempts`). Sem ela a adoção é pulada (`adocaoPulada`) e a S-2 segue igual.
+- **Contagens novas no cron:** `aAdotar`, `naoAdotaveis` (conferir) e `adotados` (escrita). "Como desfazer" dos adotados e o passo para
+  destravar colisão permanente escritos na S-2.
+- **Testes:** (a) tsc limpo; `projetos-nome-drive` 55/55; `projetos-nome-drive-rota` 2/2; `projetos-entregue-e-nome-padrao`,
+  `projeto-documentos`, `projeto-revisao`, `api-rotas-producao`, `imports-esm` 27/27. (b) manuais: nenhum. (c) produção: aplicar a 0176;
+  ver `aAdotar` no cron (esperado ~10 + entregas sem registro); comportamento real do Google (`size`/`mimeType`, `canRename`).
+- **Portão de QA sobre `0ffd398`: CONCERNS (5 achados), corrigidos em commit seguinte (01/12):** a adoção não grava mais `documentId` no item
+  (a tela ganharia "Excluir" e a exclusão recalcularia o checklist) — o vínculo é só o `drive_file_id` da linha; adoção em passagem própria
+  de 12 s com vaga garantida na fila (registro preso em tempo esgotado não a impede; cabe com 20 s); nativos do Google fora já no plano;
+  duplicado entre projetos conferido sob a trava; erro inesperado na transação vira tentativa com código e o lote segue. Testes:
+  `projetos-nome-drive` 58/58 (em partes com `-t`, por memória), `projetos-nome-drive-rota` 2/2, os outros 5 arquivos 27/27, tsc limpo.
+- **Re-revisão do QA sobre `0aaa190`: 5 achados fechados + 1 MÉDIO novo (fila em 4 níveis), corrigido em commit seguinte (01/12):** grupos
+  "que já falharam" (adoções e registros) alternam na frente por execução e as adoções com falha giram; 10 tempos esgotados/5xx seguidos
+  numa adoção = desistência (coluna `consecutive_temporary_failures` na 0176, não aplicada). `projetos-nome-drive` 61/61 (em partes),
+  rota + 5 arquivos 29/29, tsc limpo.
+- **Portão de QA final: PASS em `a1b857e..3744a1e`**, com ressalva baixa fechada em commit seguinte: a conferência da 0176 inclui
+  `consecutive_temporary_failures` (sem ela, adoção pulada) e a gravação de tentativa nunca derruba o lote. `projetos-nome-drive` 63/63.
+- **Próximo passo:** push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia conferindo; só então ligar a escrita (decisão do dono).
+- (anterior) novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
+  conferindo; só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
+
 ## Próximo passo exato
 1. Conferir a produção da Vercel READY para `b1082b8`.
 2. Depois de pelo menos uma execução do cron da tarde (18h–22h UTC) com contagens coerentes em `nomesDrive`, mandar ao dono o passo a passo
@@ -186,3 +213,11 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **(c) pendente em produção:** abrir a PCI e a PLS no Excel real (sem "reparo"), no iPad e conferir na CAIXA.
 - **Frentes ainda abertas (só nesta máquina, sem push):** Dolores — ramo local `fix-dolores-confirmacao` (`e252aa6`, `fc598b5`), em portão de segurança; Drive — ramo local `fix-drive-fora-do-registro` (`0ffd398`, `0aaa190` + correção da fila em andamento), migração 0176 aditiva ainda NÃO aplicada; `PROJETOS_NOME_DRIVE_ESCREVER` segue desligada.
 - **Próximo passo:** levar a Dolores ao ramo de trabalho → PR → Codex → publicar; depois o Drive (aplicar a 0176 no Neon antes do deploy) e só então ligar a escrita.
+
+## 01/12 (tarde) — Dolores #352 publicada; Drive em PR #353; migração 0176 aplicada
+
+- **#352 (Dolores, cortesia e "só o da …")** mesclado na `main` (`abe386f`). Portão de segurança PASS; Codex "Completed" sem achados em `f5d50c8`. Detalhes em `HANDOFF-16-11-CORRECOES-E-DOLORES.md`.
+- **#353 (Drive, adoção — S-3)** aberto: https://github.com/Viniciusoluap/Prospecta/pull/353. Portão de QA PASS (3 rodadas). Aguardando Codex.
+- **Migração 0176 aplicada no Neon de produção** (`plain-cake-26372935`) em 01/12: coluna `project_documents.adopted_from_list_at` e tabela `project_document_adoption_attempts` (6 colunas, incl. `consecutive_temporary_failures`). Conferido: `project_documents` continua com 10 linhas. Só aditiva.
+- `PROJETOS_NOME_DRIVE_ESCREVER` continua DESLIGADA.
+- **Próximo passo exato:** Codex "Completed" no #353 → ler comentários → mesclar → conferir a Vercel → na próxima rodada do cron (18–22h UTC) conferir nos logs a contagem `aAdotar`/`naoAdotaveis` em modo só conferindo → ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel → acompanhar duas rodadas (adota na 1ª, renomeia na 2ª).

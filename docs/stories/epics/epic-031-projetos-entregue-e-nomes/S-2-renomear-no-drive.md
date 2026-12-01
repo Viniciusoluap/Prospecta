@@ -154,6 +154,31 @@ a lista, a entrega e o registro voltam ao estado de antes: depois de uma passage
 no estado "PATCH aplicado, banco não gravou" ANTES da passagem seguinte, depois de renomeação manual no meio e quando
 a rotina não mexeu no Drive.
 
+**Registro ADOTADO pela rotina** (S-3; `adopted_from_list_at` preenchido — a linha foi criada pela rotina a partir de um
+arquivo que só existia na lista da tela). A adoção NÃO mexe no item da lista (o vínculo é só o `drive_file_id` da linha).
+Seguir os passos 1 a 4 acima (o Drive volta pelo `drive_name_before`; a lista volta pelo `list_name_before`/`list_name_target`,
+achando o item pelo `driveFileId`/link, já que ele não tem `documentId`) e, na MESMA transação dos passos 3 e 4, com as mesmas travas:
+5. **Registro**: `DELETE FROM project_documents WHERE id = <id> AND adopted_from_list_at IS NOT NULL AND status <> 'deleted';`
+   — só a linha que a rotina criou. Linha substituída por um envio novo (outro registro com `replaced_by_id` apontando para ela)
+   pode ser apagada: a referência volta a nulo (`ON DELETE SET NULL`).
+6. Opcional: `DELETE FROM project_document_adoption_attempts WHERE drive_file_id = '<drive_file_id>';` (só contagem de falhas).
+**Limite:** se o item do adotado saiu da lista depois da adoção (a tela não mostra "Excluir" para ele, mas a lista pode ser
+regravada por outra edição do projeto, ou a linha ter sido marcada `deleted` pela rota), o desfazer NÃO devolve o item à lista:
+volta só o nome no Drive; com `status = 'deleted'` a linha fica (registra a exclusão).
+O teste `server/projetos-nome-drive.test.ts` (função `desfazerAdotado`) executa estes passos e confere Drive, lista, entrega,
+checklist e registro iguais aos de antes (sem a linha) depois de adotar e renomear, com o PATCH não aplicado (503) e com o
+PATCH aplicado e o banco falhando.
+
+**Colisão permanente (limite conhecido, registrado no 7º portão de QA):** um arquivo pode ficar em `colisoes` em todas as
+execuções (`drive_rename_error = 'colisao'`, `restante: true`) quando (a) um registro `deleted` ficou com a marca
+`drive_patch_attempted` e um `drive_name_target`/`drive_name_applied` de um PATCH antigo igual ao nome que a tela dá a outro
+arquivo, ou (b) dois arquivos com PATCH aplicado e não confirmado "trocam" de nome entre si. A rotina nunca duplica nem perde
+nome nesses casos; só não termina. **Como destravar:** achar o registro que segura o nome —
+`SELECT id, status, canonical_name, drive_name_target, drive_name_applied, drive_patch_attempted FROM project_documents
+WHERE project_id = <projeto> AND (lower(canonical_name) = lower('<nome>') OR (drive_patch_attempted AND (lower(drive_name_target) = lower('<nome>') OR lower(drive_name_applied) = lower('<nome>'))));`
+— e seguir neste registro o "Como desfazer" acima (com a escrita desligada). No caso (a), conferir antes no Drive que o arquivo
+do registro `deleted` não está mesmo com esse nome; se estiver, é ele quem tem o nome, e o desfazer o devolve ao nome real.
+
 Para parar a rotina de ESCREVER: retirar `PROJETOS_NOME_DRIVE_ESCREVER` da Vercel (ou trocar para outro valor) — ela
 volta a só conferir. Para parar de vez: retirar a chamada `renomearNomesDriveNoCron` de `api/index.ts`.
 
@@ -167,8 +192,11 @@ volta a só conferir. Para parar de vez: retirar a chamada `renomearNomesDriveNo
 - Aplicar a 0175 no Neon de produção (aditiva) antes ou junto da publicação.
 - Ligar a escrita: depois de UM dia só conferindo (contagens em `nomesDrive` nos logs da Vercel), cadastrar
   `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel (decisão/ação do dono).
-- Arquivo da tela sem registro em `project_documents` (só no JSON `files`) não é renomeado nem congelado: continua com
-  o nome antigo no Drive e com o nome calculado na tela (que pode mudar se a lista mudar).
+- Fila (S-3, re-revisão de 01/12): o grupo de registros "que já falharam" (inclusive o que gira) alterna na frente da fila com
+  o das adoções que já falharam, uma execução cada; quando os dois existem, o giro avança a cada duas execuções. Registro com
+  falha temporária continua sem desistência (só as adoções desistem depois de 10 temporárias seguidas).
+- ~~Arquivo da tela sem registro em `project_documents` (só no JSON `files`) não é renomeado nem congelado~~ — resolvido na
+  S-3 (`S-3-adotar-arquivos-da-lista.md`): a rotina adota esses arquivos (com a migração 0176) e segue o fluxo normal.
 - Enquanto um arquivo antigo não foi processado, o nome calculado dele pode mudar (ex.: outro arquivo apagado antes); a
   rotina sempre usa o nome da tela no momento da gravação (conferido sob trava) e, depois, ele não muda mais.
 
