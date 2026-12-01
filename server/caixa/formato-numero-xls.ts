@@ -123,9 +123,9 @@ function tokenizar(sec: string): { tokens: Token[]; condicao: string | null } {
       continue;
     }
     if (lower.startsWith("am/pm", i) || lower.startsWith("a/p", i)) {
-      const n = lower.startsWith("am/pm", i) ? 5 : 3;
-      tokens.push({ t: "data", v: "ampm" });
-      i += n;
+      const ampm = lower.startsWith("am/pm", i);
+      tokens.push({ t: "data", v: ampm ? "ampm" : "a/p" });
+      i += ampm ? 5 : 3;
       continue;
     }
     const m = /^(y+|m+|d+|h+|s+)/i.exec(sec.slice(i));
@@ -177,14 +177,29 @@ function montar(tokens: Token[], partes: string[]): TextoFormatado {
   return { texto: esquerda + direita, preenchimento: { esquerda, direita } };
 }
 
+/**
+ * Dia, mês, ano e dia da semana (0 = domingo) de um serial do Excel no sistema 1900, com o 29/02/1900 que o Excel considera
+ * existir (serial 60) e o serial 0 = "00/01/1900" (S-5 do EPIC-030). A partir do serial 61 coincide com o calendário real.
+ */
+export function partesData1900(dias: number): { ano: number; mes: number; dia: number; semana: number } {
+  const semana = (((dias % 7) + 6) % 7 + 7) % 7; // serial 1 (01/01/1900) é domingo para o Excel
+  if (dias === 0) return { ano: 1900, mes: 1, dia: 0, semana };
+  if (dias === 60) return { ano: 1900, mes: 2, dia: 29, semana };
+  const d = new Date(Date.UTC(1899, 11, dias < 60 ? 31 : 30) + dias * 86400000);
+  return { ano: d.getUTCFullYear(), mes: d.getUTCMonth() + 1, dia: d.getUTCDate(), semana };
+}
+
 function formatarData(tokens: Token[], serial: number): TextoFormatado {
-  const dias = Math.floor(serial);
-  let frac = serial - dias;
-  let segTotal = Math.round(frac * 86400);
-  if (segTotal >= 86400) segTotal = 86399;
-  frac = segTotal;
-  const d = new Date(Date.UTC(1899, 11, 30) + dias * 86400000);
-  const temAmPm = tokens.some((t) => t.t === "data" && t.v === "ampm");
+  let dias = Math.floor(serial);
+  let segTotal = Math.round((serial - dias) * 86400);
+  if (segTotal >= 86400) {
+    // como o Excel: 23:59:59,6 arredonda para 00:00:00 do dia seguinte
+    dias++;
+    segTotal = 0;
+  }
+  const frac = segTotal;
+  const pd = partesData1900(dias);
+  const temAmPm = tokens.some((t) => t.t === "data" && (t.v === "ampm" || t.v === "a/p"));
   const h = Math.floor(frac / 3600);
   const mi = Math.floor((frac % 3600) / 60);
   const s = frac % 60;
@@ -197,30 +212,33 @@ function formatarData(tokens: Token[], serial: number): TextoFormatado {
     else if (t.t === "virgula") partes.push(",");
     else if (t.t === "data") {
       const v = t.v;
-      if (v.startsWith("y")) partes.push(v.length <= 2 ? String(d.getUTCFullYear() % 100).padStart(2, "0") : String(d.getUTCFullYear()));
+      if (v.startsWith("y")) partes.push(v.length <= 2 ? String(pd.ano % 100).padStart(2, "0") : String(pd.ano));
       else if (v.startsWith("d")) {
-        if (v.length === 1) partes.push(String(d.getUTCDate()));
-        else if (v.length === 2) partes.push(String(d.getUTCDate()).padStart(2, "0"));
-        else if (v.length === 3) partes.push(DIAS[d.getUTCDay()].slice(0, 3));
-        else partes.push(DIAS[d.getUTCDay()]);
+        if (v.length === 1) partes.push(String(pd.dia));
+        else if (v.length === 2) partes.push(String(pd.dia).padStart(2, "0"));
+        else if (v.length === 3) partes.push(DIAS[pd.semana].slice(0, 3));
+        else partes.push(DIAS[pd.semana]);
       } else if (v.startsWith("m")) {
         // minuto quando vem depois de hora ou antes de segundo
         const ant = tokens.slice(0, k).reverse().find((x) => x.t === "data");
         const dep = tokens.slice(k + 1).find((x) => x.t === "data");
-        const minuto = v.length <= 2 && ((ant && ant.t === "data" && ant.v.startsWith("h")) || (dep && dep.t === "data" && dep.v.startsWith("s")));
+        // [h]/[hh] (horas corridas) também contam como hora; [s]/[ss] como segundo (portão de QA do PR #351)
+        const minuto = v.length <= 2 && ((ant && ant.t === "data" && /^\[?h/.test(ant.v)) || (dep && dep.t === "data" && /^\[?s/.test(dep.v)));
         if (minuto) partes.push(v.length === 1 ? String(mi) : String(mi).padStart(2, "0"));
-        else if (v.length === 1) partes.push(String(d.getUTCMonth() + 1));
-        else if (v.length === 2) partes.push(String(d.getUTCMonth() + 1).padStart(2, "0"));
-        else if (v.length === 3) partes.push(MESES[d.getUTCMonth()].slice(0, 3));
-        else if (v.length === 5) partes.push(MESES[d.getUTCMonth()][0]);
-        else partes.push(MESES[d.getUTCMonth()]);
+        else if (v.length === 1) partes.push(String(pd.mes));
+        else if (v.length === 2) partes.push(String(pd.mes).padStart(2, "0"));
+        else if (v.length === 3) partes.push(MESES[pd.mes - 1].slice(0, 3));
+        else if (v.length === 5) partes.push(MESES[pd.mes - 1][0]);
+        else partes.push(MESES[pd.mes - 1]);
       } else if (v.startsWith("h")) {
         const hh = temAmPm ? ((h + 11) % 12) + 1 : h;
         partes.push(v.length === 1 ? String(hh) : String(hh).padStart(2, "0"));
       } else if (v.startsWith("s")) partes.push(v.length === 1 ? String(s) : String(s).padStart(2, "0"));
-      else if (v === "[h]") partes.push(String(dias * 24 + h));
-      else if (v === "[mm]" || v === "[m]") partes.push(String((dias * 24 + h) * 60 + mi));
+      else if (/^\[h+\]$/.test(v)) partes.push(String(dias * 24 + h).padStart(v.length - 2, "0"));
+      else if (/^\[m+\]$/.test(v)) partes.push(String((dias * 24 + h) * 60 + mi).padStart(v.length - 2, "0"));
+      else if (/^\[s+\]$/.test(v)) partes.push(String(((dias * 24 + h) * 60 + mi) * 60 + s).padStart(v.length - 2, "0"));
       else if (v === "ampm") partes.push(h < 12 ? "AM" : "PM");
+      else if (v === "a/p") partes.push(h < 12 ? "A" : "P");
     } else partes.push("");
   });
   return montar(tokens, partes);
@@ -410,4 +428,83 @@ export function formatarValorXls(valor: number | string | boolean | null, format
     }
   }
   return r;
+}
+
+/**
+ * TEXT(valor; formato) como o Excel em português grava (S-5 do EPIC-030). O formato do TEXT fica gravado no arquivo no
+ * idioma de quem digitou (o modelo da CAIXA: "dd/mm/aa"); em português o ano é "a"/"aa" (2 dígitos) ou "aaa"/"aaaa" (4) —
+ * aceitos também "y"/"yy"/"yyyy". Dia (d, dd, ddd, dddd), mês (m, mm, mmm, mmmm, mmmmm), hora (h, hh), minuto (m/mm depois de
+ * hora ou antes de segundo), segundo (s, ss), AM/PM e A/P, separadores, texto entre aspas e "\x", com os nomes de mês e de
+ * dia em português. Devolve `null` para formato que não seja só de data/hora (o chamador decide o que fazer).
+ */
+export function textoDeDataPtBr(serial: number, formato: string): string | null {
+  // Só formato de data/hora: "Geral"/"General", letra que não é código de data fora de aspas (ex.: "semana dd") e colchete que
+  // não seja hora/minuto/segundo corridos (cor, idioma) devolvem null — o chamador mantém o cache (portão de QA do PR #351).
+  if (!formatoSoDeData(formato)) return null;
+  // troca o ano em português ("a") pelo código interno ("y"), fora de aspas, escapes e de AM/PM ou A/P
+  let fmt = "";
+  for (let i = 0; i < formato.length; i++) {
+    const ch = formato[i];
+    if (ch === '"') {
+      const fim = formato.indexOf('"', i + 1);
+      const ate = fim < 0 ? formato.length : fim + 1;
+      fmt += formato.slice(i, ate);
+      i = ate - 1;
+      continue;
+    }
+    if (ch === "\\") {
+      fmt += formato.slice(i, i + 2);
+      i++;
+      continue;
+    }
+    const resto = formato.slice(i).toLowerCase();
+    if (resto.startsWith("am/pm") || resto.startsWith("a/p")) {
+      const n = resto.startsWith("am/pm") ? 5 : 3;
+      fmt += formato.slice(i, i + n);
+      i += n - 1;
+      continue;
+    }
+    fmt += ch === "a" || ch === "A" ? "y" : ch;
+  }
+  if (fmt.includes(";")) return null;
+  const { tokens, condicao } = tokenizar(fmt);
+  if (condicao || !tokens.some((t) => t.t === "data")) return null;
+  // separador "." ou "," vira literal (em data é só separador); dígito, %, @, notação científica: não é formato de data
+  const fixos = tokens.map((t): Token | null => (t.t === "ponto" ? { t: "lit", v: "." } : t.t === "virgula" ? { t: "lit", v: "," } : t.t === "lit" || t.t === "data" ? t : null));
+  if (fixos.some((t) => t === null)) return null;
+  if (!Number.isFinite(serial) || serial < 0 || serial >= 2958466) return null;
+  return formatarData(fixos as Token[], serial).texto;
+}
+
+function formatoSoDeData(formato: string): boolean {
+  for (let i = 0; i < formato.length; i++) {
+    const ch = formato[i];
+    if (ch === '"') {
+      const fim = formato.indexOf('"', i + 1);
+      if (fim < 0) return false;
+      i = fim;
+      continue;
+    }
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      const fim = formato.indexOf("]", i);
+      if (fim < 0 || !/^(h+|m+|s+)$/i.test(formato.slice(i + 1, fim))) return false;
+      i = fim;
+      continue;
+    }
+    const resto = formato.slice(i).toLowerCase();
+    if (resto.startsWith("am/pm")) {
+      i += 4;
+      continue;
+    }
+    if (resto.startsWith("a/p")) {
+      i += 2;
+      continue;
+    }
+    if (ch.toLowerCase() !== ch.toUpperCase() && !"dmyahsDMYAHS".includes(ch)) return false; // letra que não é código de data
+  }
+  return true;
 }

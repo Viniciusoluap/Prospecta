@@ -121,7 +121,9 @@ describe("gerar .xls da medição", () => {
     expect(p.ler("PLS", "G212")).toBe("Fundação");
     expect(p.ler("PLS", "AC212")).toBe("Descrever foto");
     // fórmulas e dados da proposta intactos
-    expect(p.ler("Proposta_Constr_Individual", "X121")).toBe(6.99999622399988);
+    // S-5 do EPIC-030: o cache da fórmula é o recalculado (difere do cache antigo do modelo só na 15ª casa)
+    expect(p.ler("Proposta_Constr_Individual", "X121") as number).toBeCloseTo(6.99999622399988, 12);
+    expect(p.ehFormula("Proposta_Constr_Individual", "X121")).toBe(true);
     expect(p.ehFormula("PLS", "S85")).toBe(true);
     // todas as abas continuam abrindo depois da mudança de tamanho dos registros
     for (const a of p.abas) expect(() => p.ler(a.nome, "A1")).not.toThrow();

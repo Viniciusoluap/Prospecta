@@ -32,3 +32,13 @@
   31/31; 14 suítes do Jurídico 212/212; tsc limpo; `vite build` ok. Não verificado: duas abas reais no iPad/computador.
 - **Em aberto (baixa):** PDF linearizado e PDF certificado com DocMDP não testados.
 - **Próximo passo exato:** portão de QA + push/PR do ramo `fix-assinador-aviso` (pelo orquestrador); depois ouvir do dono o teste no iPad e no validador.
+
+## Ajustes de 30/11 (noite) — PR #350 publicado (`ec95ea7` na main)
+
+- **Assinador:** antes de assinar e ao voltar à aba, a tela relê o certificado no navegador (`conferirAntesDeAssinar`, `selecaoAposAtualizar`, `marcaDaSenhaSalva` em `client/src/lib/assinador.ts`; uso em `client/src/components/admin/AssinadorJuridico.tsx`). Certificado removido, trocado, vencido ou com senha esquecida em outra aba não assina mais.
+- **BDI nos textos:** `percentualBdiPci` (`shared/pci-gerador.ts`) mostra o BDI como está guardado (18,125% e não "18,13%") no aviso do total, na pendência e na linha do resumo. Nenhum valor calculado mudou.
+- **Testes (a) automáticos:** portão de QA PASS — 25 suítes, 379/379; `tsc` limpo; Codex "Completed" sem achados; prévia da Vercel READY.
+- **(b) manuais:** nenhum (duas abas em navegador real não foi testado).
+- **(c) pendente em produção:** remover o certificado em outra aba e tentar assinar; conferir o aviso do BDI com 18,125%.
+- **Ressalvas LOW do QA (abertas, não bloqueiam):** (1) `guardarSenha` (`certificados-digitais.ts:137`) pode recriar um certificado removido em outra aba durante a gravação da senha — correção: reler dentro da transação; (2) BDI com 7+ casas ainda arredonda no texto (`shared/pci-gerador.ts:1656`).
+- **Próximo passo:** frentes em andamento no HANDOFF-26-11-CORRECOES.md (medição/Excel, Drive — adoção `0ffd398` no ramo local `fix-drive-fora-do-registro`, em QA) e Dolores (ramo local `fix-dolores-confirmacao`).

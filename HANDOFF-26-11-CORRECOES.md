@@ -142,3 +142,38 @@ Ramo `claude/inspiring-feynman-e8rqmc` (em `/home/user/Prospecta`), commit local
   recebe o recálculo geral (story própria descrita na S-3); visualizador que não arredonde em 15 dígitos pode mostrar 290.999,99 num empate
   de meio centavo; ressalvas antigas da PCI (uid único das imagens trocadas, tabela de propriedades do grupo, validador com CONTINUE).
 - **Próximo passo exato:** conferir a produção READY para `a1b857e`; ouvir do dono o resultado no iPad/Excel/CAIXA.
+
+### 30/11/2026 — medição/PLS com o cache recalculado e o resto das pendências do .xls [EPIC-030 S-5]
+Ramo LOCAL `fix-medicao-cache` (pasta `/home/user/Prospecta-pci-xls`, base `a1b857e`), sem push. Story:
+`docs/stories/epics/epic-030-pci-correcoes-24-11/S-5-medicao-e-restos-do-cache.md`.
+- **Commits:** `6a35539` (medição com recálculo geral; PDF da curva = fórmulas AO/AC/AT; AS168 como a planilha; nome vazio = #NAME?;
+  TEXT de data em português; VLOOKUP/HLOOKUP procuram antes de conferir a coluna; datas de 1900 no formatador) e `e84df40` (uid próprio
+  nas imagens trocadas; propriedades padrão do grupo de desenhos; validador com MSODRAWING + CONTINUE).
+- **Números:** fórmulas não calculadas — PCI anonimizado 1 → 0, PCI oficial 6 → 0; medição sem recálculo (1.381–1.409 fórmulas com cache
+  velho no anonimizado) → 0 divergentes e 0 de fora nos 3 tipos. No modelo oficial (fora do repositório), 12 cenários: validador 0, cache =
+  recálculo e PDF = planilha (AO/AC/AT, U110, U111, AS168, BL89, AL80).
+- **Fórmula trocada por valor:** só as que já eram (H6): PLS!AL79/AL80 com as datas do Editar Obra (justificativa na story).
+- **Limite conhecido:** o modelo anonimizado do teste tem 362 fórmulas EDATE/XLOOKUP como `NA()` (salvo pelo LibreOffice); mês de referência,
+  U110/U111 e AS168 só são conferíveis no modelo oficial.
+- **Testes (a) automáticos:** 21 arquivos / 266 testes (server/caixa, pci-*, medicao*, pls-fiel-pci, caixa-medicao) e `tsc` OK.
+  **(b) manuais:** conferência no modelo oficial por script (acima). **(c) produção:** abrir no Excel (sem reparo) e no iPad uma PLS gerada de
+  novo; confirmar na CAIXA.
+- **Próximo passo:** @qa revisar `a1b857e..e84df40`; @devops abrir o PR e publicar.
+
+### 01/12/2026 — PR #351: achado do Codex (P2) e 2 LOW do portão de QA corrigidos [EPIC-030 S-5]
+Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seção "Portão de QA e Codex do PR #351").
+- **P2:** AF/AJ do arquivo enviado em etapa sem medição contaminavam o adotado (AO97 = 0 com o PDF em 10,1). Agora as 73 linhas de AF/AJ
+  ficam exatamente com o histórico (vazio onde não há medição). **LOW 1:** sem contratação ou repactuação sem etapas, o PDF dá "PRAZO
+  EXTRAPOLADO" como a planilha (muda o teste antigo do Lote 03 "situação vazia"; pendências continuam). **LOW 2:** `[h]:mm`, `[hh]`,
+  Geral/letras fora de código ficam com o cache, TEXT com lógico devolve o texto.
+- **Testes (a):** 21 arquivos / 273 testes por arquivo e `tsc` OK. **(b):** modelo oficial, 17 cenários (14 PDF = planilha; 3 com dados
+  faltando só diferem nas datas "pendente"). **(c):** Excel/iPad/CAIXA como antes.
+- **Próximo passo:** novo portão de QA no PR #351; @devops faz o push.
+
+### 01/12/2026 — ajuste do ponto 2 (regra do dono do Lote 03 mantida) [EPIC-030 S-5]
+- Sem data de contratação, ou com "houve repactuação" sem as etapas, a situação (U110/U111) do PDF volta a ficar VAZIA — e deixa de mostrar
+  "NORMAL", que o QA viu nesses casos —; término "pendente" na repactuação sem etapas; pendências listadas. Teste do Lote 03 "situação
+  vazia" restaurado. A planilha não muda (fórmulas intactas).
+- **Diferenças mantidas de propósito (decisão do dono para alinhar):** com dados faltando, a planilha mostra "PRAZO EXTRAPOLADO" e datas de
+  1900 pelas fórmulas do modelo da CAIXA; o PDF mostra vazio/"pendente".
+- **Testes (a):** pci-lote3 (24), pls-fiel-pci (13), caixa-medicao (17), medicao-e-restos-do-cache (20) e `tsc` OK.

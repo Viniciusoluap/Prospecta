@@ -21,6 +21,7 @@ import {
   localEData,
   situacaoDaPls,
   somarMeses,
+  ultimaEtapaNumerada,
   type EntradaMedicaoCaixa,
 } from "./medicao-xls.js";
 
@@ -397,21 +398,21 @@ function gerarPls(doc: Documento, e: EntradaMedicaoCaixa) {
   const medicoes = [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }];
   const porEtapa = acumuladoPorEtapa(r.inicio, medicoes);
   // H6: etapas pelo prazo (ou pelo cronograma da PCI), sempre até a etapa atual.
-  const etapas = Math.max(r.prazo ?? 0, pci.cronogramaProposto.length - 1, etapa);
-  const curva = curvaDeEvolucao(r.inicio, medicoes, etapas);
+  const etapas = Math.min(72, Math.max(r.prazo ?? 0, pci.cronogramaProposto.length - 1, etapa));
   // Todas as etapas cabem na página: com prazo longo (até 48) as linhas encolhem.
   const espaco = 285 - 12 - d;
-  const linhas = Math.max(Math.floor(espaco / 3.4), curva.length);
+  const linhas = Math.min(73, Math.max(Math.floor(espaco / 3.4), etapas + 1));
+  // S-5 do EPIC-030: as linhas seguem as fórmulas da planilha — o adotado (AO) continua até a última linha e a etapa e o
+  // mês de referência (AC/AT) só aparecem até o prazo (AV83; acima da etapa 29, só com as etapas repactuadas).
+  const curva = curvaDeEvolucao(r.inicio, medicoes, linhas - 1, ultimaEtapaNumerada(e));
   const hLinha = Math.min(3.4, espaco / linhas);
   const fonte = hLinha >= 3.2 ? 6 : Math.max(4.2, hLinha * 1.8);
   for (let k = 0; k < linhas; k++) {
     const l = curva[k];
     cx = X;
-    const valores = l
-      ? [String(k), l.pls === null ? "" : num(l.pls), l.aferido === null ? "" : num(l.aferido), l.adotado === null ? "" : num(l.adotado), l.mes ? dataBr(l.mes) : ""]
-      : ["", "", "", "", ""];
+    const valores = [l.numerada ? String(k) : "", l.pls === null ? "" : num(l.pls), l.aferido === null ? "" : num(l.aferido), num(l.adotado), l.mes ? dataBr(l.mes) : ""];
     cab.forEach(([, w], i) => {
-      doc.celula(cx, d, w, hLinha, valores[i], { alinhar: "center", tamanho: fonte, negrito: i === 1 || i === 3, fundo: i === 1 || i === 2 ? LILAS : i === 4 && l ? VERDE : undefined });
+      doc.celula(cx, d, w, hLinha, valores[i], { alinhar: "center", tamanho: fonte, negrito: i === 1 || i === 3, fundo: i === 1 || i === 2 ? LILAS : i === 4 ? VERDE : undefined });
       cx += w;
     });
     d += hLinha;
@@ -420,7 +421,6 @@ function gerarPls(doc: Documento, e: EntradaMedicaoCaixa) {
   // --- página 2: indicadores e gráfico
   doc.novaPagina();
   let y2 = 38;
-  const inferior3 = sit.atraso3Etapas;
   const valor = r.valorImovel ?? 0;
   const ultrapassa = (valor <= 264000 && r.executadoEtapa > 26) || (valor > 264000 && valor <= 500000 && r.executadoEtapa > 17) || (valor > 500000 && r.executadoEtapa > 14);
   const indicador = (texto: string, resposta: string, fundo: Cor) => {
@@ -428,7 +428,8 @@ function gerarPls(doc: Documento, e: EntradaMedicaoCaixa) {
     doc.celula(176, y2, 24, 4.5, resposta, { alinhar: "center", negrito: true, tamanho: 6.8, fundo });
     y2 += 4.5;
   };
-  indicador("Operação com evolução inferior a referência por 3 ou mais etapas consecutivas?", inferior3 ? "Sim" : "Não", VERDE);
+  // o que a planilha mostra em AS168 (S-5 do EPIC-030: em branco ou 0 fora das etapas que o modelo confere)
+  indicador("Operação com evolução inferior a referência por 3 ou mais etapas consecutivas?", sit.atraso3Texto, VERDE);
   indicador(" % Executado nessa etapa da PLS  ultrapassa a referência de evolução típica mensal?", ultrapassa ? "Sim" : "Não", [255, 199, 206]);
   indicador("É optante pelo Selo Casa Azul Caixa - Unidade Isolada?", p.seloCasaAzul ? "Sim" : "Não", LILAS);
   y2 += 4;
