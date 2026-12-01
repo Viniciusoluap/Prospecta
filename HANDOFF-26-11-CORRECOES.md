@@ -213,3 +213,11 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **(c) pendente em produção:** abrir a PCI e a PLS no Excel real (sem "reparo"), no iPad e conferir na CAIXA.
 - **Frentes ainda abertas (só nesta máquina, sem push):** Dolores — ramo local `fix-dolores-confirmacao` (`e252aa6`, `fc598b5`), em portão de segurança; Drive — ramo local `fix-drive-fora-do-registro` (`0ffd398`, `0aaa190` + correção da fila em andamento), migração 0176 aditiva ainda NÃO aplicada; `PROJETOS_NOME_DRIVE_ESCREVER` segue desligada.
 - **Próximo passo:** levar a Dolores ao ramo de trabalho → PR → Codex → publicar; depois o Drive (aplicar a 0176 no Neon antes do deploy) e só então ligar a escrita.
+
+## 01/12 (tarde) — Dolores #352 publicada; Drive em PR #353; migração 0176 aplicada
+
+- **#352 (Dolores, cortesia e "só o da …")** mesclado na `main` (`abe386f`). Portão de segurança PASS; Codex "Completed" sem achados em `f5d50c8`. Detalhes em `HANDOFF-16-11-CORRECOES-E-DOLORES.md`.
+- **#353 (Drive, adoção — S-3)** aberto: https://github.com/Viniciusoluap/Prospecta/pull/353. Portão de QA PASS (3 rodadas). Aguardando Codex.
+- **Migração 0176 aplicada no Neon de produção** (`plain-cake-26372935`) em 01/12: coluna `project_documents.adopted_from_list_at` e tabela `project_document_adoption_attempts` (6 colunas, incl. `consecutive_temporary_failures`). Conferido: `project_documents` continua com 10 linhas. Só aditiva.
+- `PROJETOS_NOME_DRIVE_ESCREVER` continua DESLIGADA.
+- **Próximo passo exato:** Codex "Completed" no #353 → ler comentários → mesclar → conferir a Vercel → na próxima rodada do cron (18–22h UTC) conferir nos logs a contagem `aAdotar`/`naoAdotaveis` em modo só conferindo → ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel → acompanhar duas rodadas (adota na 1ª, renomeia na 2ª).
