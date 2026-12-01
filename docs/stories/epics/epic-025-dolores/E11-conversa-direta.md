@@ -353,6 +353,20 @@ Atrito relatado no portão final de segurança (PASS): "pode o da Emily, por fav
 - **LOW 3 (registrado, sem código):** o "só" escolhe o ITEM, não uma parte dele — "pode só o grupo da Emily" com um item "EMILY E MARIA"
   executa o item inteiro, como já acontecia com "pode o grupo da Emily".
 
+### Re-revisão do portão da cortesia (01/12/2026) — PASS com 1 LOW, fechado
+- A lista de bloqueio `QUEBRA_OU_PERGUNTA` deixava passar U+000B/U+000C e interrogações de outros alfabetos (﹖ ⁇ ⁈ ⁉ ‽ ՞ ፧ ⸮ ︖ e a
+  grega U+037E). Trocada por LISTA PERMITIDA (`respostaCurtaPermitida`), sobre o texto CRU (o NFC transformaria U+037E em ";"): letras
+  latinas com acento (composto ou marca combinante), dígitos, espaço comum e `. , ; : ! ' " ( ) -`. Vale para as TRÊS leituras de resposta
+  curta: `lerConfirmacaoNomeada`, `lerConfirmacaoNomeadaSemCortesia` e `lerNomeDeCliente` ("Emily Victoria？" ligava o grupo).
+- Mudança de comportamento (lado seguro): emoji, NBSP, tabulação, apóstrofo tipográfico (’) e "/" na resposta curta agora levam ao
+  caminho comum (o "pode" da proposta). Antes o emoji era trocado por espaço — mas "❓" e "🤔" exprimem dúvida, então não foi mantido.
+  Nenhum teste existente que confirmava mudou de resultado. A hora "18:00" continua recusada.
+- **Ajuste de usabilidade (01/12, pedido do coordenador)**: para não criar um "pode" a mais, `respostaCurtaPermitida` trata como espaço,
+  ANTES da lista permitida, um conjunto FECHADO: emoji afirmativo/cortesia só nas confirmações (👍 com ou sem tom de pele, 👌, ✅, ✔, 🙏, 🙂,
+  😊, 😉; U+FE0F só logo depois de um deles), e em todas as leituras NBSP/U+202F (→ espaço) e ’ ‘ “ ” (→ ' e "). O emoji nunca é
+  palavra de confirmação ("👍" ou "o da Emily 👍" não confirmam) e não troca "pode" por "confirmo". Continuam recusando: ❓ ❔ 🤔 😕 🤷 ⁉ ‼,
+  outro emoji, tabulação, zero-width, "/". Nome de cliente com emoji ("Emily Victoria 👍") recusa (lado seguro).
+
 ## Critérios de aceite
 
 - [x] AC1 — "Grupo AA7W aceitar" com nome que bate com UM cliente → aceito e ligado, uma linha, sem pergunta e sem a IA.
@@ -425,6 +439,8 @@ regra nova (feito na hora) e, quando a propriedade era de contaminação, o text
   `server/dolores/c5-e1-voz.test.ts`.
 
 ## Change Log
+- 01/12/2026 — @dev (Dex): ajuste de usabilidade — emoji afirmativo (conjunto fechado), NBSP e aspas tipográficas nas confirmações; nome de cliente com emoji recusa; testes no e11.
+- 01/12/2026 — @dev (Dex): re-revisão do portão da cortesia — lista permitida nas três leituras de resposta curta (inclui lerNomeDeCliente); testes por caractere e pelo webhook no e11.
 - 01/12/2026 — @dev (Dex): portão da cortesia (CONCERNS) — LOW 1 (restrição só com pode/confirmo) e LOW 2 (? e quebra Unicode nas duas leituras) corrigidos; LOW 3 registrado; testes no e11.
 - 30/11/2026 — @dev (Dex): usabilidade — cortesia (lista fechada, nas pontas) e "só/somente/apenas o da …" na confirmação pelo nome; leitura comum primeiro; identidade ganha; tabelas e webhook no e11.
 - 24/11/2026 — @qa (Quinn): portão de segurança E11, 13ª rodada — CONCERNS, sem brecha real. @dev: c1, c2, c4, c5 fechados.
