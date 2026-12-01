@@ -41,6 +41,12 @@ import { clienteCurtoArquivoProjeto, ehNomePadraoArquivoProjeto, nomePadraoArqui
 export const LOTE_NOMES_DRIVE = 25;
 /** Depois de tantas falhas no mesmo arquivo, a rotina deixa de tentar (fica registrado em drive_rename_error). */
 export const MAX_FALHAS_NOME_DRIVE = 5;
+/**
+ * Adoção: tempo esgotado / 5xx SEGUIDOS (sem nenhum sucesso ou outro erro no meio) que fazem a rotina desistir do arquivo
+ * (re-revisão do portão de QA de 01/12: uma adoção presa assim gastava 8 s em toda execução, para sempre). 10 = dois dias de
+ * cron da tarde (5 execuções por dia).
+ */
+export const MAX_TEMPORARIAS_ADOCAO = 10;
 /** Prazo máximo de cada chamada ao Drive (leitura e troca do nome). */
 export const PRAZO_ARQUIVO_DRIVE_MS = 8_000;
 /** Espera máxima por uma trava do banco (lock_timeout de cada transação). */
@@ -398,15 +404,24 @@ export async function renomearDocumentosProjetoNoDrive(
   // vai para depois dos que nunca falharam, e esse grupo roda a cada hora — um arquivo que sempre esgota o tempo não
   // pode ficar sempre em primeiro e impedir os outros (achado do Codex no PR #346).
   const comErro = (a: Alvo) => (a.doc.drive_rename_error ? 1 : 0);
+  // número da execução do cron: avança 1 a cada execução (5 por dia, em horas seguidas): dia × 5 + hora dá inteiros
+  // consecutivos de um dia para o outro
+  const execucao = Math.floor(inicio / 86_400_000) * 5 + (Math.floor(inicio / 3_600_000) % 24);
+  // Re-revisão do QA (01/12): os dois grupos "que já falharam" (adoções e registros) se alternam na frente da fila, um por
+  // execução. Quando os dois existem, cada grupo só vai na frente uma execução sim, outra não; o giro de cada grupo então
+  // avança a cada DUAS execuções, para toda posição chegar a ser a primeira de uma execução em que o grupo vai na frente.
+  const adocoesComFalha = adocoes.filter(a => a.tentativas > 0 || !!a.ultimoErro);
+  const registrosComFalha = candidatos.some(c => Number(c.doc.drive_rename_failures) > 0 || !!c.doc.drive_rename_error);
+  const alterna = adocoesComFalha.length > 0 && registrosComFalha;
+  const passoDoGiro = alterna ? Math.floor(execucao / 2) : execucao;
   candidatos.sort((a, b) => Number(a.doc.drive_rename_failures) - Number(b.doc.drive_rename_failures) || comErro(a) - comErro(b) || a.doc.id - b.doc.id);
   const primeiroComErro = candidatos.findIndex(c => Number(c.doc.drive_rename_failures) === 0 && comErro(c) === 1);
   if (primeiroComErro >= 0) {
     let fim = primeiroComErro;
     while (fim < candidatos.length && Number(candidatos[fim].doc.drive_rename_failures) === 0 && comErro(candidatos[fim]) === 1) fim++;
     const grupo = candidatos.slice(primeiroComErro, fim);
-    // avança 1 a cada execução do cron (5 por dia, em horas seguidas): dia × 5 + hora dá inteiros consecutivos de um dia
-    // para o outro, então toda posição do grupo chega a ser a primeira, qualquer que seja o tamanho dele
-    const giro = (Math.floor(inicio / 86_400_000) * 5 + (Math.floor(inicio / 3_600_000) % 24)) % grupo.length;
+    // toda posição do grupo chega a ser a primeira, qualquer que seja o tamanho dele
+    const giro = passoDoGiro % grupo.length;
     candidatos.splice(primeiroComErro, grupo.length, ...grupo.slice(giro), ...grupo.slice(0, giro));
   }
   resumo.pendentes = candidatos.length;
@@ -626,9 +641,16 @@ export async function renomearDocumentosProjetoNoDrive(
    */
   async function adotarUm(a: Adocao): Promise<"parar" | void> {
     const fileId = a.fileId!;
-    const registrar = (codigo: string, conta: boolean) => db.execute(sql`INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, last_error, updated_at)
-      VALUES (${fileId}, ${a.projetoId}, ${conta ? 1 : 0}, ${codigo.slice(0, 120)}, now())
-      ON CONFLICT (drive_file_id) DO UPDATE SET failures = project_document_adoption_attempts.failures + ${conta ? 1 : 0}, last_error = EXCLUDED.last_error, updated_at = now()`);
+    // `conta`: falha do arquivo (conta para as MAX_FALHAS_NOME_DRIVE e zera a sequência de temporárias). Senão é temporária
+    // (5xx, tempo esgotado, consulta lenta): soma na sequência e, ao chegar a MAX_TEMPORARIAS_ADOCAO seguidas, a rotina desiste.
+    const registrar = (codigo: string, conta: boolean) => db.execute(sql`INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, consecutive_temporary_failures, last_error, updated_at)
+      VALUES (${fileId}, ${a.projetoId}, ${conta ? 1 : 0}, ${conta ? 0 : 1}, ${codigo.slice(0, 120)}, now())
+      ON CONFLICT (drive_file_id) DO UPDATE SET
+        failures = CASE WHEN ${conta} THEN project_document_adoption_attempts.failures + 1
+          WHEN project_document_adoption_attempts.consecutive_temporary_failures + 1 >= ${MAX_TEMPORARIAS_ADOCAO} THEN GREATEST(project_document_adoption_attempts.failures, ${MAX_FALHAS_NOME_DRIVE})
+          ELSE project_document_adoption_attempts.failures END,
+        consecutive_temporary_failures = CASE WHEN ${conta} THEN 0 ELSE project_document_adoption_attempts.consecutive_temporary_failures + 1 END,
+        last_error = EXCLUDED.last_error, updated_at = now()`);
     let info: ArquivoNoDrive;
     try { info = await deps.ler(fileId, prazoDrive()); }
     catch (e) {
@@ -700,16 +722,20 @@ export async function renomearDocumentosProjetoNoDrive(
   }
 
   // Ordem (portão de QA de 30/11: a adoção tem vaga garantida em toda execução, e um registro preso — tempo esgotado
-  // toda vez — não a impede): adoções que nunca falharam, registros que nunca falharam, adoções que já falharam, registros
-  // que já falharam (o grupo que gira). Cada item conta no limite do lote.
+  // toda vez — não a impede): adoções que nunca falharam, registros que nunca falharam e, depois, os dois grupos "que já
+  // falharam" (adoções, que giram; registros, com o grupo que gira) alternando quem vai na frente a cada execução
+  // (re-revisão de 01/12: nenhum grupo passa fome). Cada item conta no limite do lote.
   const limpo = (a: Alvo) => Number(a.doc.drive_rename_failures) === 0 && !a.doc.drive_rename_error;
   const adocaoLimpa = (a: Adocao) => a.tentativas === 0 && !a.ultimoErro;
   type ItemFila = { tipo: "renomear"; alvo: Alvo } | { tipo: "adotar"; adocao: Adocao };
   const ren = (l: Alvo[]): ItemFila[] => l.map(alvo => ({ tipo: "renomear", alvo }));
   const ado = (l: Adocao[]): ItemFila[] => l.map(adocao => ({ tipo: "adotar", adocao }));
+  const giroAdocoes = adocoesComFalha.length ? passoDoGiro % adocoesComFalha.length : 0;
+  const grupo3 = ado([...adocoesComFalha.slice(giroAdocoes), ...adocoesComFalha.slice(0, giroAdocoes)]);
+  const grupo4 = ren(candidatos.filter(a => !limpo(a)));
   const fila: ItemFila[] = [
     ...ado(adocoes.filter(adocaoLimpa)), ...ren(candidatos.filter(limpo)),
-    ...ado(adocoes.filter(a => !adocaoLimpa(a))), ...ren(candidatos.filter(a => !limpo(a))),
+    ...(execucao % 2 === 0 ? [...grupo3, ...grupo4] : [...grupo4, ...grupo3]),
   ];
   for (const item of fila) {
     if (processados >= limite) break;

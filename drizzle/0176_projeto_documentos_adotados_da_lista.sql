@@ -6,10 +6,13 @@
 ALTER TABLE project_documents ADD COLUMN IF NOT EXISTS adopted_from_list_at timestamp;
 -- Tentativas de adoção que falharam ANTES de existir a linha (arquivo na lixeira, sem permissão, 404, sem tamanho…):
 -- só códigos, por arquivo do Drive, para a rotina não insistir para sempre (mesmo limite de falhas da renomeação).
+-- consecutive_temporary_failures: tempo esgotado/5xx SEGUIDOS; ao chegar a 10, a rotina desiste do arquivo.
 CREATE TABLE IF NOT EXISTS project_document_adoption_attempts (
   drive_file_id varchar(200) PRIMARY KEY,
   project_id integer NOT NULL REFERENCES operational_projects(id) ON DELETE CASCADE,
   failures integer NOT NULL DEFAULT 0,
+  consecutive_temporary_failures integer NOT NULL DEFAULT 0,
   last_error varchar(120),
   updated_at timestamp NOT NULL DEFAULT now()
 );
+ALTER TABLE project_document_adoption_attempts ADD COLUMN IF NOT EXISTS consecutive_temporary_failures integer NOT NULL DEFAULT 0;

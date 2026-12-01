@@ -10,7 +10,7 @@ import { operationalProjects, projectDocuments, projectRevisionRequests } from "
 import { ErroDrive } from "../shared/drive-erro";
 import { PROJECT_TYPE_LABELS } from "../shared/operacional";
 import { clienteCurtoArquivoProjeto, ehNomePadraoArquivoProjeto, nomePadraoArquivoProjeto, nomesPadraoArquivosProjeto, projectChecklist, type ProjectCheck } from "../shared/projeto-documentos";
-import { ORCAMENTO_ADOCAO_MS, ORCAMENTO_ARQUIVO_MS, renomearDocumentosProjetoNoDrive, renomearNomesDriveNoCron, type DependenciasNomesDrive } from "./projetos-nome-drive";
+import { MAX_TEMPORARIAS_ADOCAO, ORCAMENTO_ADOCAO_MS, ORCAMENTO_ARQUIVO_MS, renomearDocumentosProjetoNoDrive, renomearNomesDriveNoCron, type DependenciasNomesDrive } from "./projetos-nome-drive";
 
 let pg: PGlite;
 const ddl = (nome: string, tabela: Table) => `CREATE TABLE ${nome} (${Object.values(getTableColumns(tabela))
@@ -786,6 +786,65 @@ describe("adoção de arquivos da tela sem registro (S-3)", () => {
     const r20 = await renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 20_000 }, drive);
     expect(r20).toMatchObject({ adotados: 3, renomeados: 0, restante: true });
     expect(ORCAMENTO_ADOCAO_MS).toBe(12_000);
+  });
+
+  /** Execução do cron número `k` (uma por hora) com relógio controlado; leituras dos `presos` esgotam o tempo depois de 8 s. */
+  function driveComPresos(presos: string[]) {
+    const relogio = { t: 0 };
+    const drive = driveSimulado({});
+    drive.agora = () => relogio.t;
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      if (presos.includes(id)) { drive.leituras.push(id); relogio.t += 8_000; throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); }
+      return lerOriginal(id, prazo);
+    });
+    const executar = (k: number) => { relogio.t = k * 3_600_000; return renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 30_000 }, drive); };
+    return { drive, executar };
+  }
+  const jaFalhou = (id: string, erro = "tempo_esgotado") => pg.query("INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, last_error) VALUES ($1, 9, 0, $2)", [id, erro]);
+
+  it("re-revisão QA 01/12: com uma adoção presa em tempo esgotado, o registro que já falhou (503) é renomeado em poucas execuções", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await pg.query("UPDATE project_documents SET drive_rename_error = 'drive:503' WHERE id = 14");
+    await jaFalhou(ID_A);
+    const { drive, executar } = driveComPresos([ID_A]);
+    for (let k = 0; k < 2; k++) await executar(k);
+    expect(drive.nomes.d14).toBe("Doc-Maylanne-Araujo-1.pdf");
+  });
+
+  it("re-revisão QA 01/12: com 3 adoções presas, a quarta (que já tinha falhado) é adotada e o registro que já falhou anda", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ID_D = "1AdotarQuartaEntregaDDDDDDDDDDDDD";
+    await pg.query("UPDATE project_revision_requests SET deliveries = $1 WHERE id = 40", [JSON.stringify([entregaOriginal, { nome: "quarta.pdf", versao: 2, driveFileId: ID_D, tipo: "pdf", url: url(ID_D) }])]);
+    await pg.query("UPDATE project_documents SET drive_rename_error = 'drive:503' WHERE id = 14");
+    for (const id of [ID_A, ID_B, ID_C]) await jaFalhou(id);
+    await jaFalhou(ID_D, "leitura:503:backendError");
+    const { drive, executar } = driveComPresos([ID_A, ID_B, ID_C]);
+    for (let k = 0; k < 4; k++) await executar(k);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_D]);
+    expect(drive.nomes.d14).toBe("Doc-Maylanne-Araujo-1.pdf");
+  });
+
+  it(`re-revisão QA 01/12: adoção com tempo esgotado ${MAX_TEMPORARIAS_ADOCAO} vezes seguidas é desistida (e um 4xx no meio zera a sequência)`, async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { drive, executar } = driveComPresos([ID_A]);
+    const tentativa = async () => (await pg.query<{ failures: number; consecutive_temporary_failures: number }>("SELECT failures, consecutive_temporary_failures FROM project_document_adoption_attempts WHERE drive_file_id = $1", [ID_A])).rows[0];
+    for (let k = 0; k < 4; k++) await executar(k);
+    expect(await tentativa()).toEqual({ failures: 0, consecutive_temporary_failures: 4 });
+    // um 404 no meio conta falha e zera a sequência
+    const preso = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw new ErroDrive("leitura", 404, "notFound", undefined); return preso(id, prazo); });
+    await executar(4);
+    expect(await tentativa()).toEqual({ failures: 1, consecutive_temporary_failures: 0 });
+    drive.ler = preso;
+    for (let k = 5; k < 5 + MAX_TEMPORARIAS_ADOCAO - 1; k++) await executar(k);
+    expect((await tentativa()).failures).toBe(1);
+    await executar(5 + MAX_TEMPORARIAS_ADOCAO - 1); // a 10ª seguida
+    expect(await tentativa()).toMatchObject({ failures: 5, consecutive_temporary_failures: MAX_TEMPORARIAS_ADOCAO });
+    const leituras = drive.leituras.filter(id => id === ID_A).length;
+    const r = await executar(20);
+    expect(r).toMatchObject({ desistidos: 1 });
+    expect(drive.leituras.filter(id => id === ID_A).length).toBe(leituras);
   });
 
   it.each(["deleted", "active", "failed"])("id do Drive já registrado (outro projeto, status %s): não adota e conta em naoAdotaveis", async status => {

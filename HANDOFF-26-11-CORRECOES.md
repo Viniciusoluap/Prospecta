@@ -103,6 +103,10 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
   de 12 s com vaga garantida na fila (registro preso em tempo esgotado não a impede; cabe com 20 s); nativos do Google fora já no plano;
   duplicado entre projetos conferido sob a trava; erro inesperado na transação vira tentativa com código e o lote segue. Testes:
   `projetos-nome-drive` 58/58 (em partes com `-t`, por memória), `projetos-nome-drive-rota` 2/2, os outros 5 arquivos 27/27, tsc limpo.
+- **Re-revisão do QA sobre `0aaa190`: 5 achados fechados + 1 MÉDIO novo (fila em 4 níveis), corrigido em commit seguinte (01/12):** grupos
+  "que já falharam" (adoções e registros) alternam na frente por execução e as adoções com falha giram; 10 tempos esgotados/5xx seguidos
+  numa adoção = desistência (coluna `consecutive_temporary_failures` na 0176, não aplicada). `projetos-nome-drive` 61/61 (em partes),
+  rota + 5 arquivos 29/29, tsc limpo.
 - **Próximo passo:** novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
   conferindo; só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
 

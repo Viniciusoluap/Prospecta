@@ -41,8 +41,9 @@ arquivos) estava 100% fora. As entregas de revisão (`project_revision_requests.
 - [x] No primeiro contato LÊ o arquivo no Drive (GET de `name,trashed,size,mimeType,capabilities(canRename)`) e só cria o
       registro se existe, está fora da lixeira, pode ser renomeado e informa o tamanho. Senão não cria nada e registra a
       tentativa em `project_document_adoption_attempts` (só o código): lixeira, sem permissão, sem tamanho e 4xx (fora limite
-      de taxa) contam para as 5 falhas que fazem a rotina desistir (`desistidos`); 5xx/tempo esgotado ficam só registrados
-      (`falhasTemporarias`); limite de taxa para o lote. Erro inesperado do banco na transação da adoção: nada é criado, o
+      de taxa) contam para as 5 falhas que fazem a rotina desistir (`desistidos`); 5xx/tempo esgotado ficam registrados
+      (`falhasTemporarias`) e somam numa sequência (`consecutive_temporary_failures`): ao chegar a 10 SEGUIDAS (dois dias de
+      cron), a rotina desiste do arquivo; qualquer falha que conta (4xx, lixeira…) zera a sequência; limite de taxa para o lote. Erro inesperado do banco na transação da adoção: nada é criado, o
       código (`banco:<SQLSTATE>`) vai para a tentativa, conta falha e o lote segue. Quem falhou antes vai para o fim da fila.
 - [x] Modo "só conferindo": nenhuma leitura no Drive e nenhuma escrita; conta `aAdotar` e `naoAdotaveis`.
 - [x] Contagens do cron: `aAdotar` e `naoAdotaveis` no modo conferir; `aAdotar`, `adotados`, `naoAdotaveis` no modo de
@@ -50,8 +51,9 @@ arquivos) estava 100% fora. As entregas de revisão (`project_revision_requests.
       da adoção: só o id do projeto e o código).
 - [x] Prazo (portão de QA de 30/11): a adoção é uma passagem própria e curta — 1 leitura (8 s) + 1 transação × 2 travas (4 s) =
       12 s (`ORCAMENTO_ADOCAO_MS`) — e cabe mesmo quando o cron tem menos de 24 s. Vaga garantida em toda execução: a fila é
-      adoções que nunca falharam → registros que nunca falharam → adoções que já falharam → registros que já falharam (o grupo
-      que gira). Um item que não cabe no tempo restante é pulado (não encerra o lote), então uma adoção de 12 s ainda roda
+      adoções que nunca falharam → registros que nunca falharam → e os dois grupos "que já falharam" (adoções e registros)
+      ALTERNANDO quem vai na frente a cada execução (re-revisão de 01/12). Os dois giram: com os dois grupos presentes, o giro de
+      cada um avança a cada duas execuções, para toda posição chegar a ser a primeira numa execução em que o grupo vai na frente. Um item que não cabe no tempo restante é pulado (não encerra o lote), então uma adoção de 12 s ainda roda
       onde uma renomeação de 24 s não cabe. Um registro preso em tempo esgotado não impede a adoção.
 - [x] Envio e substituição pela tela (`server/routes/projeto-documentos.ts`) continuam funcionando com o adotado: enviar nova
       versão no mesmo item reserva a versão seguinte à do adotado e um nome diferente do nome dele no Drive; o adotado fica na
@@ -65,7 +67,7 @@ arquivos) estava 100% fora. As entregas de revisão (`project_revision_requests.
 `drizzle/0176_projeto_documentos_adotados_da_lista.sql` — ADITIVA, NÃO aplicada:
 `project_documents.adopted_from_list_at timestamp` (nula) e a tabela `project_document_adoption_attempts (drive_file_id
 varchar(200) PK, project_id integer NOT NULL FK → operational_projects ON DELETE CASCADE, failures integer NOT NULL DEFAULT 0,
-last_error varchar(120), updated_at timestamp NOT NULL DEFAULT now())`. Fora do schema do Drizzle de propósito (como a 0175).
+consecutive_temporary_failures integer NOT NULL DEFAULT 0, last_error varchar(120), updated_at timestamp NOT NULL DEFAULT now())`. Fora do schema do Drizzle de propósito (como a 0175).
 
 ## Como desfazer
 
@@ -96,9 +98,22 @@ tirar a chave `documentId` do item e apagar SÓ a linha criada pela rotina (`ado
 4. (BAIXA) Duplicado entre projetos conferido de novo dentro da transação.
 5. (BAIXA) Erro inesperado na transação da adoção: código na tentativa, falha contada, lote segue.
 
+## Correção da re-revisão do portão de QA (01/12, sobre 0aaa190 — MÉDIA)
+
+Uma adoção presa em tempo esgotado/5xx (que não contava para a desistência) ficava no grupo 3 para sempre, gastando 8 s por
+execução; como uma renomeação só começa se decorrido + 24 s ≤ 30 s, os registros que já tinham falhado (grupo 4) nunca
+começavam; e as adoções com falha não giravam. Corrigido: (1) os grupos 3 e 4 alternam na frente por execução e as adoções com
+falha giram; (2) 10 tempos esgotados/5xx seguidos numa adoção fazem a rotina desistir (coluna `consecutive_temporary_failures`
+na tabela de tentativas, na 0176, ainda não aplicada). Os registros (S-2) continuam sem desistência por falha temporária: com a
+alternância, um registro preso não impede ninguém (decisão: não mexer na regra revisada em 7 rodadas da S-2).
+
 ## Testes
 
-- (a) Automáticos (depois do portão de QA de 30/11): `npx tsc --noEmit` limpo; `server/projetos-nome-drive.test.ts` 58/58
+- (a) Automáticos (depois da re-revisão de 01/12): tsc limpo; `projetos-nome-drive` 61/61 (em partes com `-t`: 22 + 9 + 30) —
+  novos: com uma adoção presa, o registro com 503 anterior é renomeado na 2ª execução; com 3 adoções presas, a quarta é adotada
+  na 3ª execução e o registro anda; desistência na 10ª temporária seguida (um 404 no meio zera a sequência). Rota e os outros 5
+  arquivos: 29/29.
+  Depois do portão de QA de 30/11: `npx tsc --noEmit` limpo; `server/projetos-nome-drive.test.ts` 58/58
   (rodado em partes com `-t` por falta de memória no ambiente), 19 da adoção — novos: registro preso + prazos 30 s/20 s,
   duplicado em outro projeto surgindo sob a trava, erro inesperado na transação, checklist marcado intocado, nativos do Google.
   Antes (55/55: 39 anteriores + 16 da adoção: conferir
@@ -129,3 +144,4 @@ tirar a chave `documentId` do item e apagar SÓ a linha criada pela rotina (`ado
 
 - 30/11/2026 — @dev (Dex): implementado (Draft → InProgress → InReview). Falta portão de QA e revisão do Codex.
 - 01/12/2026 — @dev (Dex): 5 achados do portão de QA (CONCERNS) corrigidos; volta para o QA.
+- 01/12/2026 — @dev (Dex): achado MÉDIO da re-revisão (fila em 4 níveis) corrigido; volta para o QA.

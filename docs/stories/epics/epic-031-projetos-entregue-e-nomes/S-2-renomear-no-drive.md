@@ -192,6 +192,9 @@ volta a só conferir. Para parar de vez: retirar a chamada `renomearNomesDriveNo
 - Aplicar a 0175 no Neon de produção (aditiva) antes ou junto da publicação.
 - Ligar a escrita: depois de UM dia só conferindo (contagens em `nomesDrive` nos logs da Vercel), cadastrar
   `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel (decisão/ação do dono).
+- Fila (S-3, re-revisão de 01/12): o grupo de registros "que já falharam" (inclusive o que gira) alterna na frente da fila com
+  o das adoções que já falharam, uma execução cada; quando os dois existem, o giro avança a cada duas execuções. Registro com
+  falha temporária continua sem desistência (só as adoções desistem depois de 10 temporárias seguidas).
 - ~~Arquivo da tela sem registro em `project_documents` (só no JSON `files`) não é renomeado nem congelado~~ — resolvido na
   S-3 (`S-3-adotar-arquivos-da-lista.md`): a rotina adota esses arquivos (com a migração 0176) e segue o fluxo normal.
 - Enquanto um arquivo antigo não foi processado, o nome calculado dele pode mudar (ex.: outro arquivo apagado antes); a
