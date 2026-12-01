@@ -193,7 +193,10 @@ const VERBO_DE_ORDEM: ReadonlySet<string> = new Set(["ignorar", "ignora", "ignor
 export type EntidadeNomeada = "grupo" | "tarefa" | "anotacao" | "lembranca" | "aviso";
 export type ConfirmacaoNomeada = { tipo: "sim" | "confirmo"; todos: boolean; referencia: string[]; entidade?: EntidadeNomeada;
   /** Codex #341 (10ª passada): TODAS as palavras da referência, inclusive as curtas ("Lu", "Jr", "12") — a conferência final exige todas */
-  todas?: string[] };
+  todas?: string[];
+  /** E11 (cortesia, 30/11): palavras de cortesia/restrição RETIRADAS por `lerConfirmacaoNomeadaSemCortesia`. Se alguma delas fizer parte
+   *  da identidade de um item mostrado, a identidade ganha: o servidor não confirma por esta leitura. */
+  cortesia?: string[] };
 /** Codex #341 (P2): a coisa que ele nomeou na confirmação ("o GRUPO da Emily pode") restringe os itens que ela pode confirmar. */
 const ENTIDADE_DA_PALAVRA: Readonly<Record<string, EntidadeNomeada>> = { grupo: "grupo", grupos: "grupo", tarefa: "tarefa", tarefas: "tarefa", anotacao: "anotacao", anotacoes: "anotacao",
   nota: "anotacao", lembranca: "lembranca", lembrancas: "lembranca", memoria: "lembranca", aviso: "aviso", avisos: "aviso" };
@@ -251,6 +254,55 @@ export function lerConfirmacaoNomeada(texto: string | null | undefined): Confirm
   const referencia = resto.filter(p => !ENTIDADE_DA_PALAVRA[p] && ((p.length >= 3 && !PALAVRAS_GENERICAS.has(p)) || (/^[a-z0-9]{4}$/.test(p) && /\d/.test(p))));
   if (!referencia.length) return null;
   return { tipo: confirmo ? "confirmo" : "sim", todos: false, referencia, todas: resto.filter(p => !PALAVRAS_GENERICAS.has(p)), ...(entidades[0] ? { entidade: entidades[0] } : {}) };
+}
+
+/**
+ * E11 (cortesia, 30/11/2026) — lista FECHADA de expressões de cortesia, retiradas como EXPRESSÃO INTEIRA e só nas PONTAS da frase
+ * ("pode o da Emily, por favor"). Um "por" solto nunca sai ("pode o da Emily por enquanto" continua recusando). "ok" não está aqui:
+ * já é palavra que confirma (AFIRMA). "tá" sozinho só sai no FIM.
+ */
+const CORTESIA_NAS_PONTAS: ReadonlyArray<readonly string[]> = [["por", "favor"], ["por", "gentileza"], ["ta", "bom"], ["pfv"], ["pf"], ["obrigado"], ["obrigada"], ["valeu"]];
+const CORTESIA_SO_NO_FIM: ReadonlyArray<readonly string[]> = [["ta"]];
+/** Restrição que repete o que a confirmação pelo nome já faz ("pode SÓ o da Emily" = só o item da Emily). */
+const RESTRICAO_DO_ALVO: ReadonlySet<string> = new Set(["so", "somente", "apenas"]);
+/** O que pode vir logo depois da restrição: o começo do alvo nomeado ("só O da…", "só DA Emily"). */
+const INICIO_DO_ALVO: ReadonlySet<string> = new Set(["o", "a", "do", "da", "de"]);
+const MAX_CORTESIAS = 3;
+const comeca = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[i] === p);
+const termina = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[ps.length - e.length + i] === p);
+
+/**
+ * E11 (cortesia) — a mesma `lerConfirmacaoNomeada`, depois de retirar (1) cortesia da lista fechada nas pontas e (2) UMA restrição
+ * "só/somente/apenas" logo antes do alvo ("pode só o da Emily", "só o da Emily pode"). Nada mais muda: o texto que sobra passa por
+ * TODAS as travas de `lerConfirmacaoNomeada` (negação, exclusão, condição, tempo, verbo de ordem, tipo), e a conferência final do
+ * servidor (toda palavra restante na identidade do item, um item só) segue igual. Sem nada retirado → null (a leitura comum basta).
+ * Restrição com "todos" → null. Quem chama tenta PRIMEIRO a leitura comum; esta só vale se aquela não confirmou nada.
+ */
+export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefined): ConfirmacaoNomeada | null {
+  const bruto = String(texto ?? "");
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || /[\r\n?]/.test(bruto) || /\d[:/]\d/.test(bruto)) return null;
+  let ps = normalizarNome(bruto).split(" ").filter(Boolean);
+  const retiradas: string[] = [];
+  for (let volta = 0; volta < MAX_CORTESIAS; volta++) {
+    const noFim = [...CORTESIA_NAS_PONTAS, ...CORTESIA_SO_NO_FIM].find(e => termina(ps, e) && ps.length > e.length);
+    if (noFim) { retiradas.push(...noFim); ps = ps.slice(0, ps.length - noFim.length); continue; }
+    const noInicio = CORTESIA_NAS_PONTAS.find(e => comeca(ps, e) && ps.length > e.length);
+    if (noInicio) { retiradas.push(...noInicio); ps = ps.slice(noInicio.length); continue; }
+    break;
+  }
+  // restrição: "pode só o da …" (logo depois da palavra que confirma) ou "só o da … pode" (no começo, com a confirmação no fim)
+  let restricao = false;
+  const posicao = AFIRMA.has(ps[0] ?? "") && RESTRICAO_DO_ALVO.has(ps[1] ?? "") ? 1
+    : RESTRICAO_DO_ALVO.has(ps[0] ?? "") && AFIRMA.has(ps[ps.length - 1] ?? "") ? 0 : -1;
+  if (posicao >= 0 && INICIO_DO_ALVO.has(ps[posicao + 1] ?? "")) {
+    retiradas.push(ps[posicao]);
+    ps = [...ps.slice(0, posicao), ...ps.slice(posicao + 1)];
+    restricao = true;
+  }
+  if (!retiradas.length) return null;
+  const c = lerConfirmacaoNomeada(ps.join(" "));
+  if (!c || (restricao && c.todos)) return null;
+  return { ...c, cortesia: retiradas };
 }
 
 /**

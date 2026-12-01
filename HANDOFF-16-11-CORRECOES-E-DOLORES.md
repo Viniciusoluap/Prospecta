@@ -916,3 +916,14 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   profundidade; hoje inalcançável); "pode só o da Emily" e "pode o da Emily, por favor" pedem um "pode" a mais (atrito, seguro).
 - **Próximo passo exato:** conferir a produção da Vercel READY para `c2f8668`; ouvir do dono como ficou a conversa; se ele achar que ainda pede
   "pode" demais, tratar os dois atritos acima em PR próprio, com portão de QA.
+
+## 01/12/2026 — E11: confirmação pelo nome aceita cortesia e "só o da …" (NÃO publicada)
+- **Ramo local** `fix-dolores-confirmacao` (worktree `/home/user/Prospecta-e11`, base `a1b857e`), commit `e252aa6` + este handoff. Sem push.
+- **O que mudou:** `shared/dolores/ordem-direta.ts` (`lerConfirmacaoNomeadaSemCortesia`: tira cortesia de lista fechada só nas pontas e UMA
+  restrição só/somente/apenas logo antes do alvo; o resto passa pelas travas de antes); `server/dolores/whatsapp.ts` (leitura comum
+  primeiro, a sem cortesia só se a comum não confirmou); `server/dolores/pendencia.ts` (palavra retirada que está na identidade de
+  qualquer item mostrado → não confirma). Story E11: seção "Usabilidade (30/11/2026)" + Change Log. CLAUDE.md não foi alterado.
+- **Testes (a) automáticos:** e11-conversa-direta 173/173 (9 novos), c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, c3-categorias-grupos 9,
+  epic027-d-qa 23, grupos-qa-seg-e7-r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31 — tudo verde; `tsc` limpo.
+  **(b) manuais:** nenhum. **(c) produção:** pendente.
+- **Próximo passo:** portão de QA/segurança (@qa) sobre `e252aa6`; depois PR, esperar a revisão do Codex terminar e publicar.

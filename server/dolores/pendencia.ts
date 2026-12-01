@@ -386,6 +386,12 @@ export async function tratarConfirmacaoNomeada(c: ConfirmacaoNomeada, ctx: Conte
   const candidatos = (await itens(Array.from(vistos), MAX_ITENS_CONFIRMACAO_NOMEADA))
     .filter(i => i.situacao === "aguardando" && i.venceEm.getTime() > ctx.agora.getTime());
   if (!candidatos.length) return null;
+  // E11 (cortesia, 30/11): palavra retirada como cortesia/restrição ("valeu", "favor", "só") que faz parte da identidade de QUALQUER
+  // item mostrado não é cortesia — a identidade ganha: esta leitura não confirma (a leitura comum, com a palavra, já foi tentada antes)
+  if (c.cortesia?.length) {
+    const retiradas = new Set(c.cortesia);
+    if (candidatos.some(i => normalizarNome(identidadeDoItem(i)).split(" ").some(p => retiradas.has(p)))) return null;
+  }
   let escolhidos: ItemDaPendencia[];
   if (c.todos) {
     // "pode todos"/"confirmo todos": só os de REGISTRO da proposta aberta (sério nunca vai em lote; de proposta substituída, nunca)
