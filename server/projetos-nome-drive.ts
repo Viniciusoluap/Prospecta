@@ -27,8 +27,9 @@
 // EPIC-031 S-3 (pedido do dono de 26/11: "todos os arquivos enviados […] devem ser automaticamente renomeados"): arquivo
 // que a tela mostra, com id do Drive inequívoco e SEM linha em project_documents (antigos que só existem no JSON) é
 // ADOTADO: a rotina lê o arquivo no Drive (existe, fora da lixeira, pode renomear), cria a linha (status 'substituted',
-// para não mexer no checklist nem na lista de documentos da Maquete 3D; marca adopted_from_list_at) e grava o
-// `documentId` no item da lista — na mesma transação e sob as mesmas travas. Depois segue o fluxo normal de renomeação.
+// para não mexer no checklist nem na lista de documentos da Maquete 3D; marca adopted_from_list_at) sob as mesmas travas.
+// O item da lista NÃO é alterado na adoção (o vínculo é o drive_file_id da linha: a tela trata `documentId` como arquivo
+// enviado pelo sistema e mostraria "Excluir"). Na execução seguinte o arquivo segue o fluxo normal de renomeação.
 // Precisa da migração 0176; sem ela, a adoção é pulada e o resto segue igual.
 import { sql } from "drizzle-orm";
 import { getDb } from "./db.js";
@@ -50,10 +51,10 @@ export const ESPERA_TRAVA_MS = 2_000;
  */
 export const ORCAMENTO_ARQUIVO_MS = 2 * PRAZO_ARQUIVO_DRIVE_MS + 4 * ESPERA_TRAVA_MS;
 /**
- * Pior caso de um arquivo ADOTADO na mesma passagem: a leitura no Drive é feita uma vez só (serve à adoção e à
- * renomeação) + 3 transações × 2 travas (adoção, "antes", gravação) + troca no Drive = 28 s.
+ * Pior caso de uma ADOÇÃO: leitura no Drive + 1 transação × 2 travas = 12 s. A renomeação do adotado fica para a execução
+ * seguinte (com o orçamento normal), para a adoção caber mesmo quando o cron tem menos de 24 s (portão de QA de 30/11).
  */
-export const ORCAMENTO_ADOCAO_MS = 2 * PRAZO_ARQUIVO_DRIVE_MS + 6 * ESPERA_TRAVA_MS;
+export const ORCAMENTO_ADOCAO_MS = PRAZO_ARQUIVO_DRIVE_MS + 2 * ESPERA_TRAVA_MS;
 /** Rede de segurança: nenhuma consulta das transações da rotina passa disto (as esperas de trava já param em 2 s). */
 export const LIMITE_CONSULTA_MS = 3_000;
 
@@ -109,11 +110,12 @@ export interface ResumoNomesDrive {
   semVinculoNaTela: number;
   /** Arquivos da tela sem registro, com id do Drive inequívoco, que a rotina vai adotar (antes deste lote). */
   aAdotar: number;
-  /** Adotados neste lote (linha criada + documentId gravado na lista). Os renomeados entre eles também contam em `renomeados`. */
+  /** Adotados neste lote (linha criada no registro; a lista da tela não muda). São renomeados a partir da execução seguinte. */
   adotados: number;
   /**
    * Arquivos da tela sem registro que NUNCA são adotados: id do Drive ausente/ambíguo, o mesmo arquivo do Drive duas vezes
-   * na tela, id já registrado (qualquer projeto/status), `documentId` que não bate com registro nenhum, ou já gravado no padrão.
+   * na tela (no mesmo projeto ou em outro), id já registrado (qualquer projeto/status), `documentId` que não bate com
+   * registro nenhum, documento nativo do Google (docs.google.com), ou já gravado no padrão.
    */
   naoAdotaveis: number;
   /** Sem a migração 0176 a adoção não roda (o resto segue igual). */
@@ -146,9 +148,9 @@ const minusculo = (s: string) => s.toLowerCase();
 /** Formato de id de arquivo do Drive (os reais têm de 25 a 44 caracteres). */
 const ID_DRIVE = /^[A-Za-z0-9_-]{20,200}$/;
 /**
- * Id do Drive de um item da tela, só se for INEQUÍVOCO: o campo `driveFileId` e/ou o link `https://drive.google.com/file/d/<id>`
- * (ou `docs.google.com/.../d/<id>`). Link que não é do Drive, link sem id, ou os dois apontando para arquivos diferentes →
- * undefined (nunca adota).
+ * Id do Drive de um item da tela, só se for INEQUÍVOCO: o campo `driveFileId` e/ou o link `https://drive.google.com/file/d/<id>`.
+ * Link que não é desse formato (inclusive documento nativo em docs.google.com), link sem id, ou os dois apontando para
+ * arquivos diferentes → undefined (nunca adota).
  */
 export function idDriveInequivoco(ref: { driveFileId?: unknown; url?: unknown }): string | undefined {
   const campo = typeof ref.driveFileId === "string" && ref.driveFileId.trim() ? ref.driveFileId.trim() : undefined;
@@ -157,8 +159,9 @@ export function idDriveInequivoco(ref: { driveFileId?: unknown; url?: unknown })
   if (typeof ref.url === "string" && ref.url.trim()) {
     let u: URL;
     try { u = new URL(ref.url.trim()); } catch { return undefined; }
-    if (u.protocol !== "https:" || !["drive.google.com", "docs.google.com"].includes(u.hostname)) return undefined;
-    daUrl = /^\/(?:file|document|spreadsheets|presentation)\/d\/([^/?#]+)/.exec(u.pathname)?.[1];
+    // só arquivo comum do Drive: documento nativo do Google (docs.google.com) não informa tamanho e nunca seria adotado
+    if (u.protocol !== "https:" || u.hostname !== "drive.google.com") return undefined;
+    daUrl = /^\/file\/d\/([^/?#]+)/.exec(u.pathname)?.[1];
     if (!daUrl) return undefined;
   } else if (ref.url != null && typeof ref.url !== "string") return undefined;
   if (campo && daUrl && campo !== daUrl) return undefined;
@@ -461,10 +464,9 @@ export async function renomearDocumentosProjetoNoDrive(
   }
 
   /**
-   * Renomeia (e grava) UM registro. `lido`: leitura no Drive já feita nesta passagem (arquivo recém-adotado), para não
-   * ler duas vezes. Devolve "parar" quando o Google pede para parar o lote (limite de taxa).
+   * Renomeia (e grava) UM registro. Devolve "parar" quando o Google pede para parar o lote (limite de taxa).
    */
-  async function renomearUm(candidato: Alvo, lido?: ArquivoNoDrive): Promise<"parar" | void> {
+  async function renomearUm(candidato: Alvo): Promise<"parar" | void> {
     const projetoId = Number(candidato.doc.project_id);
     const docId = candidato.doc.id;
     const fileId = candidato.doc.drive_file_id;
@@ -475,11 +477,8 @@ export async function renomearDocumentosProjetoNoDrive(
       desfecho = await (async (): Promise<Desfecho> => {
         // 1. LER no Drive (sem trava): o nome atual, lixeira e permissão
         let info: ArquivoNoDrive;
-        if (lido) info = lido;
-        else {
-          try { info = await deps.ler(fileId, prazoDrive()); }
-          catch (e) { return { tipo: "erro", ...codigoDoErro(e), naTroca: false }; }
-        }
+        try { info = await deps.ler(fileId, prazoDrive()); }
+        catch (e) { return { tipo: "erro", ...codigoDoErro(e), naTroca: false }; }
         if (info.lixeira) return { tipo: "nao_tocado", resultado: "lixeira" };
         const jaNoNovo = info.nome === candidato.nome;
         if (!jaNoNovo && !info.podeRenomear) return { tipo: "nao_tocado", resultado: "sem_permissao" };
@@ -622,11 +621,10 @@ export async function renomearDocumentosProjetoNoDrive(
    * existir, estar fora da lixeira, poder ser renomeado e informar o tamanho. Falha (só o código) fica em
    * project_document_adoption_attempts, com a mesma regra de desistência da renomeação. Depois, numa transação sob as
    * mesmas travas: relê tudo, confere que o item ainda é o mesmo, que o arquivo do Drive aparece UMA vez na tela e que
-   * nenhum registro (de qualquer projeto ou status) já o tem; cria a linha (status 'substituted', marca
-   * adopted_from_list_at) e grava o `documentId` no item da lista/entrega. Nada é apagado nem alterado.
+   * nenhum registro (de qualquer projeto ou status) nem outra tela já o tem; cria a linha (status 'substituted', marca
+   * adopted_from_list_at). Nada é apagado nem alterado (nem o item da lista). Renomeado na execução seguinte.
    */
-  type Adotado = { tipo: "adotado"; alvo: Alvo; info: ArquivoNoDrive };
-  async function adotarUm(a: Adocao): Promise<Adotado | "parar" | void> {
+  async function adotarUm(a: Adocao): Promise<"parar" | void> {
     const fileId = a.fileId!;
     const registrar = (codigo: string, conta: boolean) => db.execute(sql`INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, last_error, updated_at)
       VALUES (${fileId}, ${a.projetoId}, ${conta ? 1 : 0}, ${codigo.slice(0, 120)}, now())
@@ -644,7 +642,7 @@ export async function renomearDocumentosProjetoNoDrive(
     const tamanhoOk = typeof info.tamanho === "number" && Number.isSafeInteger(info.tamanho) && info.tamanho > 0 && info.tamanho <= 2_147_483_647;
     const motivo = info.lixeira ? "lixeira" : !info.podeRenomear ? "sem_permissao" : !tamanhoOk ? "sem_tamanho" : null;
     if (motivo) { resumo.naoTocados++; await registrar(motivo, true); return; }
-    let r: { tipo: "adotado"; doc: Doc } | { tipo: "mudou" } | { tipo: "conflito" };
+    let r: { tipo: "adotado" } | { tipo: "mudou" } | { tipo: "conflito" };
     try {
       r = await db.transaction(async (tx): Promise<typeof r> => {
         const { projeto, revs } = await travar(tx, a.projetoId);
@@ -655,6 +653,11 @@ export async function renomearDocumentosProjetoNoDrive(
         if (plano.semRegistro.filter(x => chaveDaTela(x) === fileId).length !== 1) return { tipo: "conflito" };
         const ja = (await tx.execute(sql`SELECT id FROM project_documents WHERE drive_file_id = ${fileId} LIMIT 1`) as unknown as Linhas<{ id: number }>).rows;
         if (ja.length) return { tipo: "conflito" };
+        // o mesmo arquivo do Drive na tela de OUTRO projeto (lista ou entrega), relido aqui dentro: ambíguo, não adota.
+        // strpos (sem curinga): na dúvida (texto que só contém o id), também não adota.
+        const outro = (await tx.execute(sql`SELECT 1 AS x FROM operational_projects WHERE id <> ${a.projetoId} AND strpos(COALESCE(files, ''), ${fileId}) > 0
+          UNION ALL SELECT 1 FROM project_revision_requests WHERE project_id <> ${a.projetoId} AND strpos(COALESCE(deliveries, ''), ${fileId}) > 0 LIMIT 1`) as unknown as Linhas<{ x: number }>).rows;
+        if (outro.length) return { tipo: "conflito" };
         // versão: a da lista (ou 1); se já existir registro com o mesmo item/tipo/versão, a seguinte livre (índice único)
         const itemId = s.itemId.slice(0, 100);
         const v0 = typeof s.versao === "number" && Number.isSafeInteger(s.versao) && s.versao > 0 ? s.versao : 1;
@@ -665,24 +668,13 @@ export async function renomearDocumentosProjetoNoDrive(
         // canonical_name = o nome que o arquivo TEM no Drive agora (é a base da conferência de colisão)
         const canonico = ate255(info.nome || s.nomeLista || original)!;
         const mime = info.mime || (s.kind === "pdf" ? "application/pdf" : "application/octet-stream");
-        const [doc] = (await tx.execute(sql`INSERT INTO project_documents (project_id, revision_id, item_id, kind, original_name, canonical_name, mime, size, version,
+        await tx.execute(sql`INSERT INTO project_documents (project_id, revision_id, item_id, kind, original_name, canonical_name, mime, size, version,
             drive_file_id, url, status, uploaded_by_user_id, adopted_from_list_at, created_at, updated_at)
           VALUES (${a.projetoId}, ${a.origem.tipo === "entrega" ? a.origem.revisaoId : null}, ${itemId}, ${s.kind}, ${original}, ${canonico}, ${mime}, ${info.tamanho!}, ${versao},
-            ${fileId}, ${s.url}, 'substituted', NULL, now(), now(), now())
-          RETURNING id, project_id, original_name, canonical_name, drive_file_id, drive_rename_failures, drive_renamed_at, drive_name_before, drive_name_before_origem,
-            drive_name_target, drive_patch_attempted, drive_rename_error, drive_name_applied`) as unknown as Linhas<Doc>).rows;
-        // o item da tela passa a apontar para o registro (só a chave `documentId`; nada mais muda; updated_at não muda)
-        if (a.origem.tipo === "arquivo") {
-          const arquivos = lista<Arquivo>(projeto.files);
-          arquivos[a.origem.indice] = { ...arquivos[a.origem.indice], documentId: Number(doc.id) };
-          await tx.execute(sql`UPDATE operational_projects SET files = ${JSON.stringify(arquivos)} WHERE id = ${a.projetoId}`);
-        } else {
-          const { revisaoId, indice } = a.origem;
-          const entregas = lista<Entrega>(revs.find(x => Number(x.id) === revisaoId)!.deliveries);
-          entregas[indice] = { ...entregas[indice], documentId: Number(doc.id) };
-          await tx.execute(sql`UPDATE project_revision_requests SET deliveries = ${JSON.stringify(entregas)} WHERE id = ${revisaoId}`);
-        }
-        return { tipo: "adotado", doc: { ...doc, id: Number(doc.id), project_id: Number(doc.project_id) } };
+            ${fileId}, ${s.url}, 'substituted', NULL, now(), now(), now())`);
+        // o item da tela NÃO muda: o vínculo é o drive_file_id da linha (o plano reconhece o arquivo por ele). Gravar
+        // `documentId` no item faria a tela mostrar "Excluir" e a exclusão recalcular o checklist (portão de QA de 30/11).
+        return { tipo: "adotado" };
       });
     } catch (e) {
       if (consultaLenta(e)) {
@@ -693,27 +685,37 @@ export async function renomearDocumentosProjetoNoDrive(
       }
       // índice único (outra gravação no meio, apesar da trava): nada foi criado; fica para a próxima
       if (sqlstate(e) === "23505") { resumo.mudaram++; return; }
-      if (!travaOcupada(e)) throw e;
-      projetosOcupados.add(a.projetoId);
-      resumo.ocupados++;
+      if (travaOcupada(e)) { projetosOcupados.add(a.projetoId); resumo.ocupados++; return; }
+      // erro inesperado: nada foi criado (a transação foi desfeita). Só o código vai para o log e para a tentativa; conta
+      // para a desistência e o lote segue.
+      const codigo = codigoDeErroBanco(e);
+      console.error("[projetos/nome-drive] adoção no projeto", a.projetoId, codigo);
+      resumo.falhas++;
+      await registrar(codigo, true).catch(() => undefined);
       return;
     }
     if (r.tipo === "mudou") { resumo.mudaram++; return; }
     if (r.tipo === "conflito") { resumo.naoAdotaveis++; return; }
     resumo.adotados++;
-    return { tipo: "adotado", alvo: { doc: r.doc, nome: a.nome, origem: a.origem }, info };
   }
 
-  // primeiro os que já têm registro; depois os que a rotina adota (cada adoção também conta no limite do lote)
-  const fila: ({ tipo: "renomear"; alvo: Alvo } | { tipo: "adotar"; adocao: Adocao })[] = [
-    ...candidatos.map(alvo => ({ tipo: "renomear" as const, alvo })),
-    ...adocoes.map(adocao => ({ tipo: "adotar" as const, adocao })),
+  // Ordem (portão de QA de 30/11: a adoção tem vaga garantida em toda execução, e um registro preso — tempo esgotado
+  // toda vez — não a impede): adoções que nunca falharam, registros que nunca falharam, adoções que já falharam, registros
+  // que já falharam (o grupo que gira). Cada item conta no limite do lote.
+  const limpo = (a: Alvo) => Number(a.doc.drive_rename_failures) === 0 && !a.doc.drive_rename_error;
+  const adocaoLimpa = (a: Adocao) => a.tentativas === 0 && !a.ultimoErro;
+  type ItemFila = { tipo: "renomear"; alvo: Alvo } | { tipo: "adotar"; adocao: Adocao };
+  const ren = (l: Alvo[]): ItemFila[] => l.map(alvo => ({ tipo: "renomear", alvo }));
+  const ado = (l: Adocao[]): ItemFila[] => l.map(adocao => ({ tipo: "adotar", adocao }));
+  const fila: ItemFila[] = [
+    ...ado(adocoes.filter(adocaoLimpa)), ...ren(candidatos.filter(limpo)),
+    ...ado(adocoes.filter(a => !adocaoLimpa(a))), ...ren(candidatos.filter(a => !limpo(a))),
   ];
   for (const item of fila) {
     if (processados >= limite) break;
-    // só começa um arquivo se ainda couber o pior caso inteiro dele
+    // só começa um arquivo se ainda couber o pior caso inteiro dele (uma adoção, 12 s, pode caber onde uma renomeação, 24 s, não cabe)
     const orcamento = item.tipo === "adotar" ? ORCAMENTO_ADOCAO_MS : ORCAMENTO_ARQUIVO_MS;
-    if (deps.agora() - inicio + orcamento > prazoMs) break;
+    if (deps.agora() - inicio + orcamento > prazoMs) continue;
     const projetoId = item.tipo === "adotar" ? item.adocao.projetoId : Number(item.alvo.doc.project_id);
     if (projetosOcupados.has(projetoId)) continue;
     processados++;
@@ -721,10 +723,7 @@ export async function renomearDocumentosProjetoNoDrive(
       if ((await renomearUm(item.alvo)) === "parar") processados = limite;
       continue;
     }
-    const adotado = await adotarUm(item.adocao);
-    if (adotado === "parar") { processados = limite; continue; }
-    // recém-adotado: segue o fluxo normal de renomeação, com a leitura que acabou de ser feita
-    if (adotado && (await renomearUm(adotado.alvo, adotado.info)) === "parar") processados = limite;
+    if ((await adotarUm(item.adocao)) === "parar") processados = limite;
   }
   resumo.restante = resumo.pendentes + resumo.aAdotar - resumo.renomeados - resumo.jaEstavam > 0;
   return resumo;

@@ -155,18 +155,19 @@ no estado "PATCH aplicado, banco não gravou" ANTES da passagem seguinte, depois
 a rotina não mexeu no Drive.
 
 **Registro ADOTADO pela rotina** (S-3; `adopted_from_list_at` preenchido — a linha foi criada pela rotina a partir de um
-arquivo que só existia na lista da tela): seguir os passos 1 a 4 acima (o Drive volta pelo `drive_name_before`, a lista pelo
-`list_name_before`/`list_name_target`) e, na MESMA transação dos passos 3 e 4, com as mesmas travas:
-5. **Lista da tela**: no item que tem `documentId = <id>` (em `operational_projects.files` ou nas `deliveries` das revisões do
-   `project_id`), REMOVER a chave `documentId` (a rotina só acrescentou essa chave na adoção; nada mais do item mudou na adoção).
-6. **Registro**: `DELETE FROM project_documents WHERE id = <id> AND adopted_from_list_at IS NOT NULL AND status <> 'deleted';`
-   — só a linha que a rotina criou. Se a pessoa já APAGOU o arquivo pela tela (`status = 'deleted'`), a linha fica: ela registra
-   a exclusão feita pela pessoa (o item já saiu da lista). Linha substituída por um envio novo (`status = 'substituted'` com
-   outro registro apontando `replaced_by_id` para ela) pode ser apagada: a referência volta a nulo (`ON DELETE SET NULL`).
-7. Opcional: `DELETE FROM project_document_adoption_attempts WHERE drive_file_id = '<drive_file_id>';` (só contagem de falhas).
-O teste `server/projetos-nome-drive.test.ts` (função `desfazerAdotado`) executa estes passos e confere Drive, lista, entrega e
-registro iguais aos de antes (sem a linha) depois de uma passagem completa, com o PATCH não aplicado (503) e com o PATCH
-aplicado e o banco falhando.
+arquivo que só existia na lista da tela). A adoção NÃO mexe no item da lista (o vínculo é só o `drive_file_id` da linha).
+Seguir os passos 1 a 4 acima (o Drive volta pelo `drive_name_before`; a lista volta pelo `list_name_before`/`list_name_target`,
+achando o item pelo `driveFileId`/link, já que ele não tem `documentId`) e, na MESMA transação dos passos 3 e 4, com as mesmas travas:
+5. **Registro**: `DELETE FROM project_documents WHERE id = <id> AND adopted_from_list_at IS NOT NULL AND status <> 'deleted';`
+   — só a linha que a rotina criou. Linha substituída por um envio novo (outro registro com `replaced_by_id` apontando para ela)
+   pode ser apagada: a referência volta a nulo (`ON DELETE SET NULL`).
+6. Opcional: `DELETE FROM project_document_adoption_attempts WHERE drive_file_id = '<drive_file_id>';` (só contagem de falhas).
+**Limite:** se o item do adotado saiu da lista depois da adoção (a tela não mostra "Excluir" para ele, mas a lista pode ser
+regravada por outra edição do projeto, ou a linha ter sido marcada `deleted` pela rota), o desfazer NÃO devolve o item à lista:
+volta só o nome no Drive; com `status = 'deleted'` a linha fica (registra a exclusão).
+O teste `server/projetos-nome-drive.test.ts` (função `desfazerAdotado`) executa estes passos e confere Drive, lista, entrega,
+checklist e registro iguais aos de antes (sem a linha) depois de adotar e renomear, com o PATCH não aplicado (503) e com o
+PATCH aplicado e o banco falhando.
 
 **Colisão permanente (limite conhecido, registrado no 7º portão de QA):** um arquivo pode ficar em `colisoes` em todas as
 execuções (`drive_rename_error = 'colisao'`, `restante: true`) quando (a) um registro `deleted` ficou com a marca

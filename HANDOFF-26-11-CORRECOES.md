@@ -98,8 +98,13 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
 - **Testes:** (a) tsc limpo; `projetos-nome-drive` 55/55; `projetos-nome-drive-rota` 2/2; `projetos-entregue-e-nome-padrao`,
   `projeto-documentos`, `projeto-revisao`, `api-rotas-producao`, `imports-esm` 27/27. (b) manuais: nenhum. (c) produção: aplicar a 0176;
   ver `aAdotar` no cron (esperado ~10 + entregas sem registro); comportamento real do Google (`size`/`mimeType`, `canRename`).
-- **Próximo passo:** portão de QA (@qa) sobre este ramo; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia conferindo;
-  só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
+- **Portão de QA sobre `0ffd398`: CONCERNS (5 achados), corrigidos em commit seguinte (01/12):** a adoção não grava mais `documentId` no item
+  (a tela ganharia "Excluir" e a exclusão recalcularia o checklist) — o vínculo é só o `drive_file_id` da linha; adoção em passagem própria
+  de 12 s com vaga garantida na fila (registro preso em tempo esgotado não a impede; cabe com 20 s); nativos do Google fora já no plano;
+  duplicado entre projetos conferido sob a trava; erro inesperado na transação vira tentativa com código e o lote segue. Testes:
+  `projetos-nome-drive` 58/58 (em partes com `-t`, por memória), `projetos-nome-drive-rota` 2/2, os outros 5 arquivos 27/27, tsc limpo.
+- **Próximo passo:** novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
+  conferindo; só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
 
 ## Próximo passo exato
 1. Conferir a produção da Vercel READY para `b1082b8`.

@@ -27,6 +27,8 @@ import { operationalProjects, projectDocuments, projectRevisionRequests } from "
 import { renomearDocumentosProjetoNoDrive, type DependenciasNomesDrive } from "./projetos-nome-drive";
 
 let pg: PGlite;
+let nomes: Record<string, string>;
+let drive: DependenciasNomesDrive;
 const ddl = (nome: string, tabela: Table) => `CREATE TABLE ${nome} (${Object.values(getTableColumns(tabela))
   .map(c => `"${c.name}" ${c.name === "id" ? "serial PRIMARY KEY" : c.getSQLType()}${c.hasDefault && c.name.endsWith("_at") ? " DEFAULT now()" : ""}`).join(", ")});`;
 const ID_A = "1AdotarArquivoDaListaAAAAAAAAAAAA";
@@ -48,14 +50,14 @@ beforeEach(async () => {
   vi.spyOn(db, "getUserById").mockImplementation(async (id: number) => ({ id, role: "admin", active: true, sessionVersion: 1, permissions: null, name: "Admin" }) as never);
   iniciarUpload.mockResolvedValue("https://www.googleapis.com/upload/sessao-simulada");
   // adota (e renomeia) o arquivo antigo
-  const nomes: Record<string, string> = { [ID_A]: "PLANTA NO DRIVE.pdf" };
-  const drive: DependenciasNomesDrive = {
+  nomes = { [ID_A]: "PLANTA NO DRIVE.pdf" };
+  drive = {
     configurado: async () => true, agora: () => 0,
     ler: async id => ({ nome: nomes[id], lixeira: false, podeRenomear: true, tamanho: 999, mime: "application/pdf" }),
     trocar: async (id, nome) => { nomes[id] = nome; },
   };
   const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
-  expect(r).toMatchObject({ adotados: 1, renomeados: 1 });
+  expect(r).toMatchObject({ adotados: 1, renomeados: 0 }); // adota agora; renomeia na execução seguinte
 });
 afterEach(async () => { vi.restoreAllMocks(); await pg.close(); });
 
@@ -73,20 +75,26 @@ const files = async () => JSON.parse((await pg.query<{ files: string }>("SELECT 
 const checklist = async () => JSON.parse((await pg.query<{ checklist: string }>("SELECT checklist FROM operational_projects WHERE id = 9")).rows[0].checklist);
 
 describe("arquivo adotado pela rotina, na rota de documentos", () => {
-  it("apagar: a linha vira 'deleted' e o item sai da lista", async () => {
-    const a = await adotado();
-    expect((await files())[0].documentId).toBe(a.id);
-    await comServidor(async base => {
-      const r = await post(base, { action: "delete", documentId: a.id });
-      expect(r.status).toBe(200);
-    });
-    expect((await adotado()).status).toBe("deleted");
-    expect(await files()).toEqual([]);
-    expect((await checklist())[0]).toMatchObject({ pdfDone: false, editableDone: false });
+  it("a adoção não muda a tela: o item não ganha `documentId` (sem botão Excluir) e o checklist marcado fica igual, mesmo depois de renomear", async () => {
+    const marcado = [{ id: "projeto_eletrico", type: "projeto_eletrico", text: "Projeto Elétrico", done: true, pdfDone: true, editableDone: true }];
+    await pg.query("UPDATE operational_projects SET checklist = $1 WHERE id = 9", [JSON.stringify(marcado)]);
+    expect(await files()).toEqual([antigo]); // AdminProjetos.tsx só mostra "Excluir" para item com documentId
+    expect(await adotado()).toMatchObject({ status: "substituted" });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r.renomeados).toBe(1);
+    expect((await files())[0]).not.toHaveProperty("documentId");
+    expect(await checklist()).toEqual(marcado);
+    // a exclusão de OUTRO arquivo (enviado pela tela) recalcula o checklist só com os ativos — como antes da adoção:
+    // a linha adotada (substituted) não entra nem sai dessa conta
+    await pg.query(`INSERT INTO project_documents (project_id, item_id, kind, original_name, canonical_name, mime, size, version, drive_file_id, status)
+      VALUES (9, 'projeto_eletrico', 'editable', 'a.dwg', 'Eletrico-Joana-Lima-1.dwg', 'application/octet-stream', 5, 1, '1EditavelEnviadoPelaTelaEEEEEEEEE', 'active')`);
+    expect((await adotado()).status).toBe("substituted");
   });
 
   it("substituir (enviar nova versão no mesmo item): versão seguinte, nome único, o adotado fica intocado na lista", async () => {
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive); // renomeia o adotado
     const a = await adotado();
+    expect(a.canonical_name).toBe("Eletrico-Joana-Lima-1.pdf");
     const antes = (await files())[0];
     await comServidor(async base => {
       const r = await post(base, { action: "start", itemId: "projeto_eletrico", name: "planta nova.pdf", size: 10, kind: "pdf", mime: "application/pdf" });
