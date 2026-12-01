@@ -1097,6 +1097,7 @@ export class AvaliadorBiff8 {
         const v = A(0);
         if (v instanceof ErroXls) return v;
         if (typeof fmt !== "string") throw new NaoSuportado("TEXT com formato que não é texto");
+        if (typeof v === "boolean") return v ? "VERDADEIRO" : "FALSO"; // o Excel devolve o lógico como texto, qualquer formato
         const n = this.numero(v);
         if (n instanceof ErroXls) {
           if (typeof v === "string") return v; // texto que não é número sai como está (Excel)
