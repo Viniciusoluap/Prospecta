@@ -2162,6 +2162,14 @@ describe("E11 — cortesia e \"só o da …\" na confirmação pelo nome", () =>
     // o que é permitido continua lendo (acento composto e decomposto, pontuação da lista)
     expect(lerConfirmacaoNomeada("o da Emily pode!")).toMatchObject({ referencia: ["emily"] });
     expect(lerConfirmacaoNomeada("pode o da Le\u0301a")).toMatchObject({ referencia: ["lea"] });
+    // portão final: marca combinante só logo depois de letra e só acento do português — tachado (U+0336) e marca solta recusam
+    for (const f of ["p\u0336o\u0336d\u0336e\u0336 o da Emily", "pode o da E\u0336mily", "pode o da Emily \u0300", "\u0301pode o da Emily", "pode o da Emily\u0301\u0301\u0301", "pode o da Emily\u0338", "pode o da Emily\u20E3"]) {
+      expect(respostaCurtaPermitida(f), JSON.stringify(f)).toBe(false);
+      expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+    }
+    expect(lerNomeDeCliente("E\u0336mily Victoria")).toBeNull();
+    expect(lerConfirmacaoNomeada("pode o da Conceic\u0327a\u0303o")).toMatchObject({ referencia: ["conceicao"] });
     // parênteses são pontuação permitida (viram espaço na normalização): "(por favor)" no fim é cortesia como "por favor"
     expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily (por favor)")).toMatchObject({ referencia: ["emily"] });
     expect(lerNomeDeCliente("Emily Victoria")).not.toBeNull();

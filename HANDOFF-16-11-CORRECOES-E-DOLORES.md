@@ -939,3 +939,9 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
 - **01/12 — ajuste de usabilidade sobre 05814fb:** emoji afirmativo (conjunto fechado: 👍 com tom, 👌 ✅ ✔ 🙏 🙂 😊 😉), NBSP/U+202F e aspas
   tipográficas tratados antes da lista permitida nas confirmações; nome de cliente com emoji recusa. Testes: tsc limpo; e11 178/178, c5-e2-qa 25,
   c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.
+
+### 01/12 — portão final de segurança da cortesia (PR #352)
+
+- Portão de segurança (QA): PASS em `a1b857e..e862b0a`, com uma ressalva LOW fechada em seguida no ramo de trabalho: a marca combinante só vale logo depois de uma letra e só os acentos do português (`RESPOSTA_CURTA_PERMITIDA` em `shared/dolores/ordem-direta.ts`); "pode" tachado com U+0336 e marca solta recusam nas três leituras. Teste no `e11-conversa-direta.test.ts` (178/178), `tsc` limpo.
+- Codex: "Completed" sem achados em `f156016`; nova passada pedida no commit desta correção.
+- (c) pendente em produção: o dono testar no WhatsApp "pode só o da Emily", "pode o da Emily, por favor" e "pode o da Emily 👍".
