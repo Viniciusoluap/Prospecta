@@ -931,3 +931,8 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   quebra de linha Unicode nas duas leituras) corrigidos em commit novo; LOW 3 ("só" escolhe o item inteiro) registrado na story.
   Testes: tsc limpo; e11 175/175, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31,
   integracoes-anthropic 31. Próximo passo: nova passada do portão sobre esse commit; depois PR e publicação.
+- **01/12 — re-revisão do portão da cortesia: PASS com 1 LOW, fechado.** `QUEBRA_OU_PERGUNTA` (lista de bloqueio) trocada por lista
+  permitida `respostaCurtaPermitida` (texto cru; letras latinas, acento, dígitos, espaço, `.,;:!'"()-`) nas três leituras de resposta curta,
+  inclusive `lerNomeDeCliente`. Emoji/NBSP/tab/’/"/" na resposta curta agora vão ao "pode" (lado seguro). Testes: tsc limpo; e11 177/177,
+  c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.
+  Próximo passo: PR (sem push até ordem do coordenador), esperar a revisão do Codex terminar e publicar.

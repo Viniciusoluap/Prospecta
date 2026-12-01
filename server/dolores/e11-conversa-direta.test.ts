@@ -16,7 +16,7 @@ import { getDb } from "../db.js";
 import { exigeConfirmoNoCodigo, nivelDoItem } from "../../shared/dolores/confirmacao.js";
 import { normalizarNome, descobrirTipoDoGrupo, lerDecisaoDeGrupo, lerRespostaNumerada, textoDasOpcoes } from "../../shared/dolores/grupos-tipo.js";
 import {
-  partesDaOrdem, funcaoDoPedido, textoPelaMoldura, molduraInteira, tokensSemArtigo, mesmaSequencia, tokensDoPedido, temDeitico, RESTRITIVAS, passaNaPortaDeCaracteres, temNegacao, textoGravadoDoDono, dataDitaPeloDono, prazoConfere, prioridadeConfere, ehPedidoDeDesfazer, escolherPorNome, unicoComPonto, intencaoDaFuncao, lerConfirmacaoNomeada, lerConfirmacaoNomeadaSemCortesia, lerNomeDeCliente, linhaDoFeito, negaAcao, podeExecutarPorOrdemDireta, tipoDitoPeloDono, palavrasDoAlvo, codigoDigitadoDeProposito, LIGACAO_DE_GRUPO, preparadoPodeIrDireto,
+  partesDaOrdem, funcaoDoPedido, textoPelaMoldura, molduraInteira, tokensSemArtigo, mesmaSequencia, tokensDoPedido, temDeitico, RESTRITIVAS, passaNaPortaDeCaracteres, temNegacao, textoGravadoDoDono, dataDitaPeloDono, prazoConfere, prioridadeConfere, ehPedidoDeDesfazer, escolherPorNome, unicoComPonto, intencaoDaFuncao, lerConfirmacaoNomeada, lerConfirmacaoNomeadaSemCortesia, lerNomeDeCliente, respostaCurtaPermitida, linhaDoFeito, negaAcao, podeExecutarPorOrdemDireta, tipoDitoPeloDono, palavrasDoAlvo, codigoDigitadoDeProposito, LIGACAO_DE_GRUPO, preparadoPodeIrDireto,
 } from "../../shared/dolores/ordem-direta.js";
 import { definirClienteModelo, type PedidoModelo, type RespostaModelo } from "./cerebro.js";
 import { definirSorteioCodigo } from "./aprovacoes.js";
@@ -2145,6 +2145,47 @@ describe("E11 — cortesia e \"só o da …\" na confirmação pelo nome", () =>
       await dono(f);
     }
     expect(await anotacoes()).toEqual([]);
+  });
+
+  it("re-revisão (lista permitida): interrogação/quebra de qualquer alfabeto recusa nas TRÊS leituras", async () => {
+    const proibidos = ["\u000B", "\u000C", "\uFE56", "\u2047", "\u2048", "\u2049", "\u203D", "\u055E", "\u1367", "\u2E2E", "\uFE16", "\u037E",
+      "\uFF1F", "\u00BF", "\u061F", "\u0085", "\u2028", "\u2029", "?", "\n", "\r", "\t", "\u00A0", "\u200B", "\u2753", "\u{1F914}", "\u{1F44D}", "/", "\u2019"];
+    for (const ch of proibidos) {
+      expect(respostaCurtaPermitida(`pode o da Emily${ch}`), JSON.stringify(ch)).toBe(false);
+      for (const f of [`pode só o da Emily${ch}`, `pode o da Emily${ch}`, `o da Emily pode${ch}`, `pode o da Emily${ch}por favor`]) {
+        expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+        expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      }
+      for (const f of [`Emily Victoria${ch}`, `1 Emily${ch}`, `${ch}Maria Dayane`]) expect(lerNomeDeCliente(f), JSON.stringify(f)).toBeNull();
+    }
+    // o que é permitido continua lendo (acento composto e decomposto, pontuação da lista)
+    expect(lerConfirmacaoNomeada("o da Emily pode!")).toMatchObject({ referencia: ["emily"] });
+    expect(lerConfirmacaoNomeada("pode o da Le\u0301a")).toMatchObject({ referencia: ["lea"] });
+    // parênteses são pontuação permitida (viram espaço na normalização): "(por favor)" no fim é cortesia como "por favor"
+    expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily (por favor)")).toMatchObject({ referencia: ["emily"] });
+    expect(lerNomeDeCliente("Emily Victoria")).not.toBeNull();
+    expect(lerNomeDeCliente("é da Emily")).not.toBeNull();
+    // hora continua recusada
+    for (const f of ["pode o da Emily às 18:00", "pode só o da Emily 18:00, por favor"]) {
+      expect(lerConfirmacaoNomeada(f), f).toBeNull();
+      expect(lerConfirmacaoNomeadaSemCortesia(f), f).toBeNull();
+    }
+    // a tabela das frases que confirmam continua toda verde
+    for (const [f, esperado] of PASSAM) expect(lerConfirmacaoNomeadaSemCortesia(f), f).toMatchObject(esperado);
+  });
+
+  it("re-revisão (webhook): \"pode só o da Emily‽\" não grava; \"Emily Victoria？\" não liga o grupo", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    roteiro.push(() => texto("Quer que eu anote?"));
+    await dono("pode só o da Emily\u203D");
+    expect(await anotacoes()).toEqual([]);
+    await grupo({ codigo: "KHMN", nome: "CASA NOVA" });
+    await dono("grupo KHMN 1");
+    roteiro.push(() => texto("De qual cliente?"));
+    await dono("Emily Victoria\uFF1F");
+    expect((await grupoPorCodigo("KHMN")).lead_id).toBeNull();
+    await dono("Emily Victoria");
+    expect((await grupoPorCodigo("KHMN")).lead_id).toBe(EMILY);
   });
 
   it("webhook: com anexo (imagem com legenda) a cortesia não confirma", async () => {
