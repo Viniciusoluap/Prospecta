@@ -10,7 +10,7 @@ import { operationalProjects, projectDocuments, projectRevisionRequests } from "
 import { ErroDrive } from "../shared/drive-erro";
 import { PROJECT_TYPE_LABELS } from "../shared/operacional";
 import { clienteCurtoArquivoProjeto, ehNomePadraoArquivoProjeto, nomePadraoArquivoProjeto, nomesPadraoArquivosProjeto, projectChecklist, type ProjectCheck } from "../shared/projeto-documentos";
-import { ORCAMENTO_ARQUIVO_MS, renomearDocumentosProjetoNoDrive, renomearNomesDriveNoCron, type DependenciasNomesDrive } from "./projetos-nome-drive";
+import { MAX_TEMPORARIAS_ADOCAO, ORCAMENTO_ADOCAO_MS, ORCAMENTO_ARQUIVO_MS, renomearDocumentosProjetoNoDrive, renomearNomesDriveNoCron, type DependenciasNomesDrive } from "./projetos-nome-drive";
 
 let pg: PGlite;
 const ddl = (nome: string, tabela: Table) => `CREATE TABLE ${nome} (${Object.values(getTableColumns(tabela))
@@ -26,6 +26,7 @@ async function montar(arquivosExtras = 0) {
   await pg.exec(ddl("project_documents", projectDocuments));
   await pg.exec(ddl("project_revision_requests", projectRevisionRequests));
   await pg.exec(readFileSync(new URL("../drizzle/0175_projeto_documentos_nome_drive.sql", import.meta.url), "utf8"));
+  await pg.exec(readFileSync(new URL("../drizzle/0176_projeto_documentos_adotados_da_lista.sql", import.meta.url), "utf8"));
   const checklist = JSON.stringify([{ id: "projeto_eletrico", type: "projeto_eletrico", text: "Projeto Elétrico", done: false }]);
   const files = [
     { name: "PROJETO_TECNICO_MAYLANNE_ELETRICO_V02.pdf", originalName: "PRANCHA FINAL (1) cópia.pdf", version: 2, documentId: 11, itemId: "projeto_eletrico", kind: "pdf", url: url("d11"), driveFileId: "d11" },
@@ -81,7 +82,7 @@ function driveSimulado(nomes: Record<string, string>, extra: Partial<Dependencia
     ler: vi.fn(async (fileId: string, prazoMs: number) => {
       leituras.push(fileId);
       prazos.push(prazoMs);
-      return { nome: nomes[fileId] ?? `antigo-${fileId}`, lixeira: false, podeRenomear: true };
+      return { nome: nomes[fileId] ?? `antigo-${fileId}`, lixeira: false, podeRenomear: true, tamanho: 1234, mime: "application/pdf" };
     }),
     trocar: vi.fn(async (fileId: string, nome: string, prazoMs: number) => {
       chamadas.push([fileId, nome]);
@@ -659,9 +660,405 @@ describe("no cron (permissão)", () => {
     await pg.query("UPDATE project_documents SET canonical_name = 'Eletrico-Maylanne-Araujo-2.pdf' WHERE id = 13");
     const drive = driveSimulado({});
     const r = await renomearNomesDriveNoCron(true, 30_000, drive);
-    expect(r).toEqual({ conferir: true, pendentes: 3, semVinculoNaTela: 1, desistidos: 0, colisoes: 1 });
+    // "fora do registro.pdf" (d99) não tem id do Drive inequívoco (formato curto demais): nunca adotado
+    expect(r).toEqual({ conferir: true, pendentes: 3, semVinculoNaTela: 1, desistidos: 0, colisoes: 1, aAdotar: 0, naoAdotaveis: 1 });
     expect(JSON.stringify(r)).not.toMatch(/Maylanne|exemplos/);
     expect(drive.chamadas).toEqual([]);
     expect((await linha(11)).canonical_name).toBe("PROJETO_TECNICO_MAYLANNE_ELETRICO_V02.pdf");
+  });
+});
+
+// EPIC-031 S-3 — arquivos que a tela mostra e que não têm linha em project_documents (só no JSON): a rotina os ADOTA
+// (cria só a linha; o item da lista não muda) e, na execução seguinte, os renomeia como os outros.
+describe("adoção de arquivos da tela sem registro (S-3)", () => {
+  const ID_A = "1AdotarArquivoDaListaAAAAAAAAAAAA";
+  const ID_B = "1AdotarArquivoDaListaBBBBBBBBBBBB";
+  const ID_C = "1AdotarEntregaDeRevisaoCCCCCCCCCC";
+  const filesOriginais = [
+    { name: "PLANTA ANTIGA final (2).pdf", itemId: "projeto_eletrico", kind: "pdf", version: 1, url: url(ID_A), driveFileId: ID_A },
+    { name: "memorial descritivo.docx", url: url(ID_B) },
+  ];
+  const entregaOriginal = { nome: "revisão velha.pdf", versao: 1, driveFileId: ID_C, tipo: "pdf", url: url(ID_C) };
+  const checklistMarcado = [{ id: "projeto_eletrico", type: "projeto_eletrico", text: "Projeto Elétrico", done: true, pdfDone: true, editableDone: true }];
+  beforeEach(async () => {
+    await montar();
+    await pg.exec(`CREATE UNIQUE INDEX project_documents_project_item_kind_version_uq ON project_documents (project_id, item_id, kind, version)`);
+    await pg.query(INS_PROJ, [9, '["projeto_eletrico"]', "Joana Prado Lima", JSON.stringify(checklistMarcado), JSON.stringify(filesOriginais)]);
+    await pg.query(`INSERT INTO project_revision_requests (id, project_id, request_text, status, deliveries, created_at, updated_at)
+      VALUES (40, 9, 'Ajustar', 'entregue', $1, now(), now())`, [JSON.stringify([entregaOriginal])]);
+  });
+  const adotados = async () => (await pg.query<{ id: number; project_id: number; revision_id: number | null; item_id: string; kind: string; original_name: string; canonical_name: string; mime: string; size: number; version: number; drive_file_id: string; status: string; uploaded_by_user_id: number | null; adopted_from_list_at: Date | null }>(
+    "SELECT id, project_id, revision_id, item_id, kind, original_name, canonical_name, mime, size, version, drive_file_id, status, uploaded_by_user_id, adopted_from_list_at FROM project_documents WHERE adopted_from_list_at IS NOT NULL ORDER BY id")).rows;
+  const entregasDe = async (revId: number) => JSON.parse((await pg.query<{ deliveries: string }>("SELECT deliveries FROM project_revision_requests WHERE id = $1", [revId])).rows[0].deliveries);
+  const checklistDe = async (id: number) => JSON.parse((await pg.query<{ checklist: string }>("SELECT checklist FROM operational_projects WHERE id = $1", [id])).rows[0].checklist);
+  const contar = async (tabela: string) => Number((await pg.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${tabela}`)).rows[0].n);
+  const semDocumentId = (l: { documentId?: unknown }[]) => l.every(x => !("documentId" in x));
+  /** "Como desfazer" de um ADOTADO: os passos 2–4 de sempre e, depois, apagar só a linha criada pela rotina. */
+  async function desfazerAdotado(id: number, drive: DriveSimulado) {
+    const [r] = (await pg.query<{ drive_file_id: string }>("SELECT drive_file_id FROM project_documents WHERE id = $1 AND adopted_from_list_at IS NOT NULL", [id])).rows;
+    expect(r).toBeDefined();
+    await desfazer(id, drive);
+    await pg.query("DELETE FROM project_documents WHERE id = $1 AND adopted_from_list_at IS NOT NULL AND status <> 'deleted'", [id]);
+    await pg.query("DELETE FROM project_document_adoption_attempts WHERE drive_file_id = $1", [r.drive_file_id]);
+  }
+  const driveDaJoana = () => driveSimulado({ [ID_A]: "PLANTA NO DRIVE.pdf", [ID_B]: "memorial no drive.docx", [ID_C]: "rev no drive.pdf" });
+
+  it("modo conferir: conta aAdotar e não escreve nada (nem no Drive, nem no banco)", async () => {
+    const antes = { docs: await contar("project_documents"), files: await filesDo(9), entregas: await entregasDe(40) };
+    const drive = driveSimulado({});
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: true }, drive);
+    expect(r).toMatchObject({ aAdotar: 3, adotados: 0, naoAdotaveis: 1, restante: true }); // d99 do projeto 7: id curto demais
+    expect(r.adocaoPulada).toBeUndefined();
+    expect(drive.leituras).toEqual([]);
+    expect(drive.chamadas).toEqual([]);
+    expect(await contar("project_documents")).toBe(antes.docs);
+    expect(await contar("project_document_adoption_attempts")).toBe(0);
+    expect(await filesDo(9)).toEqual(antes.files);
+    expect(await entregasDe(40)).toEqual(antes.entregas);
+    const c = await renomearNomesDriveNoCron(true, 30_000, drive);
+    expect(c).toEqual({ conferir: true, pendentes: 3, semVinculoNaTela: 1, desistidos: 0, colisoes: 0, aAdotar: 3, naoAdotaveis: 1 });
+    expect(JSON.stringify(c)).not.toMatch(/Joana|PLANTA|memorial/);
+  });
+
+  it("adota (lista e entrega) sem mudar a tela; na execução seguinte renomeia com o nome da tela; checklist marcado intocado; idempotente", async () => {
+    const tela = await nomesDaTela(9);
+    const drive = driveDaJoana();
+    drive.ler = vi.fn(async (id: string) => { drive.leituras.push(id); return { nome: drive.nomes[id] ?? `antigo-${id}`, lixeira: false, podeRenomear: true, tamanho: 4321, mime: id === ID_B ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf" }; });
+    const r1 = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r1).toMatchObject({ aAdotar: 3, adotados: 3, renomeados: 3, restante: true }); // os 3 renomeados são do projeto 7
+    expect(drive.leituras.filter(id => [ID_A, ID_B, ID_C].includes(id))).toEqual([ID_A, ID_B, ID_C]);
+    expect(drive.chamadas.some(([id]) => [ID_A, ID_B, ID_C].includes(id))).toBe(false);
+    // a adoção não muda NADA do que a pessoa vê: lista, entrega e checklist iguais (sem `documentId`, sem "Excluir")
+    expect(await filesDo(9)).toEqual(filesOriginais);
+    expect(await entregasDe(40)).toEqual([entregaOriginal]);
+    expect(await checklistDe(9)).toEqual(checklistMarcado);
+    const linhas = await adotados();
+    expect(linhas.map(l => ({ ...l, id: undefined, adopted_from_list_at: undefined }))).toEqual([
+      { id: undefined, project_id: 9, revision_id: null, item_id: "projeto_eletrico", kind: "pdf", original_name: "PLANTA ANTIGA final (2).pdf", canonical_name: "PLANTA NO DRIVE.pdf", mime: "application/pdf", size: 4321, version: 1, drive_file_id: ID_A, status: "substituted", uploaded_by_user_id: null, adopted_from_list_at: undefined },
+      { id: undefined, project_id: 9, revision_id: null, item_id: "legado", kind: "editable", original_name: "memorial descritivo.docx", canonical_name: "memorial no drive.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 4321, version: 1, drive_file_id: ID_B, status: "substituted", uploaded_by_user_id: null, adopted_from_list_at: undefined },
+      { id: undefined, project_id: 9, revision_id: 40, item_id: "revisao-40", kind: "pdf", original_name: "revisão velha.pdf", canonical_name: "rev no drive.pdf", mime: "application/pdf", size: 4321, version: 1, drive_file_id: ID_C, status: "substituted", uploaded_by_user_id: null, adopted_from_list_at: undefined },
+    ]);
+    expect(linhas.every(l => l.adopted_from_list_at)).toBe(true);
+    // execução seguinte: fluxo normal de renomeação
+    const r2 = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r2).toMatchObject({ aAdotar: 0, adotados: 0, pendentes: 3, renomeados: 3, restante: false });
+    expect([drive.nomes[ID_A], drive.nomes[ID_B], drive.nomes[ID_C]]).toEqual(tela);
+    expect(await nomesDaTela(9)).toEqual(tela);
+    expect(await antesDe(linhas[0].id)).toMatchObject({ drive_name_before: "PLANTA NO DRIVE.pdf", drive_name_before_origem: "drive", drive_patch_attempted: true, list_original_added: true });
+    const files = await filesDo(9);
+    expect(files[0]).toEqual({ ...filesOriginais[0], name: tela[0], originalName: "PLANTA ANTIGA final (2).pdf" });
+    expect(files[1]).toEqual({ ...filesOriginais[1], name: tela[1], originalName: "memorial descritivo.docx" });
+    expect((await entregasDe(40))[0]).toEqual({ ...entregaOriginal, nome: tela[2], nomeOriginal: "revisão velha.pdf" });
+    expect(semDocumentId([...files, ...(await entregasDe(40))])).toBe(true);
+    expect(await checklistDe(9)).toEqual(checklistMarcado);
+    const n = drive.leituras.length + drive.chamadas.length;
+    const r3 = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r3).toMatchObject({ aAdotar: 0, adotados: 0, pendentes: 0, renomeados: 0, restante: false });
+    expect(drive.leituras.length + drive.chamadas.length).toBe(n);
+    expect(await adotados()).toHaveLength(3);
+  });
+
+  it("QA 30/11: um registro preso (tempo esgotado de 8 s em toda leitura) não impede a adoção — prazo de 30 s e de 20 s", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let t = 0;
+    const drive = driveDaJoana();
+    drive.agora = () => t;
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      if (id === "d11") { t += 8_000; throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); }
+      return lerOriginal(id, prazo);
+    });
+    // d11 já falhou antes (fica no grupo dos que falharam) e outro registro limpo também é lento
+    await pg.query("UPDATE project_documents SET drive_rename_error = 'tempo_esgotado' WHERE id = 11");
+    const r1 = await renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 30_000, limite: 2 }, drive);
+    expect(r1.adotados).toBe(2); // vaga garantida: as adoções vêm antes dos registros
+    const r2 = await renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 30_000, limite: 2 }, drive);
+    expect(r2.adotados).toBe(1);
+    expect(await adotados()).toHaveLength(3);
+    // execuções seguintes renomeiam os adotados mesmo com o d11 preso
+    for (let i = 0; i < 4; i++) await renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 30_000 }, drive);
+    const tela = await nomesDaTela(9);
+    expect([drive.nomes[ID_A], drive.nomes[ID_B], drive.nomes[ID_C]]).toEqual(tela);
+    // prazo de 20 s (o cron dá min(30 s, 50 s − avisos)): renomeação (24 s) não cabe, a adoção (12 s) cabe
+    await montar();
+    await pg.query(INS_PROJ, [9, '["projeto_eletrico"]', "Joana Prado Lima", JSON.stringify(checklistMarcado), JSON.stringify(filesOriginais)]);
+    await pg.query(`INSERT INTO project_revision_requests (id, project_id, request_text, status, deliveries, created_at, updated_at) VALUES (40, 9, 'x', 'entregue', $1, now(), now())`, [JSON.stringify([entregaOriginal])]);
+    const r20 = await renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 20_000 }, drive);
+    expect(r20).toMatchObject({ adotados: 3, renomeados: 0, restante: true });
+    expect(ORCAMENTO_ADOCAO_MS).toBe(12_000);
+  });
+
+  /** Execução do cron número `k` (uma por hora) com relógio controlado; leituras dos `presos` esgotam o tempo depois de 8 s. */
+  function driveComPresos(presos: string[]) {
+    const relogio = { t: 0 };
+    const drive = driveSimulado({});
+    drive.agora = () => relogio.t;
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      if (presos.includes(id)) { drive.leituras.push(id); relogio.t += 8_000; throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); }
+      return lerOriginal(id, prazo);
+    });
+    const executar = (k: number) => { relogio.t = k * 3_600_000; return renomearDocumentosProjetoNoDrive({ conferir: false, prazoMs: 30_000 }, drive); };
+    return { drive, executar };
+  }
+  const jaFalhou = (id: string, erro = "tempo_esgotado") => pg.query("INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, last_error) VALUES ($1, 9, 0, $2)", [id, erro]);
+
+  it("re-revisão QA 01/12: com uma adoção presa em tempo esgotado, o registro que já falhou (503) é renomeado em poucas execuções", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await pg.query("UPDATE project_documents SET drive_rename_error = 'drive:503' WHERE id = 14");
+    await jaFalhou(ID_A);
+    const { drive, executar } = driveComPresos([ID_A]);
+    for (let k = 0; k < 2; k++) await executar(k);
+    expect(drive.nomes.d14).toBe("Doc-Maylanne-Araujo-1.pdf");
+  });
+
+  it("re-revisão QA 01/12: com 3 adoções presas, a quarta (que já tinha falhado) é adotada e o registro que já falhou anda", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ID_D = "1AdotarQuartaEntregaDDDDDDDDDDDDD";
+    await pg.query("UPDATE project_revision_requests SET deliveries = $1 WHERE id = 40", [JSON.stringify([entregaOriginal, { nome: "quarta.pdf", versao: 2, driveFileId: ID_D, tipo: "pdf", url: url(ID_D) }])]);
+    await pg.query("UPDATE project_documents SET drive_rename_error = 'drive:503' WHERE id = 14");
+    for (const id of [ID_A, ID_B, ID_C]) await jaFalhou(id);
+    await jaFalhou(ID_D, "leitura:503:backendError");
+    const { drive, executar } = driveComPresos([ID_A, ID_B, ID_C]);
+    for (let k = 0; k < 4; k++) await executar(k);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_D]);
+    expect(drive.nomes.d14).toBe("Doc-Maylanne-Araujo-1.pdf");
+  });
+
+  it(`re-revisão QA 01/12: adoção com tempo esgotado ${MAX_TEMPORARIAS_ADOCAO} vezes seguidas é desistida (e um 4xx no meio zera a sequência)`, async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { drive, executar } = driveComPresos([ID_A]);
+    const tentativa = async () => (await pg.query<{ failures: number; consecutive_temporary_failures: number }>("SELECT failures, consecutive_temporary_failures FROM project_document_adoption_attempts WHERE drive_file_id = $1", [ID_A])).rows[0];
+    for (let k = 0; k < 4; k++) await executar(k);
+    expect(await tentativa()).toEqual({ failures: 0, consecutive_temporary_failures: 4 });
+    // um 404 no meio conta falha e zera a sequência
+    const preso = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw new ErroDrive("leitura", 404, "notFound", undefined); return preso(id, prazo); });
+    await executar(4);
+    expect(await tentativa()).toEqual({ failures: 1, consecutive_temporary_failures: 0 });
+    drive.ler = preso;
+    for (let k = 5; k < 5 + MAX_TEMPORARIAS_ADOCAO - 1; k++) await executar(k);
+    expect((await tentativa()).failures).toBe(1);
+    await executar(5 + MAX_TEMPORARIAS_ADOCAO - 1); // a 10ª seguida
+    expect(await tentativa()).toMatchObject({ failures: 5, consecutive_temporary_failures: MAX_TEMPORARIAS_ADOCAO });
+    const leituras = drive.leituras.filter(id => id === ID_A).length;
+    const r = await executar(20);
+    expect(r).toMatchObject({ desistidos: 1 });
+    expect(drive.leituras.filter(id => id === ID_A).length).toBe(leituras);
+  });
+
+  it.each(["deleted", "active", "failed"])("id do Drive já registrado (outro projeto, status %s): não adota e conta em naoAdotaveis", async status => {
+    await pg.query(`${INS_DOC} (70, 7, 'x', 'pdf', 'outro.pdf', 'outro.pdf', 'application/pdf', 1, 50, '${ID_A}', '${status}', now(), now())`);
+    const drive = driveSimulado({});
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ aAdotar: 2, adotados: 2, naoAdotaveis: 2 });
+    expect(drive.leituras).not.toContain(ID_A);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_B, ID_C]);
+  });
+
+  it("duplicado na tela (no projeto ou em outro), link de fora do Drive, documento nativo do Google ou id e link diferentes: não adota nem lê", async () => {
+    await pg.query("UPDATE operational_projects SET files = $1 WHERE id = 9", [JSON.stringify([
+      ...filesOriginais,
+      { name: "copia da planta.pdf", url: url(ID_A) }, // ID_A duas vezes na tela
+      { name: "fora do drive.pdf", url: "https://exemplo.com/file/d/1ForaDoDriveXXXXXXXXXXXXXXXXXX/view" },
+      { name: "contraditorio.pdf", driveFileId: "1ContraditorioYYYYYYYYYYYYYYYYY", url: url("1OutroArquivoZZZZZZZZZZZZZZZZZZZZ") },
+      { name: "planilha.xlsx", url: "https://docs.google.com/spreadsheets/d/1NativoDoGooglePPPPPPPPPPPPPPPPP/edit" },
+      { name: "texto", url: "https://docs.google.com/document/d/1NativoDoGoogleQQQQQQQQQQQQQQQQQ/edit" },
+    ])]);
+    await pg.query(INS_PROJ, [10, "[]", "Outro Cliente", "[]", JSON.stringify([{ name: "mesmo memorial.docx", url: url(ID_B) }])]);
+    const drive = driveSimulado({});
+    const conferido = await renomearDocumentosProjetoNoDrive({ conferir: true }, drive);
+    expect(conferido).toMatchObject({ aAdotar: 1, naoAdotaveis: 1 + 2 + 2 + 1 + 1 + 2 }); // d99; ID_A ×2; ID_B ×2; fora; contraditório; 2 nativos
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r.adotados).toBe(1);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_C]);
+    expect(drive.leituras.filter(id => !["d11", "d14", "d15"].includes(id))).toEqual([ID_C]);
+  });
+
+  it("QA 30/11: o mesmo arquivo aparece na tela de OUTRO projeto entre a leitura e a gravação — conferido sob a trava, não adota", async () => {
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      if (id === ID_C) await pg.query(INS_PROJ, [11, "[]", "Outro", "[]", JSON.stringify([{ name: "copia.pdf", driveFileId: ID_C }])]);
+      return lerOriginal(id, prazo);
+    });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ adotados: 2, naoAdotaveis: 2 });
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_A, ID_B]);
+  });
+
+  it("QA 30/11: erro inesperado na transação da adoção — registra só o código, conta falha e o lote segue", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); });
+    await pg.exec(`CREATE FUNCTION barra_ins() RETURNS trigger AS $$ BEGIN
+      IF NEW.drive_file_id = '${ID_A}' THEN RAISE EXCEPTION USING ERRCODE = '22000', MESSAGE = 'PLANTA Joana'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER barra_ins BEFORE INSERT ON project_documents FOR EACH ROW EXECUTE FUNCTION barra_ins();`);
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, driveSimulado({}));
+    expect(r).toMatchObject({ adotados: 2, falhas: 1 });
+    expect((await pg.query("SELECT failures, last_error FROM project_document_adoption_attempts WHERE drive_file_id = $1", [ID_A])).rows[0]).toEqual({ failures: 1, last_error: "banco:22000" });
+    expect(logs.join(" ")).not.toMatch(/Joana|PLANTA|Failed query/);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_B, ID_C]);
+  });
+
+  it.each([
+    ["lixeira", { lixeira: true, podeRenomear: true, tamanho: 1 }, "lixeira"],
+    ["sem permissão", { lixeira: false, podeRenomear: false, tamanho: 1 }, "sem_permissao"],
+    ["sem tamanho informado", { lixeira: false, podeRenomear: true, tamanho: null }, "sem_tamanho"],
+  ])("%s: não adota, registra a tentativa e desiste depois de 5", async (_, estado, codigo) => {
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => (id === ID_A ? (drive.leituras.push(id), { nome: "x.pdf", ...estado }) : lerOriginal(id, prazo)));
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ adotados: 2, naoTocados: 1 });
+    expect((await adotados()).map(l => l.drive_file_id)).not.toContain(ID_A);
+    expect((await pg.query("SELECT failures, last_error FROM project_document_adoption_attempts WHERE drive_file_id = $1", [ID_A])).rows[0]).toEqual({ failures: 1, last_error: codigo });
+    expect((await filesDo(9))[0]).toEqual(filesOriginais[0]);
+    for (let i = 0; i < 4; i++) await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(drive.leituras.filter(id => id === ID_A).length).toBe(5);
+    const fim = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(fim).toMatchObject({ aAdotar: 0, desistidos: 1 });
+    expect(drive.leituras.filter(id => id === ID_A).length).toBe(5); // não insiste para sempre
+  });
+
+  it("404 (4xx) na leitura conta para a desistência; 503 não conta; log só com códigos", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); });
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      if (id === ID_A) throw new ErroDrive("leitura", 404, "notFound", "File not found: PLANTA");
+      if (id === ID_B) throw new ErroDrive("leitura", 503, "backendError", undefined);
+      return lerOriginal(id, prazo);
+    });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ adotados: 1, falhas: 1, falhasTemporarias: 1 });
+    const t = (await pg.query<{ drive_file_id: string; failures: number; last_error: string }>("SELECT drive_file_id, failures, last_error FROM project_document_adoption_attempts ORDER BY drive_file_id")).rows;
+    expect(t).toEqual([{ drive_file_id: ID_A, failures: 1, last_error: "leitura:404:notFound" }, { drive_file_id: ID_B, failures: 0, last_error: "leitura:503:backendError" }]);
+    expect(logs.join(" ")).not.toMatch(/Joana|PLANTA|memorial/);
+  });
+
+  it("falha no meio: linha criada e PATCH NÃO aplicado (503) — estado coerente, a passagem seguinte completa, e o desfazer volta tudo", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const drive = driveSimulado({ [ID_A]: "PLANTA NO DRIVE.pdf" });
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive); // adota
+    trocaQueFalha(drive, id => (id === ID_A ? new ErroDrive("upload", 503, "backendError", undefined) : undefined));
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive); // PATCH 503
+    const [a] = (await adotados()).filter(l => l.drive_file_id === ID_A);
+    expect(drive.nomes[ID_A]).toBe("PLANTA NO DRIVE.pdf");
+    expect((await filesDo(9))[0]).toEqual(filesOriginais[0]); // nada foi congelado
+    await desfazerAdotado(a.id, drive);
+    expect(drive.nomes[ID_A]).toBe("PLANTA NO DRIVE.pdf");
+    expect((await filesDo(9))[0]).toEqual(filesOriginais[0]);
+    expect((await pg.query("SELECT id FROM project_documents WHERE id = $1", [a.id])).rows).toEqual([]);
+    // sem desfazer, a rotina readota e completa
+    drive.trocar = vi.fn(async (id: string, nome: string) => { drive.chamadas.push([id, nome]); drive.nomes[id] = nome; });
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    const tela = await nomesDaTela(9);
+    expect(drive.nomes[ID_A]).toBe(tela[0]);
+    expect((await filesDo(9))[0].name).toBe(tela[0]);
+  });
+
+  it("falha no meio: PATCH aplicado e banco falha — o \"antes\" real está guardado; o desfazer volta Drive, lista e registro (sem a linha)", async () => {
+    const drive = driveDaJoana();
+    await pg.exec(`CREATE FUNCTION barra() RETURNS trigger AS $$ BEGIN
+      IF NEW.canonical_name IS DISTINCT FROM OLD.canonical_name AND NEW.adopted_from_list_at IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = '40001', MESSAGE = 'barrado'; END IF;
+      RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER barra BEFORE UPDATE ON project_documents FOR EACH ROW EXECUTE FUNCTION barra();`);
+    const logs: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a.map(x => (x instanceof Error ? `${x.message} ${String(x.cause)}` : String(x))).join(" ")); });
+    vi.stubEnv("PROJETOS_NOME_DRIVE_ESCREVER", "1");
+    expect(await renomearNomesDriveNoCron(true, 30_000, drive)).toMatchObject({ adotados: 3 });
+    expect(await renomearNomesDriveNoCron(true, 30_000, drive)).toEqual({ erro: true });
+    vi.unstubAllEnvs();
+    expect(logs).toEqual(["[projetos/nome-drive] banco:40001"]);
+    await pg.exec("DROP TRIGGER barra ON project_documents");
+    const [a] = await adotados();
+    expect(drive.nomes[ID_A]).toBe((await nomesDaTela(9))[0]); // o Google aplicou
+    expect(await antesDe(a.id)).toMatchObject({ drive_name_before: "PLANTA NO DRIVE.pdf", drive_name_before_origem: "drive", drive_patch_attempted: true, drive_renamed_at: null });
+    expect((await filesDo(9))[0]).toEqual(filesOriginais[0]);
+    await desfazerAdotado(a.id, drive);
+    expect(drive.nomes[ID_A]).toBe("PLANTA NO DRIVE.pdf");
+    expect(await filesDo(9)).toEqual(filesOriginais);
+    expect((await adotados()).map(l => l.drive_file_id)).toEqual([ID_B, ID_C]);
+  });
+
+  it("desfazer de adotados depois de adotar e renomear: Drive, lista, entrega, checklist e registro voltam ao estado exato de antes", async () => {
+    const drive = driveDaJoana();
+    const antesDocs = (await pg.query<{ id: number }>("SELECT id FROM project_documents ORDER BY id")).rows;
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    for (const l of await adotados()) await desfazerAdotado(l.id, drive);
+    expect([drive.nomes[ID_A], drive.nomes[ID_B], drive.nomes[ID_C]]).toEqual(["PLANTA NO DRIVE.pdf", "memorial no drive.docx", "rev no drive.pdf"]);
+    expect(await filesDo(9)).toEqual(filesOriginais);
+    expect(await entregasDe(40)).toEqual([entregaOriginal]);
+    expect(await checklistDe(9)).toEqual(checklistMarcado);
+    expect((await pg.query<{ id: number }>("SELECT id FROM project_documents ORDER BY id")).rows).toEqual(antesDocs);
+    expect(await contar("project_document_adoption_attempts")).toBe(0);
+  });
+
+  it("adotado cujo nome da tela já é de outro arquivo do projeto: adota, não renomeia (colisão) e não duplica nome; versão livre no índice único", async () => {
+    const tela = await nomesDaTela(9);
+    await pg.query(`${INS_DOC} (90, 9, 'projeto_eletrico', 'pdf', 'x.pdf', '${tela[0]}', 'application/pdf', 1, 1, '1OutroRegistroDoProjeto9WWWWWWWWW', 'deleted', now(), now())`);
+    const drive = driveSimulado({ [ID_A]: "PLANTA NO DRIVE.pdf" });
+    expect(await renomearDocumentosProjetoNoDrive({ conferir: false }, drive)).toMatchObject({ adotados: 3 });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ colisoes: 1, restante: true });
+    const [a] = (await adotados()).filter(l => l.drive_file_id === ID_A);
+    expect(a.version).toBe(2); // a versão 1 desse item/tipo já existe
+    expect(drive.nomes[ID_A]).toBe("PLANTA NO DRIVE.pdf");
+    expect(drive.chamadas.some(([id]) => id === ID_A)).toBe(false);
+    expect((await linha(a.id)).drive_rename_error).toBe("colisao");
+    await desfazerAdotado(a.id, drive);
+    expect((await filesDo(9))[0]).toEqual(filesOriginais[0]);
+    expect(drive.nomes[ID_A]).toBe("PLANTA NO DRIVE.pdf");
+  });
+
+  it("lista mudou entre a leitura e a gravação: não adota (mudaram)", async () => {
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => {
+      const r = await lerOriginal(id, prazo);
+      if (id === ID_A) await pg.query("UPDATE operational_projects SET files = $1 WHERE id = 9", [JSON.stringify([{ ...filesOriginais[0], version: 7 }, filesOriginais[1]])]);
+      return r;
+    });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r.mudaram).toBe(1);
+    expect((await adotados()).map(l => l.drive_file_id)).not.toContain(ID_A);
+  });
+
+  it("QA final: tabela de tentativas sem a coluna consecutive_temporary_failures — adoção pulada, registrados renomeados, sem erro", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await pg.exec("ALTER TABLE project_document_adoption_attempts DROP COLUMN consecutive_temporary_failures");
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); return lerOriginal(id, prazo); });
+    vi.stubEnv("PROJETOS_NOME_DRIVE_ESCREVER", "1");
+    const r = await renomearNomesDriveNoCron(true, 30_000, drive);
+    vi.unstubAllEnvs();
+    expect(r).toMatchObject({ adocaoPulada: "sem_migracao_0176", aAdotar: 0, adotados: 0, renomeados: 3 });
+    expect(drive.leituras).not.toContain(ID_A);
+    expect(await adotados()).toEqual([]);
+  });
+
+  it("QA final: a gravação da tentativa falha — o lote segue e o log tem só o código", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); });
+    await pg.exec(`CREATE FUNCTION barra_tent() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = '22000', MESSAGE = 'PLANTA Joana'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER barra_tent BEFORE INSERT ON project_document_adoption_attempts FOR EACH ROW EXECUTE FUNCTION barra_tent();`);
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); return lerOriginal(id, prazo); });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ adotados: 2, renomeados: 3, falhasTemporarias: 1 });
+    expect(logs.some(l => l.includes("banco:22000"))).toBe(true);
+    expect(logs.join(" ")).not.toMatch(/Joana|PLANTA|Failed query/);
+  });
+
+  it("sem a migração 0176: a adoção é pulada e a renomeação segue igual", async () => {
+    await pg.exec("DROP TABLE project_document_adoption_attempts");
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, driveSimulado({}));
+    expect(r).toMatchObject({ adocaoPulada: "sem_migracao_0176", aAdotar: 0, adotados: 0, renomeados: 3 });
+    expect(await filesDo(9)).toEqual(filesOriginais);
   });
 });

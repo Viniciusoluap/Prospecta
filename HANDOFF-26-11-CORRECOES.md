@@ -86,6 +86,33 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
   arquivos com PATCH aplicado e não confirmado trocam de nome entre si. Não duplica nem perde nome; aparece em `nomesDrive.colisoes` e
   `restante: true`. Destrava seguindo o "Como desfazer" da story no registro que segura o nome. (Ainda falta escrever isso na story.)
 
+## Projetos — a rotina do Drive ADOTA os arquivos da tela sem registro [EPIC-031 S-3] — commits LOCAIS (30/11)
+- **Ramo local** `fix-drive-fora-do-registro` (sobre `a1b857e`), sem push/PR. Story `docs/stories/epics/epic-031-projetos-entregue-e-nomes/S-3-adotar-arquivos-da-lista.md`.
+- **Por quê:** a tela mostrava 17 arquivos em 3 projetos e a rotina só reconhecia 7 (os com linha em `project_documents`); os 10 que
+  existem só no JSON nunca seriam renomeados. Agora a rotina cria a linha (status `substituted`, `adopted_from_list_at`) e grava o
+  `documentId` no item, na mesma transação e sob as mesmas travas, e segue o fluxo normal de renomeação. Entregas de revisão também.
+- **Migração nova (aditiva, NÃO aplicada):** `drizzle/0176_projeto_documentos_adotados_da_lista.sql` (coluna `adopted_from_list_at` +
+  tabela `project_document_adoption_attempts`). Sem ela a adoção é pulada (`adocaoPulada`) e a S-2 segue igual.
+- **Contagens novas no cron:** `aAdotar`, `naoAdotaveis` (conferir) e `adotados` (escrita). "Como desfazer" dos adotados e o passo para
+  destravar colisão permanente escritos na S-2.
+- **Testes:** (a) tsc limpo; `projetos-nome-drive` 55/55; `projetos-nome-drive-rota` 2/2; `projetos-entregue-e-nome-padrao`,
+  `projeto-documentos`, `projeto-revisao`, `api-rotas-producao`, `imports-esm` 27/27. (b) manuais: nenhum. (c) produção: aplicar a 0176;
+  ver `aAdotar` no cron (esperado ~10 + entregas sem registro); comportamento real do Google (`size`/`mimeType`, `canRename`).
+- **Portão de QA sobre `0ffd398`: CONCERNS (5 achados), corrigidos em commit seguinte (01/12):** a adoção não grava mais `documentId` no item
+  (a tela ganharia "Excluir" e a exclusão recalcularia o checklist) — o vínculo é só o `drive_file_id` da linha; adoção em passagem própria
+  de 12 s com vaga garantida na fila (registro preso em tempo esgotado não a impede; cabe com 20 s); nativos do Google fora já no plano;
+  duplicado entre projetos conferido sob a trava; erro inesperado na transação vira tentativa com código e o lote segue. Testes:
+  `projetos-nome-drive` 58/58 (em partes com `-t`, por memória), `projetos-nome-drive-rota` 2/2, os outros 5 arquivos 27/27, tsc limpo.
+- **Re-revisão do QA sobre `0aaa190`: 5 achados fechados + 1 MÉDIO novo (fila em 4 níveis), corrigido em commit seguinte (01/12):** grupos
+  "que já falharam" (adoções e registros) alternam na frente por execução e as adoções com falha giram; 10 tempos esgotados/5xx seguidos
+  numa adoção = desistência (coluna `consecutive_temporary_failures` na 0176, não aplicada). `projetos-nome-drive` 61/61 (em partes),
+  rota + 5 arquivos 29/29, tsc limpo.
+- **Portão de QA final: PASS em `a1b857e..3744a1e`**, com ressalva baixa fechada em commit seguinte: a conferência da 0176 inclui
+  `consecutive_temporary_failures` (sem ela, adoção pulada) e a gravação de tentativa nunca derruba o lote. `projetos-nome-drive` 63/63.
+- **Próximo passo:** push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia conferindo; só então ligar a escrita (decisão do dono).
+- (anterior) novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
+  conferindo; só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
+
 ## Próximo passo exato
 1. Conferir a produção da Vercel READY para `b1082b8`.
 2. Depois de pelo menos uma execução do cron da tarde (18h–22h UTC) com contagens coerentes em `nomesDrive`, mandar ao dono o passo a passo
