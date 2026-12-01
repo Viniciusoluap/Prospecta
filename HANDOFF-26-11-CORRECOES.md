@@ -107,7 +107,10 @@ Ramo `claude/inspiring-feynman-e8rqmc`, commit `495ee1d` (origem: `3d61d9a` no r
   "que já falharam" (adoções e registros) alternam na frente por execução e as adoções com falha giram; 10 tempos esgotados/5xx seguidos
   numa adoção = desistência (coluna `consecutive_temporary_failures` na 0176, não aplicada). `projetos-nome-drive` 61/61 (em partes),
   rota + 5 arquivos 29/29, tsc limpo.
-- **Próximo passo:** novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
+- **Portão de QA final: PASS em `a1b857e..3744a1e`**, com ressalva baixa fechada em commit seguinte: a conferência da 0176 inclui
+  `consecutive_temporary_failures` (sem ela, adoção pulada) e a gravação de tentativa nunca derruba o lote. `projetos-nome-drive` 63/63.
+- **Próximo passo:** push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia conferindo; só então ligar a escrita (decisão do dono).
+- (anterior) novo portão de QA (@qa) sobre o commit das correções; push/PR (@devops); revisão do Codex; aplicar a 0176 no Neon; um dia
   conferindo; só então ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` (decisão do dono).
 
 ## Próximo passo exato

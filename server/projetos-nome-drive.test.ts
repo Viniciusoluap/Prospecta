@@ -1027,6 +1027,34 @@ describe("adoção de arquivos da tela sem registro (S-3)", () => {
     expect((await adotados()).map(l => l.drive_file_id)).not.toContain(ID_A);
   });
 
+  it("QA final: tabela de tentativas sem a coluna consecutive_temporary_failures — adoção pulada, registrados renomeados, sem erro", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await pg.exec("ALTER TABLE project_document_adoption_attempts DROP COLUMN consecutive_temporary_failures");
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); return lerOriginal(id, prazo); });
+    vi.stubEnv("PROJETOS_NOME_DRIVE_ESCREVER", "1");
+    const r = await renomearNomesDriveNoCron(true, 30_000, drive);
+    vi.unstubAllEnvs();
+    expect(r).toMatchObject({ adocaoPulada: "sem_migracao_0176", aAdotar: 0, adotados: 0, renomeados: 3 });
+    expect(drive.leituras).not.toContain(ID_A);
+    expect(await adotados()).toEqual([]);
+  });
+
+  it("QA final: a gravação da tentativa falha — o lote segue e o log tem só o código", async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); });
+    await pg.exec(`CREATE FUNCTION barra_tent() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = '22000', MESSAGE = 'PLANTA Joana'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER barra_tent BEFORE INSERT ON project_document_adoption_attempts FOR EACH ROW EXECUTE FUNCTION barra_tent();`);
+    const drive = driveSimulado({});
+    const lerOriginal = drive.ler;
+    drive.ler = vi.fn(async (id: string, prazo: number) => { if (id === ID_A) throw Object.assign(new Error("tempo"), { name: "TimeoutError" }); return lerOriginal(id, prazo); });
+    const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, drive);
+    expect(r).toMatchObject({ adotados: 2, renomeados: 3, falhasTemporarias: 1 });
+    expect(logs.some(l => l.includes("banco:22000"))).toBe(true);
+    expect(logs.join(" ")).not.toMatch(/Joana|PLANTA|Failed query/);
+  });
+
   it("sem a migração 0176: a adoção é pulada e a renomeação segue igual", async () => {
     await pg.exec("DROP TABLE project_document_adoption_attempts");
     const r = await renomearDocumentosProjetoNoDrive({ conferir: false }, driveSimulado({}));

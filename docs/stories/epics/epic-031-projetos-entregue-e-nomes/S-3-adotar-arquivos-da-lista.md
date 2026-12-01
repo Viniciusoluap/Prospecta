@@ -58,7 +58,9 @@ arquivos) estava 100% fora. As entregas de revisão (`project_revision_requests.
 - [x] Envio e substituição pela tela (`server/routes/projeto-documentos.ts`) continuam funcionando com o adotado: enviar nova
       versão no mesmo item reserva a versão seguinte à do adotado e um nome diferente do nome dele no Drive; o adotado fica na
       lista, intocado. A tela continua sem "Excluir" para ele (como antes da adoção). Sem mudança de código na rota.
-- [x] Sem a migração 0176 a adoção é pulada (`adocaoPulada: "sem_migracao_0176"`) e a renomeação da S-2 segue igual.
+- [x] Sem a migração 0176 completa (tabela de tentativas, `adopted_from_list_at` e `consecutive_temporary_failures`) a adoção é
+      pulada (`adocaoPulada: "sem_migracao_0176"`) e a renomeação da S-2 segue igual. Falha ao gravar uma tentativa nunca
+      derruba o lote: só o código vai para o log (ressalva do portão de QA final, 01/12).
 - [x] Todas as garantias da S-2 continuam: nunca dois arquivos do projeto com o mesmo nome no Drive (o adotado entra na mesma
       conferência de colisão), "antes" real guardado antes do PATCH, "Como desfazer", modo conferir sem escrita, logs só com códigos.
 
@@ -145,3 +147,4 @@ alternância, um registro preso não impede ninguém (decisão: não mexer na re
 - 30/11/2026 — @dev (Dex): implementado (Draft → InProgress → InReview). Falta portão de QA e revisão do Codex.
 - 01/12/2026 — @dev (Dex): 5 achados do portão de QA (CONCERNS) corrigidos; volta para o QA.
 - 01/12/2026 — @dev (Dex): achado MÉDIO da re-revisão (fila em 4 níveis) corrigido; volta para o QA.
+- 01/12/2026 — @dev (Dex): portão de QA final PASS (`a1b857e..3744a1e`); ressalva baixa fechada (conferência da coluna nova e gravação de tentativa que nunca derruba o lote). `projetos-nome-drive` 63/63 (em partes), rota + 5 arquivos 29/29.

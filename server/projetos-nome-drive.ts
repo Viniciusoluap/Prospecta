@@ -316,7 +316,8 @@ const lerNomesGravados = async (db: Executor, ids: number[]) => ids.length
 /** A migração 0176 (adoção) já foi aplicada? Sem ela a adoção é pulada e a renomeação segue como antes. */
 async function temMigracaoAdocao(db: Executor): Promise<boolean> {
   const [r] = (await db.execute(sql`SELECT (to_regclass('project_document_adoption_attempts') IS NOT NULL
-    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'project_documents' AND column_name = 'adopted_from_list_at')) AS ok`) as unknown as Linhas<{ ok: boolean }>).rows;
+    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'project_documents' AND column_name = 'adopted_from_list_at')
+    AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'project_document_adoption_attempts' AND column_name = 'consecutive_temporary_failures')) AS ok`) as unknown as Linhas<{ ok: boolean }>).rows;
   return r?.ok === true;
 }
 const mesmaOrigem = (a: Origem, b: Origem) => a.tipo === b.tipo && a.indice === b.indice && (a.tipo !== "entrega" || (b.tipo === "entrega" && a.revisaoId === b.revisaoId));
@@ -643,6 +644,7 @@ export async function renomearDocumentosProjetoNoDrive(
     const fileId = a.fileId!;
     // `conta`: falha do arquivo (conta para as MAX_FALHAS_NOME_DRIVE e zera a sequência de temporárias). Senão é temporária
     // (5xx, tempo esgotado, consulta lenta): soma na sequência e, ao chegar a MAX_TEMPORARIAS_ADOCAO seguidas, a rotina desiste.
+    // nunca derruba o lote: se a gravação da tentativa falhar, só o código do erro vai para o log
     const registrar = (codigo: string, conta: boolean) => db.execute(sql`INSERT INTO project_document_adoption_attempts (drive_file_id, project_id, failures, consecutive_temporary_failures, last_error, updated_at)
       VALUES (${fileId}, ${a.projetoId}, ${conta ? 1 : 0}, ${conta ? 0 : 1}, ${codigo.slice(0, 120)}, now())
       ON CONFLICT (drive_file_id) DO UPDATE SET
@@ -650,7 +652,8 @@ export async function renomearDocumentosProjetoNoDrive(
           WHEN project_document_adoption_attempts.consecutive_temporary_failures + 1 >= ${MAX_TEMPORARIAS_ADOCAO} THEN GREATEST(project_document_adoption_attempts.failures, ${MAX_FALHAS_NOME_DRIVE})
           ELSE project_document_adoption_attempts.failures END,
         consecutive_temporary_failures = CASE WHEN ${conta} THEN 0 ELSE project_document_adoption_attempts.consecutive_temporary_failures + 1 END,
-        last_error = EXCLUDED.last_error, updated_at = now()`);
+        last_error = EXCLUDED.last_error, updated_at = now()`)
+      .then(() => undefined, (e: unknown) => { console.error("[projetos/nome-drive] tentativa de adoção no projeto", a.projetoId, codigoDeErroBanco(e)); });
     let info: ArquivoNoDrive;
     try { info = await deps.ler(fileId, prazoDrive()); }
     catch (e) {
@@ -702,7 +705,7 @@ export async function renomearDocumentosProjetoNoDrive(
       if (consultaLenta(e)) {
         console.error("[projetos/nome-drive] adoção no projeto", a.projetoId, "banco:57014");
         resumo.falhasTemporarias++;
-        await registrar("banco:57014", false).catch(() => undefined);
+        await registrar("banco:57014", false);
         return;
       }
       // índice único (outra gravação no meio, apesar da trava): nada foi criado; fica para a próxima
@@ -713,7 +716,7 @@ export async function renomearDocumentosProjetoNoDrive(
       const codigo = codigoDeErroBanco(e);
       console.error("[projetos/nome-drive] adoção no projeto", a.projetoId, codigo);
       resumo.falhas++;
-      await registrar(codigo, true).catch(() => undefined);
+      await registrar(codigo, true);
       return;
     }
     if (r.tipo === "mudou") { resumo.mudaram++; return; }
