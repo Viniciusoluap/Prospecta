@@ -936,3 +936,6 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   inclusive `lerNomeDeCliente`. Emoji/NBSP/tab/’/"/" na resposta curta agora vão ao "pode" (lado seguro). Testes: tsc limpo; e11 177/177,
   c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.
   Próximo passo: PR (sem push até ordem do coordenador), esperar a revisão do Codex terminar e publicar.
+- **01/12 — ajuste de usabilidade sobre 05814fb:** emoji afirmativo (conjunto fechado: 👍 com tom, 👌 ✅ ✔ 🙏 🙂 😊 😉), NBSP/U+202F e aspas
+  tipográficas tratados antes da lista permitida nas confirmações; nome de cliente com emoji recusa. Testes: tsc limpo; e11 178/178, c5-e2-qa 25,
+  c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.

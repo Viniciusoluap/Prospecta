@@ -361,6 +361,11 @@ Atrito relatado no portão final de segurança (PASS): "pode o da Emily, por fav
 - Mudança de comportamento (lado seguro): emoji, NBSP, tabulação, apóstrofo tipográfico (’) e "/" na resposta curta agora levam ao
   caminho comum (o "pode" da proposta). Antes o emoji era trocado por espaço — mas "❓" e "🤔" exprimem dúvida, então não foi mantido.
   Nenhum teste existente que confirmava mudou de resultado. A hora "18:00" continua recusada.
+- **Ajuste de usabilidade (01/12, pedido do coordenador)**: para não criar um "pode" a mais, `respostaCurtaPermitida` trata como espaço,
+  ANTES da lista permitida, um conjunto FECHADO: emoji afirmativo/cortesia só nas confirmações (👍 com ou sem tom de pele, 👌, ✅, ✔, 🙏, 🙂,
+  😊, 😉; U+FE0F só logo depois de um deles), e em todas as leituras NBSP/U+202F (→ espaço) e ’ ‘ “ ” (→ ' e "). O emoji nunca é
+  palavra de confirmação ("👍" ou "o da Emily 👍" não confirmam) e não troca "pode" por "confirmo". Continuam recusando: ❓ ❔ 🤔 😕 🤷 ⁉ ‼,
+  outro emoji, tabulação, zero-width, "/". Nome de cliente com emoji ("Emily Victoria 👍") recusa (lado seguro).
 
 ## Critérios de aceite
 
@@ -434,6 +439,7 @@ regra nova (feito na hora) e, quando a propriedade era de contaminação, o text
   `server/dolores/c5-e1-voz.test.ts`.
 
 ## Change Log
+- 01/12/2026 — @dev (Dex): ajuste de usabilidade — emoji afirmativo (conjunto fechado), NBSP e aspas tipográficas nas confirmações; nome de cliente com emoji recusa; testes no e11.
 - 01/12/2026 — @dev (Dex): re-revisão do portão da cortesia — lista permitida nas três leituras de resposta curta (inclui lerNomeDeCliente); testes por caractere e pelo webhook no e11.
 - 01/12/2026 — @dev (Dex): portão da cortesia (CONCERNS) — LOW 1 (restrição só com pode/confirmo) e LOW 2 (? e quebra Unicode nas duas leituras) corrigidos; LOW 3 registrado; testes no e11.
 - 30/11/2026 — @dev (Dex): usabilidade — cortesia (lista fechada, nas pontas) e "só/somente/apenas o da …" na confirmação pelo nome; leitura comum primeiro; identidade ganha; tabelas e webhook no e11.

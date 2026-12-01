@@ -184,9 +184,19 @@ export const MAX_CARACTERES_CONFIRMACAO_NOMEADA = 80;
  * Faixas explícitas (sem `\p{…}`).
  */
 const RESPOSTA_CURTA_PERMITIDA = /^[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F\u0300-\u036F0-9 .,;:!'"()-]*$/;
-export function respostaCurtaPermitida(texto: string | null | undefined): boolean {
+/**
+ * Ajuste de usabilidade (01/12): conjunto FECHADO de caracteres inofensivos tratados como espaço/ASCII ANTES da lista permitida.
+ * Emoji afirmativo/cortesia (só nas confirmações): 👍 (com ou sem tom de pele U+1F3FB–1F3FF), 👌, ✅, ✔, 🙏, 🙂, 😊, 😉 — o seletor U+FE0F
+ * só quando segue um deles. Sempre: NBSP e U+202F → espaço; ’ ‘ → '; “ ” → ". Todo o resto (❓ ❔ 🤔 😕 🤷 ⁉ ‼, outro emoji, tabulação,
+ * zero-width…) continua recusando. O emoji vira ESPAÇO: nunca é palavra de confirmação nem troca "pode" por "confirmo".
+ * Pares substitutos explícitos (sem a flag `u`).
+ */
+const EMOJI_AFIRMATIVO = /(?:\uD83D\uDC4D(?:\uD83C[\uDFFB-\uDFFF])?|\uD83D\uDC4C|\u2705|\u2714|\uD83D\uDE4F|\uD83D\uDE42|\uD83D\uDE0A|\uD83D\uDE09)\uFE0F?/g;
+export function respostaCurtaPermitida(texto: string | null | undefined, opcoes: { emojiAfirmativo?: boolean } = {}): boolean {
   // sobre o texto CRU, sem normalizar: o NFC transformaria U+037E (interrogação grega) em ";" (equivalência canônica)
-  const t = String(texto ?? "");
+  let t = String(texto ?? "");
+  if (opcoes.emojiAfirmativo) t = t.replace(EMOJI_AFIRMATIVO, " ");
+  t = t.replace(/[\u00A0\u202F]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, "\"");
   return t.trim().length > 0 && RESPOSTA_CURTA_PERMITIDA.test(t);
 }
 const AFIRMA = new Set(["pode", "sim", "ok", "confirmo", "faz", "faca", "manda"]);
@@ -230,7 +240,7 @@ export function funcaoDaEntidade(funcao: string, entidade: EntidadeNomeada): boo
  */
 export function lerConfirmacaoNomeada(texto: string | null | undefined): ConfirmacaoNomeada | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto)) return null;
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto, { emojiAfirmativo: true })) return null;
   const n = normalizarNome(bruto);
   if (VERBO_NOVO.test(n)) return null;
   const ps = n.split(" ").filter(Boolean);
@@ -296,7 +306,7 @@ const termina = (ps: readonly string[], e: readonly string[]) => e.length <= ps.
  */
 export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefined): ConfirmacaoNomeada | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto) || /\d[:/]\d/.test(bruto)) return null;
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto, { emojiAfirmativo: true }) || /\d[:/]\d/.test(bruto)) return null;
   let ps = normalizarNome(bruto).split(" ").filter(Boolean);
   const retiradas: string[] = [];
   for (let volta = 0; volta < MAX_CORTESIAS; volta++) {
@@ -329,6 +339,7 @@ export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefine
  */
 export function lerNomeDeCliente(texto: string | null | undefined): { palavras: string[]; todas: string[]; tipo: "cliente" | "pos_atendimento" } | null {
   const bruto = String(texto ?? "");
+  // nome de cliente: sem emoji (lado seguro — o emoji não ajuda a dizer quem é)
   if (!bruto.trim() || bruto.length > 60 || !respostaCurtaPermitida(bruto)) return null;
   let ps = normalizarNome(bruto).split(" ").filter(Boolean);
   let tipo: "cliente" | "pos_atendimento" = "cliente";
