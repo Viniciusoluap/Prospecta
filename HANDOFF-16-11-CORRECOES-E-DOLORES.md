@@ -927,3 +927,7 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   epic027-d-qa 23, grupos-qa-seg-e7-r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31 — tudo verde; `tsc` limpo.
   **(b) manuais:** nenhum. **(c) produção:** pendente.
 - **Próximo passo:** portão de QA/segurança (@qa) sobre `e252aa6`; depois PR, esperar a revisão do Codex terminar e publicar.
+- **01/12 — portão de segurança da cortesia: CONCERNS (3 LOW).** LOW 1 (restrição só com "pode"/"confirmo") e LOW 2 (interrogação e
+  quebra de linha Unicode nas duas leituras) corrigidos em commit novo; LOW 3 ("só" escolhe o item inteiro) registrado na story.
+  Testes: tsc limpo; e11 175/175, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31,
+  integracoes-anthropic 31. Próximo passo: nova passada do portão sobre esse commit; depois PR e publicação.
