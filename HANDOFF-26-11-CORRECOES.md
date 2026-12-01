@@ -221,3 +221,13 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **Migração 0176 aplicada no Neon de produção** (`plain-cake-26372935`) em 01/12: coluna `project_documents.adopted_from_list_at` e tabela `project_document_adoption_attempts` (6 colunas, incl. `consecutive_temporary_failures`). Conferido: `project_documents` continua com 10 linhas. Só aditiva.
 - `PROJETOS_NOME_DRIVE_ESCREVER` continua DESLIGADA.
 - **Próximo passo exato:** Codex "Completed" no #353 → ler comentários → mesclar → conferir a Vercel → na próxima rodada do cron (18–22h UTC) conferir nos logs a contagem `aAdotar`/`naoAdotaveis` em modo só conferindo → ligar `PROJETOS_NOME_DRIVE_ESCREVER=1` na Vercel → acompanhar duas rodadas (adota na 1ª, renomeia na 2ª).
+
+## 01/12 (18h UTC) — Drive #353 publicado e escrita LIGADA
+
+- **#353 mesclado na `main`** (`ec40336`); produção READY. Codex "Completed" sem achados; portão de QA PASS.
+- **Contagem antes de ligar** (consulta ao Neon, só números): 17 arquivos na tela em 3 projetos; 7 já registrados; **10 a adotar** (projeto 5: 5; projeto 7: 4; projeto 14: 1); nenhum sem id do Drive, nenhum nativo do Google.
+- **`PROJETOS_NOME_DRIVE_ESCREVER=1` criada na Vercel (produção) em 01/12 ~18h05 UTC.** Passa a valer na publicação seguinte (este commit de handoff). Para desligar: apagar a variável (ou trocar por `0`) e publicar de novo.
+- O resumo do cron (`nomesDrive`) vai só na resposta HTTP, não nos logs: acompanhar pelo banco (contagens): `project_documents` com `adopted_from_list_at` preenchido, `drive_name_applied`, e a tabela `project_document_adoption_attempts`.
+- **Esperado:** 1ª rodada depois da publicação adota (até 10 linhas novas `substituted`); a rodada seguinte renomeia. Rodadas diárias às 18, 19, 20, 21 e 22h UTC.
+- **(c) pendente em produção:** conferir as duas rodadas; o dono olhar os nomes na pasta do Drive.
+- **Como desfazer:** `docs/stories/epics/epic-031-projetos-entregue-e-nomes/S-2-renomear-no-drive.md`, seção "Como desfazer".
