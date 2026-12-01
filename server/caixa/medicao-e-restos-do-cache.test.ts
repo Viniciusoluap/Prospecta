@@ -13,7 +13,7 @@ import { chaveCelula, ErroXls, letrasDaColuna, PlanilhaBiff8, type AbaXls, type 
 import { validarXls } from "./biff8-validador.js";
 import { partesData1900, textoDeDataPtBr } from "./formato-numero-xls.js";
 import { gerarPdfMedicao } from "./medicao-pdf.js";
-import { curvaDeEvolucao, gerarXlsMedicaoComRelatorio, situacaoDaPls, ultimaEtapaNumerada, type EntradaMedicaoCaixa } from "./medicao-xls.js";
+import { calcularPls, curvaDeEvolucao, gerarXlsMedicaoComRelatorio, situacaoDaPls, ultimaEtapaNumerada, type EntradaMedicaoCaixa } from "./medicao-xls.js";
 import { lerPci, type DadosPci } from "./pci.js";
 
 const MODELO = new Uint8Array(readFileSync(new URL("./__fixtures__/pci-modelo-anonimo.xls", import.meta.url)));
@@ -134,18 +134,25 @@ describe("S-5 (1) — medição .xls coerente: cache = recálculo em todas as f�
     expect(av.resultado(aba, 103, AO).valor).toBeCloseTo(29.35, 9); // AO104 = etapa 9
   });
 
-  it("QA #351: sem data de contratação, ou repactuação sem etapas, o PDF dá PRAZO EXTRAPOLADO como a planilha (BL89 em 1900/1901)", () => {
+  it("QA #351 + regra do dono (Lote 03, correção 08): sem contratação, ou repactuação sem etapas, a situação do PDF fica vazia (nunca NORMAL)", () => {
     const base = entrada("pls");
-    const sem = { ...base, pci: { ...base.pci, dataContratacao: null }, dados: { ...base.dados, pls: { ...base.dados.pls, dataContratacao: null } } };
+    // com o início do Editar Obra a etapa existe e a curva daria "NORMAL": continua vazia, porque falta a contratação
+    const sem = { ...base, obra: { inicio: "2026-05-04", termino: null }, pci: { ...base.pci, dataContratacao: null }, dados: { ...base.dados, pls: { ...base.dados.pls, dataContratacao: null } } };
     const s1 = situacaoDaPls(sem as EntradaMedicaoCaixa);
-    expect(s1.situacaoCurva).toBe("PRAZO EXTRAPOLADO");
-    expect(s1.situacaoProposto).toBe("PRAZO EXTRAPOLADO");
+    expect(s1.etapa).not.toBeNull();
+    expect([s1.situacaoCurva, s1.situacaoProposto, s1.prazoExtrapolado]).toEqual(["", "", false]);
     expect(s1.pendencias).toContain("Data de contratação");
-    const s2 = situacaoDaPls(entrada("pls", { houveRepactuacao: true, etapasRepactuadas: null }));
-    expect(s2.situacaoCurva).toBe("PRAZO EXTRAPOLADO");
+    const e2 = entrada("pls", { houveRepactuacao: true, etapasRepactuadas: null });
+    const s2 = situacaoDaPls(e2);
+    expect([s2.situacaoCurva, s2.situacaoProposto, s2.prazoExtrapolado]).toEqual(["", "", false]);
     expect(s2.pendencias).toContain("Etapas repactuadas");
+    expect(calcularPls(e2).termino).toBeNull(); // término "pendente" no PDF (não inventa início + prazo original)
+    const pdf = Buffer.from(gerarPdfMedicao(MODELO, e2)).toString("latin1");
+    expect(pdf).toContain("pendente");
+    expect(pdf).not.toContain("PRAZO EXTRAPOLADO");
+    expect(pdf).not.toMatch(/\(NORMAL\)/);
     expect(situacaoDaPls(entrada("pls")).situacaoCurva).toBe("NORMAL"); // com os dados, segue a curva
-    expect(situacaoDaPls(entrada("pls", { houveRepactuacao: true, etapasRepactuadas: 9 })).prazoExtrapolado).toBe(false);
+    expect(situacaoDaPls(entrada("pls", { houveRepactuacao: true, etapasRepactuadas: 9 })).situacaoCurva).toBe("NORMAL");
   });
 
   it("etapa atual depois do prazo: AF entra, mas a planilha (e o PDF) não dão mês de referência depois do prazo", () => {

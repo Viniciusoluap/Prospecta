@@ -84,22 +84,24 @@ Excel no modelo oficial: `PLS!BG89`, `BI89`, `Repactuação_Prazo!BS65:BS73` (#N
    (sobra do arquivo). Correção: as 73 linhas (etapas 0 a 72) ficam exatamente com o histórico informado: AF = medição ou EM BRANCO; AJ =
    aferido ou em branco (se no modelo AJ for fórmula, não é tocado). Medição anterior que está no histórico continua; nenhuma fórmula trocada.
    No modelo oficial AF/AJ vêm vazios (não reproduzia), e os 2 cenários novos de intervalo deram PDF = planilha.
-2. **(LOW) Situação com dados faltando.** Sem data de contratação, BL89 = `EDATE(AL78 vazio; 24)` = 731 (1901) e, com "houve repactuação" sem
-   as etapas, BL89 = `EDATE(AL79; 0)`: a planilha dá "PRAZO EXTRAPOLADO" em U110/U111 e o PDF dava "NORMAL"/vazio. O cálculo do PDF passou a
-   usar o mesmo BL89 (`edateExcel`), mostrando "PRAZO EXTRAPOLADO"; as pendências continuam listadas. Com repactuação sem etapas, o término do
-   PDF fica "pendente" (antes inventava início + prazo original; a planilha dá início + 0).
-   **Muda uma decisão anterior** (Lote 03, correção 08, teste `pci-lote3.test.ts` "dados faltando: nunca inventa — situação vazia"): a
-   situação deixa de sair vazia e passa a ser a da planilha. O teste foi ajustado (pendências e "pendente" no PDF continuam conferidos).
-   Diferença que fica, de propósito: com início/contratação ausentes, a planilha mostra datas de 1900 (AT, AL80) e o PDF mostra "pendente"
-   (regra de nunca imprimir data inventada).
+2. **(LOW) Situação com dados faltando — mantida a regra do dono (Lote 03, correção 08: "dados faltando: nunca inventa").**
+   O QA viu o PDF mostrar "NORMAL" sem a data de contratação (com o início do Editar Obra a etapa existe e a curva era calculada) e com
+   "houve repactuação" sem as etapas (o término e o limite saíam do prazo original). Confirmado: nos dois casos o PDF calculava a situação.
+   Agora, sem a data de contratação ou com repactuação sem etapas, U110/U111 no PDF ficam VAZIOS (nem "NORMAL" nem "PRAZO EXTRAPOLADO"),
+   as pendências continuam listadas e o término fica "pendente" na repactuação sem etapas. O teste `pci-lote3.test.ts` "situação vazia"
+   ficou como era (um commit intermediário, `32d9cf8`, tinha passado a mostrar "PRAZO EXTRAPOLADO"; desfeito em seguida porque reverteria
+   uma decisão do dono sem ele pedir).
+   **Diferenças mantidas de propósito (dependem de decisão do dono para alinhar):** com dados faltando, a planilha, pelas fórmulas do modelo
+   da CAIXA (intactas), compara com datas de 1900 — BL89 = `EDATE(AL78 vazio; 24)` = 731, ou `EDATE(AL79; 0)` — e mostra "PRAZO
+   EXTRAPOLADO" em U110/U111, além de datas de 1900 em AT e AL80; o PDF mostra a situação vazia e "pendente" nas datas.
 3. **(LOW) Formatos.** `[h]:mm` com 1,5 dava "36:01" (o "mm" virava mês) → "36:00"; `[hh]`, `[mm]`, `[ss]` com zeros; "Geral"/"General",
    letra que não é código de data fora de aspas ("semana dd") e colchete de cor/idioma (`[$-416]`) → `null` (fica o cache); `TEXT(VERDADEIRO;…)`
    devolve "VERDADEIRO" (e "FALSO"), como o Excel. O mesmo vale para o formatador do PDF fiel nas horas corridas.
 
 Testes novos em `medicao-e-restos-do-cache.test.ts` (6): intervalo 1 → 3 (AO96:AO98 = 10,1 / 10,1 / 29,35 e AF97 limpo), intervalo 1 → 9,
-situação com dados faltando, horas corridas, formatos que ficam com o cache, TEXT com lógico/texto/negativo. Rodados por arquivo: 21 arquivos,
+situação vazia com dados faltando (nunca "NORMAL"), horas corridas, formatos que ficam com o cache, TEXT com lógico/texto/negativo. Rodados por arquivo: 21 arquivos,
 273 testes passando; `tsc` limpo. Modelo oficial: 17 cenários; nos 14 com os dados completos, PDF = planilha em tudo; nos 3 com dados faltando,
-U110/U111/AS168 iguais e só as datas "pendente" diferem (acima).
+o PDF fica vazio/"pendente" e a planilha mostra "PRAZO EXTRAPOLADO"/datas de 1900 (diferença mantida, acima).
 
 ## Testes
 
@@ -131,9 +133,10 @@ U110/U111/AS168 iguais e só as datas "pendente" diferem (acima).
 - `server/caixa/biff8-formulas.ts`, `server/caixa/formato-numero-xls.ts`
 - `server/caixa/biff8-imagens.ts`, `server/caixa/biff8-validador.ts`
 - `server/caixa/medicao-e-restos-do-cache.test.ts` (novo), `server/caixa/pci-xls-estrutura.test.ts`, `server/caixa/pci-xls-valores-em-cache.test.ts`
-- `server/pls-fiel-pci.test.ts`, `server/caixa-medicao.test.ts`, `server/pci-lote3.test.ts`
+- `server/pls-fiel-pci.test.ts`, `server/caixa-medicao.test.ts`
 
 ## Change Log
 
 - 30/11/2026 — @dev (Dex): implementado (commits `6a35539`, `e84df40`); Draft → InReview.
 - 01/12/2026 — @dev (Dex): achados do Codex (P2) e do portão de QA (2 LOW) do PR #351 corrigidos; continua InReview.
+- 01/12/2026 — @dev (Dex): situação com dados faltando volta a ficar vazia no PDF (regra do dono, Lote 03); teste do Lote 03 restaurado.

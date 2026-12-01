@@ -282,9 +282,7 @@ describe("08 — PLS: status, acumulados e aferido (recalculados no servidor)", 
     const e = ent(10, "2026-05-01", [], { numeroContrato: null, alvaraVigencia: null }, { obra: { inicio: null, termino: null } });
     e.pci = { ...pci, dataContratacao: null, valorImovel: null };
     const s = situacaoDaPls(e);
-    // S-5 (portão de QA do PR #351): sem data de contratação a planilha compara com BL89 = EDATE(vazio; 24) (1901) e mostra
-    // "PRAZO EXTRAPOLADO"; o PDF mostra o mesmo, e as pendências continuam explícitas (datas ausentes seguem "pendente").
-    expect(s.situacaoCurva).toBe("PRAZO EXTRAPOLADO");
+    expect(s.situacaoCurva).toBe("");
     expect(s.pendencias).toEqual(expect.arrayContaining(["Nº do contrato", "Data de contratação", "Data de início da obra", "Valor do imóvel", "Vigência do alvará"]));
     const texto = Buffer.from(gerarPdfMedicao(MODELO, e)).toString("latin1");
     expect(texto).toContain("pendente");

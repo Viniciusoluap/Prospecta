@@ -150,3 +150,11 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **Testes (a):** 21 arquivos / 273 testes por arquivo e `tsc` OK. **(b):** modelo oficial, 17 cenários (14 PDF = planilha; 3 com dados
   faltando só diferem nas datas "pendente"). **(c):** Excel/iPad/CAIXA como antes.
 - **Próximo passo:** novo portão de QA no PR #351; @devops faz o push.
+
+### 01/12/2026 — ajuste do ponto 2 (regra do dono do Lote 03 mantida) [EPIC-030 S-5]
+- Sem data de contratação, ou com "houve repactuação" sem as etapas, a situação (U110/U111) do PDF volta a ficar VAZIA — e deixa de mostrar
+  "NORMAL", que o QA viu nesses casos —; término "pendente" na repactuação sem etapas; pendências listadas. Teste do Lote 03 "situação
+  vazia" restaurado. A planilha não muda (fórmulas intactas).
+- **Diferenças mantidas de propósito (decisão do dono para alinhar):** com dados faltando, a planilha mostra "PRAZO EXTRAPOLADO" e datas de
+  1900 pelas fórmulas do modelo da CAIXA; o PDF mostra vazio/"pendente".
+- **Testes (a):** pci-lote3 (24), pls-fiel-pci (13), caixa-medicao (17), medicao-e-restos-do-cache (20) e `tsc` OK.

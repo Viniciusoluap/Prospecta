@@ -280,11 +280,14 @@ export function situacaoDaPls(e: EntradaMedicaoCaixa): SituacaoPls {
   if (p.houveRepactuacao && !p.etapasRepactuadas) pendencias.push("Etapas repactuadas");
   const fimContrato = repactuada ? (r.inicio ? somarMeses(r.inicio, p.etapasRepactuadas!) : null) : r.dataContratacao ? somarMeses(r.dataContratacao, 24) : null;
   // BN98/BN100: IF(AL81 > BL89; "PRAZO EXTRAPOLADO"; …), BL89 = IF(CronoRepro="sim"; EDATE(AL79; AV82); EDATE(AL78; 24)).
-  // Com dados faltando, a planilha compara com datas de 1900 (AL78 vazio → 731; AL79 vazio → 30; etapas repactuadas vazias → 0
-  // meses) e dá "PRAZO EXTRAPOLADO": o PDF mostra o mesmo (portão de QA do PR #351), e a pendência continua listada acima.
+  // Regra do dono (Lote 03, correção 08): dado faltando nunca vira situação inventada. Sem a data de contratação, ou com
+  // "houve repactuação" sem as etapas, a situação do PDF fica VAZIA (nem "NORMAL" nem "PRAZO EXTRAPOLADO") e a pendência fica
+  // listada. A planilha, pelas fórmulas do modelo da CAIXA, compara com datas de 1900 e mostra "PRAZO EXTRAPOLADO": diferença
+  // mantida de propósito até decisão do dono (S-5 do EPIC-030).
+  const dadosFaltando = !r.dataContratacao || (p.houveRepactuacao && !p.etapasRepactuadas);
   const al79 = r.inicio ? isoParaSerial(r.inicio) : 30;
   const bl89 = p.houveRepactuacao ? edateExcel(al79, p.etapasRepactuadas ?? 0) : edateExcel(r.dataContratacao ? isoParaSerial(r.dataContratacao) : 0, 24);
-  const prazoExtrapolado = typeof bl89 === "number" && isoParaSerial(p.dataLevantamento) > bl89;
+  const prazoExtrapolado = !dadosFaltando && typeof bl89 === "number" && isoParaSerial(p.dataLevantamento) > bl89;
   const curvas = curvasPadraoPci(r.valorImovel);
   const etapas = Math.min(72, Math.max(r.prazo ?? 0, e.pci.cronogramaProposto.length - 1, r.etapa ?? 0));
   const curva = r.etapa === null ? [] : curvaDeEvolucao(r.inicio, [...e.anteriores, { data: p.dataLevantamento, progresso: r.acumulado }], etapas, ultimaEtapaNumerada(e));
@@ -292,8 +295,8 @@ export function situacaoDaPls(e: EntradaMedicaoCaixa): SituacaoPls {
   const adotado = linha?.adotado ?? null;
   const acumuladoPls = linha ? linha.pls ?? 0 : null;
   const proposto = r.etapa !== null && r.etapa < e.pci.cronogramaProposto.length ? e.pci.cronogramaProposto[r.etapa] : null;
-  const situacaoCurva = situacaoCurvaPls({ etapa: r.etapa, adotado, curvas, prazoExtrapolado });
-  const situacaoProposto = situacaoPropostoPls({ etapa: r.etapa, acumuladoPls, proposto, prazoExtrapolado });
+  const situacaoCurva = dadosFaltando ? "" : situacaoCurvaPls({ etapa: r.etapa, adotado, curvas, prazoExtrapolado });
+  const situacaoProposto = dadosFaltando ? "" : situacaoPropostoPls({ etapa: r.etapa, acumuladoPls, proposto, prazoExtrapolado });
   let atraso3Etapas: boolean | null = null;
   if (r.etapa !== null && r.etapa >= 2 && r.etapa <= 30) {
     atraso3Etapas = !!curvas && [r.etapa, r.etapa - 1, r.etapa - 2].every((k) => (curva[k]?.adotado ?? 0) < valorCurvaPci(curvas.lenta, k));
