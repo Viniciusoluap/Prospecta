@@ -2115,6 +2115,38 @@ describe("E11 — cortesia e \"só o da …\" na confirmação pelo nome", () =>
     expect(await q("SELECT * FROM dolores_marcacoes_grupo WHERE responder_ligado = true")).toHaveLength(1);
   });
 
+  it("portão (LOW 1): restrição só com \"pode\"/\"confirmo\" — \"só a Emily, ok/sim/manda/faz\" não confirma", async () => {
+    const frases = ["só a Emily, ok", "só a Emily sim", "só a Emily manda", "só a Emily faz", "ok só o da Emily", "sim só o da Emily", "faz só o da Emily", "manda só o da Emily"];
+    for (const f of frases) {
+      expect(lerConfirmacaoNomeadaSemCortesia(f), f).toBeNull();
+      expect(lerConfirmacaoNomeada(f), f).toBeNull();
+    }
+    for (const f of ["só o da Emily pode", "pode só o da Emily", "só o da Emily confirmo", "confirmo só o da Emily"]) expect(lerConfirmacaoNomeadaSemCortesia(f), f).not.toBeNull();
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    for (const f of ["só a Emily, ok", "só a Emily sim", "só a Emily manda", "só a Emily faz"]) {
+      roteiro.push(() => texto("Certo."), () => texto("Certo."));
+      await dono(f);
+    }
+    expect(await anotacoes()).toEqual([]);
+    await dono("só o da Emily pode");
+    expect(await anotacoes()).toEqual([{ lead_id: EMILY, description: "ela mandou o RG" }]);
+  });
+
+  it("portão (LOW 2): interrogação e quebra de linha Unicode recusam nas DUAS leituras", async () => {
+    for (const ch of ["？", "¿", "؟", "\u0085", "\u2028", "\u2029", "?", "\n", "\r"]) {
+      for (const f of [`pode só o da Emily${ch}`, `pode o da Emily${ch}`, `pode o da Emily${ch}por favor`, `${ch}pode o da Emily`]) {
+        expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+        expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      }
+    }
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    for (const f of ["pode só o da Emily？", "pode o da Emily？", "pode o da Emily\u2028por favor"]) {
+      roteiro.push(() => texto("Quer que eu anote?"));
+      await dono(f);
+    }
+    expect(await anotacoes()).toEqual([]);
+  });
+
   it("webhook: com anexo (imagem com legenda) a cortesia não confirma", async () => {
     await anotar("Emily", EMILY, "ela mandou o RG");
     roteiro.push(() => texto("Recebi a imagem."));

@@ -175,6 +175,9 @@ export function tipoDitoPeloDono(tipo: string, textoDoDono: string | null | unde
 // ── Confirmação nomeada: "o grupo da Emily pode", "pode o da Maria Dayane", "pode todos" ──
 
 export const MAX_CARACTERES_CONFIRMACAO_NOMEADA = 80;
+/** Portão de segurança (cortesia, LOW 2): quebra de linha (inclusive Unicode: NEL, U+2028, U+2029) ou interrogação (inclusive ？ ¿ ؟)
+ *  → a mensagem não é confirmação nomeada. */
+const QUEBRA_OU_PERGUNTA = /[\r\n\u0085\u2028\u2029?\uFF1F\u00BF\u061F]/;
 const AFIRMA = new Set(["pode", "sim", "ok", "confirmo", "faz", "faca", "manda"]);
 /** Palavras que só ligam a frase ("o grupo da …") — saem da referência. */
 const LIGACAO = new Set(["o", "a", "os", "as", "do", "da", "de", "dos", "das", "e", "grupo", "grupos", "isso", "esse", "essa", "tambem", "ai", "la", "eu", "ja", "so", "somente", "apenas"]);
@@ -216,7 +219,7 @@ export function funcaoDaEntidade(funcao: string, entidade: EntidadeNomeada): boo
  */
 export function lerConfirmacaoNomeada(texto: string | null | undefined): ConfirmacaoNomeada | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || /[\r\n?]/.test(bruto)) return null;
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || QUEBRA_OU_PERGUNTA.test(bruto)) return null;
   const n = normalizarNome(bruto);
   if (VERBO_NOVO.test(n)) return null;
   const ps = n.split(" ").filter(Boolean);
@@ -268,6 +271,8 @@ const RESTRICAO_DO_ALVO: ReadonlySet<string> = new Set(["so", "somente", "apenas
 /** O que pode vir logo depois da restrição: o começo do alvo nomeado ("só O da…", "só DA Emily"). */
 const INICIO_DO_ALVO: ReadonlySet<string> = new Set(["o", "a", "do", "da", "de"]);
 const MAX_CORTESIAS = 3;
+/** As únicas palavras que confirmam junto com a restrição (nunca sim/ok/faz/manda). */
+const CONFIRMA_COM_RESTRICAO: ReadonlySet<string> = new Set(["pode", "confirmo"]);
 const comeca = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[i] === p);
 const termina = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[ps.length - e.length + i] === p);
 
@@ -280,7 +285,7 @@ const termina = (ps: readonly string[], e: readonly string[]) => e.length <= ps.
  */
 export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefined): ConfirmacaoNomeada | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || /[\r\n?]/.test(bruto) || /\d[:/]\d/.test(bruto)) return null;
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || QUEBRA_OU_PERGUNTA.test(bruto) || /\d[:/]\d/.test(bruto)) return null;
   let ps = normalizarNome(bruto).split(" ").filter(Boolean);
   const retiradas: string[] = [];
   for (let volta = 0; volta < MAX_CORTESIAS; volta++) {
@@ -292,8 +297,9 @@ export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefine
   }
   // restrição: "pode só o da …" (logo depois da palavra que confirma) ou "só o da … pode" (no começo, com a confirmação no fim)
   let restricao = false;
-  const posicao = AFIRMA.has(ps[0] ?? "") && RESTRICAO_DO_ALVO.has(ps[1] ?? "") ? 1
-    : RESTRICAO_DO_ALVO.has(ps[0] ?? "") && AFIRMA.has(ps[ps.length - 1] ?? "") ? 0 : -1;
+  // Portão de segurança (cortesia, LOW 1): só com "pode"/"confirmo" — "só a Emily, ok/sim/faz/manda" não é confirmação
+  const posicao = CONFIRMA_COM_RESTRICAO.has(ps[0] ?? "") && RESTRICAO_DO_ALVO.has(ps[1] ?? "") ? 1
+    : RESTRICAO_DO_ALVO.has(ps[0] ?? "") && CONFIRMA_COM_RESTRICAO.has(ps[ps.length - 1] ?? "") ? 0 : -1;
   if (posicao >= 0 && INICIO_DO_ALVO.has(ps[posicao + 1] ?? "")) {
     retiradas.push(ps[posicao]);
     ps = [...ps.slice(0, posicao), ...ps.slice(posicao + 1)];
