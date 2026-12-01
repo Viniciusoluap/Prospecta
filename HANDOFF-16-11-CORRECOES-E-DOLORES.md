@@ -916,3 +916,32 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   profundidade; hoje inalcançável); "pode só o da Emily" e "pode o da Emily, por favor" pedem um "pode" a mais (atrito, seguro).
 - **Próximo passo exato:** conferir a produção da Vercel READY para `c2f8668`; ouvir do dono como ficou a conversa; se ele achar que ainda pede
   "pode" demais, tratar os dois atritos acima em PR próprio, com portão de QA.
+
+## 01/12/2026 — E11: confirmação pelo nome aceita cortesia e "só o da …" (NÃO publicada)
+- **Ramo local** `fix-dolores-confirmacao` (worktree `/home/user/Prospecta-e11`, base `a1b857e`), commit `e252aa6` + este handoff. Sem push.
+- **O que mudou:** `shared/dolores/ordem-direta.ts` (`lerConfirmacaoNomeadaSemCortesia`: tira cortesia de lista fechada só nas pontas e UMA
+  restrição só/somente/apenas logo antes do alvo; o resto passa pelas travas de antes); `server/dolores/whatsapp.ts` (leitura comum
+  primeiro, a sem cortesia só se a comum não confirmou); `server/dolores/pendencia.ts` (palavra retirada que está na identidade de
+  qualquer item mostrado → não confirma). Story E11: seção "Usabilidade (30/11/2026)" + Change Log. CLAUDE.md não foi alterado.
+- **Testes (a) automáticos:** e11-conversa-direta 173/173 (9 novos), c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, c3-categorias-grupos 9,
+  epic027-d-qa 23, grupos-qa-seg-e7-r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31 — tudo verde; `tsc` limpo.
+  **(b) manuais:** nenhum. **(c) produção:** pendente.
+- **Próximo passo:** portão de QA/segurança (@qa) sobre `e252aa6`; depois PR, esperar a revisão do Codex terminar e publicar.
+- **01/12 — portão de segurança da cortesia: CONCERNS (3 LOW).** LOW 1 (restrição só com "pode"/"confirmo") e LOW 2 (interrogação e
+  quebra de linha Unicode nas duas leituras) corrigidos em commit novo; LOW 3 ("só" escolhe o item inteiro) registrado na story.
+  Testes: tsc limpo; e11 175/175, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31,
+  integracoes-anthropic 31. Próximo passo: nova passada do portão sobre esse commit; depois PR e publicação.
+- **01/12 — re-revisão do portão da cortesia: PASS com 1 LOW, fechado.** `QUEBRA_OU_PERGUNTA` (lista de bloqueio) trocada por lista
+  permitida `respostaCurtaPermitida` (texto cru; letras latinas, acento, dígitos, espaço, `.,;:!'"()-`) nas três leituras de resposta curta,
+  inclusive `lerNomeDeCliente`. Emoji/NBSP/tab/’/"/" na resposta curta agora vão ao "pode" (lado seguro). Testes: tsc limpo; e11 177/177,
+  c5-e2-qa 25, c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.
+  Próximo passo: PR (sem push até ordem do coordenador), esperar a revisão do Codex terminar e publicar.
+- **01/12 — ajuste de usabilidade sobre 05814fb:** emoji afirmativo (conjunto fechado: 👍 com tom, 👌 ✅ ✔ 🙏 🙂 😊 😉), NBSP/U+202F e aspas
+  tipográficas tratados antes da lista permitida nas confirmações; nome de cliente com emoji recusa. Testes: tsc limpo; e11 178/178, c5-e2-qa 25,
+  c5-e2-qa-r2 8, c5-e2-resolve 29, grupos-qa-seg-e7 17, -r2 8, grupos-automaticos 31, e12-buscar-vinculo 7, integracoes-anthropic 31.
+
+### 01/12 — portão final de segurança da cortesia (PR #352)
+
+- Portão de segurança (QA): PASS em `a1b857e..e862b0a`, com uma ressalva LOW fechada em seguida no ramo de trabalho: a marca combinante só vale logo depois de uma letra e só os acentos do português (`RESPOSTA_CURTA_PERMITIDA` em `shared/dolores/ordem-direta.ts`); "pode" tachado com U+0336 e marca solta recusam nas três leituras. Teste no `e11-conversa-direta.test.ts` (178/178), `tsc` limpo.
+- Codex: "Completed" sem achados em `f156016`; nova passada pedida no commit desta correção.
+- (c) pendente em produção: o dono testar no WhatsApp "pode só o da Emily", "pode o da Emily, por favor" e "pode o da Emily 👍".

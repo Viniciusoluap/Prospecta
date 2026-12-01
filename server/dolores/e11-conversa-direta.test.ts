@@ -16,7 +16,7 @@ import { getDb } from "../db.js";
 import { exigeConfirmoNoCodigo, nivelDoItem } from "../../shared/dolores/confirmacao.js";
 import { normalizarNome, descobrirTipoDoGrupo, lerDecisaoDeGrupo, lerRespostaNumerada, textoDasOpcoes } from "../../shared/dolores/grupos-tipo.js";
 import {
-  partesDaOrdem, funcaoDoPedido, textoPelaMoldura, molduraInteira, tokensSemArtigo, mesmaSequencia, tokensDoPedido, temDeitico, RESTRITIVAS, passaNaPortaDeCaracteres, temNegacao, textoGravadoDoDono, dataDitaPeloDono, prazoConfere, prioridadeConfere, ehPedidoDeDesfazer, escolherPorNome, unicoComPonto, intencaoDaFuncao, lerConfirmacaoNomeada, lerNomeDeCliente, linhaDoFeito, negaAcao, podeExecutarPorOrdemDireta, tipoDitoPeloDono, palavrasDoAlvo, codigoDigitadoDeProposito, LIGACAO_DE_GRUPO, preparadoPodeIrDireto,
+  partesDaOrdem, funcaoDoPedido, textoPelaMoldura, molduraInteira, tokensSemArtigo, mesmaSequencia, tokensDoPedido, temDeitico, RESTRITIVAS, passaNaPortaDeCaracteres, temNegacao, textoGravadoDoDono, dataDitaPeloDono, prazoConfere, prioridadeConfere, ehPedidoDeDesfazer, escolherPorNome, unicoComPonto, intencaoDaFuncao, lerConfirmacaoNomeada, lerConfirmacaoNomeadaSemCortesia, lerNomeDeCliente, respostaCurtaPermitida, linhaDoFeito, negaAcao, podeExecutarPorOrdemDireta, tipoDitoPeloDono, palavrasDoAlvo, codigoDigitadoDeProposito, LIGACAO_DE_GRUPO, preparadoPodeIrDireto,
 } from "../../shared/dolores/ordem-direta.js";
 import { definirClienteModelo, type PedidoModelo, type RespostaModelo } from "./cerebro.js";
 import { definirSorteioCodigo } from "./aprovacoes.js";
@@ -1983,5 +1983,264 @@ describe("Opção A do dono (24/11/2026) — o que vai direto e o que pede o \"p
     for (const f of ["guardar_memoria", "corrigir_memoria", "esquecer_memoria"]) expect(podeExecutarPorOrdemDireta(f, { texto: "x", memoriaId: 1 }), f).toBe(false);
     expect(podeExecutarPorOrdemDireta("criar_tarefa", {})).toBe(true);
     expect(podeExecutarPorOrdemDireta("registrar_acompanhamento", {})).toBe(true);
+  });
+});
+
+// E11 (cortesia, 30/11/2026) — atrito do portão final: "pode o da Emily, por favor" e "pode só o da Emily" pediam um "pode" a mais.
+// A cortesia (lista fechada, só nas pontas, expressão inteira) e UMA restrição "só/somente/apenas" logo antes do alvo saem ANTES das
+// travas; a conferência final (toda palavra na identidade do item, um item só) não muda. Leitura comum primeiro; esta só depois.
+describe("E11 — cortesia e \"só o da …\" na confirmação pelo nome", () => {
+  const PASSAM: Array<[string, Record<string, unknown>]> = [
+    ["pode o da Emily, por favor", { tipo: "sim", referencia: ["emily"], cortesia: ["por", "favor"] }],
+    ["pode o da Emily por favor", { tipo: "sim", referencia: ["emily"] }],
+    ["por favor, pode o da Emily", { tipo: "sim", referencia: ["emily"] }],
+    ["Por favor pode o da EMILY", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, obrigado", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, obrigada!", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, valeu", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily pfv", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, pf", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, por gentileza", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, tá", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, tá bom", { tipo: "sim", referencia: ["emily"] }],
+    ["tá bom, pode o da Emily", { tipo: "sim", referencia: ["emily"] }],
+    ["o da Emily pode, por favor", { tipo: "sim", referencia: ["emily"] }],
+    ["pode o da Emily, por favor, obrigado", { tipo: "sim", referencia: ["emily"] }],
+    ["pode só o da Emily", { tipo: "sim", referencia: ["emily"], cortesia: ["so"] }],
+    ["pode Só o da Emily", { tipo: "sim", referencia: ["emily"] }],
+    ["pode somente o da Emily", { tipo: "sim", referencia: ["emily"] }],
+    ["pode apenas o da Emily", { tipo: "sim", referencia: ["emily"] }],
+    ["pode só o grupo da Emily", { tipo: "sim", referencia: ["emily"], entidade: "grupo" }],
+    ["só o da Emily pode", { tipo: "sim", referencia: ["emily"] }],
+    ["pode só o da Emily, por favor", { tipo: "sim", referencia: ["emily"] }],
+    ["pode todos, por favor", { tipo: "sim", todos: true }],
+    ["confirmo o da Emily, por favor", { tipo: "confirmo", referencia: ["emily"] }],
+    ["confirmo só o da Emily", { tipo: "confirmo", referencia: ["emily"] }],
+  ];
+  const RECUSAM = [
+    // restrição fora do lugar, sem alvo, ou com condição/tempo/exclusão/verbo
+    "pode só se ela assinar o da Emily", "pode o da Emily só se ela assinar", "pode só depois o da Emily", "pode só o da Emily depois", "pode só amanhã o da Emily",
+    "pode só amanhã", "pode só não o da Emily", "pode todos só não o da Emily", "pode só", "só pode", "pode só todos", "pode só menos o da Emily",
+    "pode só o da Emily exceto o grupo", "pode só o da Emily às 18h", "pode só o da Emily 10/12", "pode só ignorar o da Emily", "pode só vincular o grupo da Emily",
+    "pode só somente o da Emily", "pode só o da Emily só", "só o da Emily não", "pode só os da Emily",
+    // cortesia que não é cortesia (expressão incompleta, no meio, junto de negação/condição/verbo)
+    "pode o da Emily por enquanto", "pode o da Emily por enquanto não", "pode o da Emily por favor não", "por favor não pode o da Emily", "pode o da Emily se der",
+    "favor ignorar o da Emily", "por favor ignora o grupo da Emily", "pode o da Emily, por favor, amanhã", "por favor pode amanhã o da Emily", "pode o da Emily, tá, amanhã",
+    "pode por favor", "por favor", "obrigado", "valeu pode", "tá pode o da Emily", "pode o da Emily por", "pode o da Emily favor",
+    "pode o da Emily, por favor?", "pode o da Emily\npor favor", "pode o da Emily não, obrigado", "pode todos menos o da Emily, por favor",
+    "pode o grupo da Emily como pós, por favor",
+  ];
+
+  it("regra pura: tabela das frases que PASSAM a ser lidas (a leitura comum não as aceitava como confirmação do item)", () => {
+    for (const [f, esperado] of PASSAM) expect(lerConfirmacaoNomeadaSemCortesia(f), f).toMatchObject(esperado);
+  });
+  it("regra pura: tabela das frases que CONTINUAM recusadas", () => {
+    for (const f of RECUSAM) expect(lerConfirmacaoNomeadaSemCortesia(f), f).toBeNull();
+    // um "por" solto nunca sai; "ok" já é palavra que confirma (não é retirado)
+    expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily ok")).toBeNull();
+    // cortesia no MEIO do nome não sai: a palavra fica e a conferência final do servidor recusa
+    expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily por favor Silva")).toBeNull();
+    expect(lerConfirmacaoNomeada("pode o da Emily por favor Silva")).toMatchObject({ todas: ["emily", "por", "favor", "silva"] });
+    // a cortesia não transforma "pode" em "confirmo" nem o contrário
+    expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily, por favor")).toMatchObject({ tipo: "sim" });
+    expect(lerConfirmacaoNomeadaSemCortesia("confirmo o da Emily, obrigado")).toMatchObject({ tipo: "confirmo" });
+    // a leitura comum continua igual (o "só" continua recusado nela)
+    expect(lerConfirmacaoNomeada("pode só o da Emily")).toBeNull();
+  });
+
+  const anotar = async (nome: string, lead: number, t: string) => {
+    roteiro.push(() => ferramenta(["registrar_acompanhamento", { leadId: lead, texto: t }]), () => texto("Anoto?"));
+    await dono(`anota na ${nome} que ${t}`);
+  };
+
+  it("webhook: \"pode o da Emily, por favor\" grava a anotação, sem a IA e sem \"pode\" a mais", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    const chamadas = pedidosModelo.length;
+    await dono("pode o da Emily, por favor");
+    expect(await anotacoes()).toEqual([{ lead_id: EMILY, description: "ela mandou o RG" }]);
+    expect(pedidosModelo.length).toBe(chamadas);
+  });
+
+  it("webhook: \"por favor, pode só o da Emily\" grava SÓ a da Emily (a da Maria continua esperando)", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    await anotar("Maria Dayane", MARIA, "ela mandou o comprovante");
+    // dois alvos depois do "só": aponta dois itens → nada (leitura comum e sem cortesia recusam)
+    roteiro.push(() => texto("Os dois?"));
+    await dono("pode só o da Emily e o da Maria");
+    expect(await anotacoes()).toEqual([]);
+    await dono("por favor, pode só o da Emily");
+    expect(await anotacoes()).toEqual([{ lead_id: EMILY, description: "ela mandou o RG" }]);
+    expect((await fila()).filter((i: any) => i.situacao === "aguardando")).toHaveLength(1);
+  });
+
+  it("webhook: \"pode o da Emily por enquanto\" e \"pode só o da Emily depois\" não gravam nada", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    roteiro.push(() => texto("Fico esperando."), () => texto("Certo."));
+    await dono("pode o da Emily por enquanto");
+    await dono("pode só o da Emily depois");
+    expect(await anotacoes()).toEqual([]);
+  });
+
+  it("webhook: \"pode só o da Emily\" com DOIS itens da Emily mostrados → nenhum é executado (empate)", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    await anotar("Emily", EMILY, "ela mandou o comprovante");
+    roteiro.push(() => texto("Qual dos dois?"));
+    await dono("pode só o da Emily, por favor");
+    expect(await anotacoes()).toEqual([]);
+  });
+
+  it("webhook: nome com a palavra de cortesia — a identidade ganha", async () => {
+    await banco.pg.exec("INSERT INTO leads (name, phone, city, stage, created_at, updated_at) VALUES ('JOAO VALEU PEREIRA', '99955556666', 'Imperatriz', 'attending', '2026-03-01', '2026-11-01')");
+    const joao = (await q<any>("SELECT id FROM leads WHERE name = 'JOAO VALEU PEREIRA'"))[0].id;
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    await anotar("Joao Valeu", joao, "ele mandou a escritura");
+    // "valeu" é do nome do João: não é retirado como cortesia → a frase aponta os dois → nada é executado
+    roteiro.push(() => texto("Qual?"));
+    await dono("pode o da Emily, valeu");
+    expect(await anotacoes()).toEqual([]);
+    // pela leitura comum, com a palavra, o do João continua confirmável pelo nome
+    await dono("pode o do Joao Valeu");
+    expect(await anotacoes()).toEqual([{ lead_id: joao, description: "ele mandou a escritura" }]);
+  });
+
+  it("webhook: sério com cortesia — \"pode …, por favor\" pede \"confirmo\"; \"confirmo …, por favor\" é igual a \"confirmo …\"", async () => {
+    // ligar a resposta num grupo JURÍDICO é sério (tipo que libera mais)
+    const g = await grupo({ codigo: "KHMN", nome: "JURIDICO EMILY VICTORIA", tipo: "juridico", situacao: "confirmado" });
+    roteiro.push(() => ferramenta(["ligar_resposta_grupo", { grupoId: g.id, ligado: true }]), () => texto("Vou ligar."));
+    await dono("liga a sua resposta no grupo juridico da emily");
+    await dono("pode o grupo da Emily, por favor");
+    expect(await q("SELECT * FROM dolores_marcacoes_grupo WHERE responder_ligado = true")).toEqual([]);
+    expect(ultima()).toMatch(/confirmo/i);
+    await dono("confirmo o grupo da Emily, por favor");
+    expect(await q("SELECT * FROM dolores_marcacoes_grupo WHERE responder_ligado = true")).toHaveLength(1);
+  });
+
+  it("portão (LOW 1): restrição só com \"pode\"/\"confirmo\" — \"só a Emily, ok/sim/manda/faz\" não confirma", async () => {
+    const frases = ["só a Emily, ok", "só a Emily sim", "só a Emily manda", "só a Emily faz", "ok só o da Emily", "sim só o da Emily", "faz só o da Emily", "manda só o da Emily"];
+    for (const f of frases) {
+      expect(lerConfirmacaoNomeadaSemCortesia(f), f).toBeNull();
+      expect(lerConfirmacaoNomeada(f), f).toBeNull();
+    }
+    for (const f of ["só o da Emily pode", "pode só o da Emily", "só o da Emily confirmo", "confirmo só o da Emily"]) expect(lerConfirmacaoNomeadaSemCortesia(f), f).not.toBeNull();
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    for (const f of ["só a Emily, ok", "só a Emily sim", "só a Emily manda", "só a Emily faz"]) {
+      roteiro.push(() => texto("Certo."), () => texto("Certo."));
+      await dono(f);
+    }
+    expect(await anotacoes()).toEqual([]);
+    await dono("só o da Emily pode");
+    expect(await anotacoes()).toEqual([{ lead_id: EMILY, description: "ela mandou o RG" }]);
+  });
+
+  it("portão (LOW 2): interrogação e quebra de linha Unicode recusam nas DUAS leituras", async () => {
+    for (const ch of ["？", "¿", "؟", "\u0085", "\u2028", "\u2029", "?", "\n", "\r"]) {
+      for (const f of [`pode só o da Emily${ch}`, `pode o da Emily${ch}`, `pode o da Emily${ch}por favor`, `${ch}pode o da Emily`]) {
+        expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+        expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      }
+    }
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    for (const f of ["pode só o da Emily？", "pode o da Emily？", "pode o da Emily\u2028por favor"]) {
+      roteiro.push(() => texto("Quer que eu anote?"));
+      await dono(f);
+    }
+    expect(await anotacoes()).toEqual([]);
+  });
+
+  it("re-revisão (lista permitida): interrogação/quebra de qualquer alfabeto recusa nas TRÊS leituras", async () => {
+    const proibidos = ["\u000B", "\u000C", "\uFE56", "\u2047", "\u2048", "\u2049", "\u203D", "\u055E", "\u1367", "\u2E2E", "\uFE16", "\u037E",
+      "\uFF1F", "\u00BF", "\u061F", "\u0085", "\u2028", "\u2029", "?", "\n", "\r", "\t", "\u200B", "\u2753", "\u{1F914}", "/"];
+    // (01/12, ajuste de usabilidade: 👍, NBSP e ’ saíram desta lista — o primeiro só vale nas confirmações, os dois últimos viram espaço/')
+    for (const ch of proibidos) {
+      expect(respostaCurtaPermitida(`pode o da Emily${ch}`), JSON.stringify(ch)).toBe(false);
+      for (const f of [`pode só o da Emily${ch}`, `pode o da Emily${ch}`, `o da Emily pode${ch}`, `pode o da Emily${ch}por favor`]) {
+        expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+        expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      }
+      for (const f of [`Emily Victoria${ch}`, `1 Emily${ch}`, `${ch}Maria Dayane`]) expect(lerNomeDeCliente(f), JSON.stringify(f)).toBeNull();
+    }
+    // o que é permitido continua lendo (acento composto e decomposto, pontuação da lista)
+    expect(lerConfirmacaoNomeada("o da Emily pode!")).toMatchObject({ referencia: ["emily"] });
+    expect(lerConfirmacaoNomeada("pode o da Le\u0301a")).toMatchObject({ referencia: ["lea"] });
+    // portão final: marca combinante só logo depois de letra e só acento do português — tachado (U+0336) e marca solta recusam
+    for (const f of ["p\u0336o\u0336d\u0336e\u0336 o da Emily", "pode o da E\u0336mily", "pode o da Emily \u0300", "\u0301pode o da Emily", "pode o da Emily\u0301\u0301\u0301", "pode o da Emily\u0338", "pode o da Emily\u20E3"]) {
+      expect(respostaCurtaPermitida(f), JSON.stringify(f)).toBe(false);
+      expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+    }
+    expect(lerNomeDeCliente("E\u0336mily Victoria")).toBeNull();
+    expect(lerConfirmacaoNomeada("pode o da Conceic\u0327a\u0303o")).toMatchObject({ referencia: ["conceicao"] });
+    // parênteses são pontuação permitida (viram espaço na normalização): "(por favor)" no fim é cortesia como "por favor"
+    expect(lerConfirmacaoNomeadaSemCortesia("pode o da Emily (por favor)")).toMatchObject({ referencia: ["emily"] });
+    expect(lerNomeDeCliente("Emily Victoria")).not.toBeNull();
+    expect(lerNomeDeCliente("é da Emily")).not.toBeNull();
+    // hora continua recusada
+    for (const f of ["pode o da Emily às 18:00", "pode só o da Emily 18:00, por favor"]) {
+      expect(lerConfirmacaoNomeada(f), f).toBeNull();
+      expect(lerConfirmacaoNomeadaSemCortesia(f), f).toBeNull();
+    }
+    // a tabela das frases que confirmam continua toda verde
+    for (const [f, esperado] of PASSAM) expect(lerConfirmacaoNomeadaSemCortesia(f), f).toMatchObject(esperado);
+  });
+
+  it("re-revisão (webhook): \"pode só o da Emily‽\" não grava; \"Emily Victoria？\" não liga o grupo", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    roteiro.push(() => texto("Quer que eu anote?"));
+    await dono("pode só o da Emily\u203D");
+    expect(await anotacoes()).toEqual([]);
+    await grupo({ codigo: "KHMN", nome: "CASA NOVA" });
+    await dono("grupo KHMN 1");
+    roteiro.push(() => texto("De qual cliente?"));
+    await dono("Emily Victoria\uFF1F");
+    expect((await grupoPorCodigo("KHMN")).lead_id).toBeNull();
+    await dono("Emily Victoria");
+    expect((await grupoPorCodigo("KHMN")).lead_id).toBe(EMILY);
+  });
+
+  it("ajuste (01/12): emoji afirmativo, NBSP e aspas tipográficas viram espaço/ASCII — conjunto fechado; o resto continua recusando", async () => {
+    const PASSAM_EMOJI: Array<[string, (t: string) => unknown, Record<string, unknown>]> = [
+      ["pode o da Emily \u{1F44D}", lerConfirmacaoNomeada, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily\u{1F44D}\u{1F3FD}", lerConfirmacaoNomeada, { tipo: "sim", referencia: ["emily"] }],
+      ["pode só o da Emily \u{1F44D}\u{1F3FD}", lerConfirmacaoNomeadaSemCortesia, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily, por favor \u{1F64F}", lerConfirmacaoNomeadaSemCortesia, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily \u2705", lerConfirmacaoNomeada, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily \u2714\uFE0F", lerConfirmacaoNomeada, { tipo: "sim" }],
+      ["pode o da Emily \u{1F44C}\u{1F642}\u{1F60A}\u{1F609}", lerConfirmacaoNomeada, { tipo: "sim" }],
+      ["confirmo o da Emily \u{1F44D}", lerConfirmacaoNomeada, { tipo: "confirmo" }],
+      ["pode\u00A0o da Emily", lerConfirmacaoNomeada, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily\u202Fpor favor", lerConfirmacaoNomeadaSemCortesia, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da \u201CEmily\u201D", lerConfirmacaoNomeada, { tipo: "sim", referencia: ["emily"] }],
+      ["pode o da Emily d\u2019Avila", lerConfirmacaoNomeada, { tipo: "sim" }],
+    ];
+    for (const [f, ler, esperado] of PASSAM_EMOJI) expect(ler(f), JSON.stringify(f)).toMatchObject(esperado);
+    // o emoji vira espaço: não troca "pode" por "confirmo" nem é palavra que confirma
+    expect(lerConfirmacaoNomeada("pode o da Emily \u2705")).toMatchObject({ tipo: "sim" });
+    const RECUSAM_EMOJI = ["pode o da Emily \u2753", "pode o da Emily \u2754", "pode o da Emily \u{1F914}", "pode o da Emily \u{1F615}", "pode o da Emily \u{1F937}",
+      "pode o da Emily \u2049", "pode o da Emily \u203C", "pode o da Emily \u{1F44D}\u2753", "pode o da Emily \u{1F600}", "pode o da Emily \u{1F525}",
+      "\u{1F44D}", "\u{1F44D}\u{1F44D}", "o da Emily \u{1F44D}", "Emily \u{1F44D}", "pode o da Emily \uFE0F", "pode o da Emily \u{1F3FD}",
+      "pode o da Emily\u200B", "pode o da Emily\u200C", "pode o da Emily\u200D\u{1F44D}", "pode o da Emily\uFEFF", "pode o da Emily\t", "pode o da Emily 10/12",
+      "pode o da Emily \u{1F44D} amanhã", "pode o da Emily \u{1F44D} não"];
+    for (const f of RECUSAM_EMOJI) {
+      expect(lerConfirmacaoNomeada(f), JSON.stringify(f)).toBeNull();
+      expect(lerConfirmacaoNomeadaSemCortesia(f), JSON.stringify(f)).toBeNull();
+      expect(lerNomeDeCliente(f), JSON.stringify(f)).toBeNull();
+    }
+    // nome de cliente: emoji recusa (lado seguro); NBSP e aspas tipográficas valem
+    expect(lerNomeDeCliente("Emily Victoria \u{1F44D}")).toBeNull();
+    expect(lerNomeDeCliente("Emily\u00A0Victoria")).not.toBeNull();
+    // webhook: "pode o da Emily 👍" grava; "pode o da Emily 🤔" não
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    roteiro.push(() => texto("Quer que eu anote?"));
+    await dono("pode o da Emily \u{1F914}");
+    expect(await anotacoes()).toEqual([]);
+    await dono("pode o da Emily \u{1F44D}");
+    expect(await anotacoes()).toEqual([{ lead_id: EMILY, description: "ela mandou o RG" }]);
+  });
+
+  it("webhook: com anexo (imagem com legenda) a cortesia não confirma", async () => {
+    await anotar("Emily", EMILY, "ela mandou o RG");
+    roteiro.push(() => texto("Recebi a imagem."));
+    await dono("pode o da Emily, por favor", { imagem: true });
+    expect(await anotacoes()).toEqual([]);
   });
 });

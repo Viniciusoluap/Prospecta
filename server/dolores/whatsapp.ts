@@ -60,7 +60,7 @@ import { ALFABETO_CODIGO } from "../../shared/dolores/fila.js";
 import { ALFABETO_CODIGO_GRUPO } from "../../shared/dolores/grupos-tipo.js";
 import type { ReferenciaConversa } from "../../drizzle/schema-dolores-conversa.js";
 import { FRASE_ERRO_CONFIRMACAO, lerConfirmacao } from "../../shared/dolores/confirmacao.js";
-import { ehPedidoDeDesfazer, lerConfirmacaoNomeada, lerNomeDeCliente, linhaDoFeito } from "../../shared/dolores/ordem-direta.js";
+import { ehPedidoDeDesfazer, lerConfirmacaoNomeada, lerConfirmacaoNomeadaSemCortesia, lerNomeDeCliente, linhaDoFeito } from "../../shared/dolores/ordem-direta.js";
 import { comoDesfazerAUltima } from "./ordem-direta.js";
 import { enviarAlertasPendentes } from "./operacao-gasto.js";
 import { abrirPendencia, cancelarPendencia, marcarForaDeOrdem, marcarPerguntaEnviada, tratarConfirmacao, tratarConfirmacaoNomeada } from "./pendencia.js";
@@ -595,10 +595,14 @@ async function tratarComando(cfg: DoloresWhatsappConfig, msg: { id: number; nume
   }
   // EPIC-025 E11 — a resposta que NOMEIA o que ele confirma ("o grupo da Emily pode", "pode todos"), por CÓDIGO: só os itens que
   // esperam a resposta dele e cuja pergunta ele já recebeu; o nome aponta UM item (empate → segue o caminho comum). Não chama a IA.
-  const nomeada = msg.temMidia ? null : lerConfirmacaoNomeada(msg.texto);
-  if (nomeada) {
+  // E11 (cortesia, 30/11): primeiro a leitura comum (com todas as palavras); só se ela não confirmar nada, a leitura sem a cortesia
+  // ("por favor", "obrigado") e sem a restrição "só o da …" — as duas passam pelas mesmas travas e pela mesma conferência final
+  const leituras = msg.temMidia ? [] : [lerConfirmacaoNomeada(msg.texto), lerConfirmacaoNomeadaSemCortesia(msg.texto)].filter((l): l is NonNullable<typeof l> => !!l);
+  for (const nomeada of leituras) {
     const r = await tratarConfirmacaoNomeada(nomeada, { mensagemId: msg.id, enviadaEm: msg.enviadaEm, agora: deps.agora(), autor, prazoFinal: prazoFinal - FOLGA_FINAL_MS, relogio: deps.ms })
-      .catch(e => { console.error("[dolores/whatsapp] falha na confirmação nomeada", erroCurto(e)); return null; });
+      .catch(e => { console.error("[dolores/whatsapp] falha na confirmação nomeada", erroCurto(e)); return "falhou" as const; });
+    // falha no meio: não tenta a segunda leitura (lado seguro: nada é repetido; segue o caminho comum)
+    if (r === "falhou") break;
     if (r) {
       await responderAoDono(cfg, msg.numero, r.texto, { mensagemId: msg.id, autor, resumo: { confirmacaoNomeada: nomeada.tipo, todos: nomeada.todos, situacao: r.situacao }, prazoFinal, pendenciaId: r.pendenciaId, memoria: { codigos: r.codigos } });
       await atualizarMensagem(msg.id, { situacao: r.situacao === "erro" ? "erro" : "respondida", motivo: `resposta nomeada à proposta: ${r.situacao}`, respondidaEm: deps.agora() });

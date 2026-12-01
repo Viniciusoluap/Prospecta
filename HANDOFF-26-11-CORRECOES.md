@@ -177,3 +177,12 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **Diferenças mantidas de propósito (decisão do dono para alinhar):** com dados faltando, a planilha mostra "PRAZO EXTRAPOLADO" e datas de
   1900 pelas fórmulas do modelo da CAIXA; o PDF mostra vazio/"pendente".
 - **Testes (a):** pci-lote3 (24), pls-fiel-pci (13), caixa-medicao (17), medicao-e-restos-do-cache (20) e `tsc` OK.
+
+## 01/12 — PR #351 publicado (medição com o cache recalculado e restos do Excel) [EPIC-030 S-5]
+
+- Mesclado na `main` em squash. Portão de QA: PASS no head `14550b4` (21 suítes, `tsc` limpo, 9 cenários no modelo oficial). Codex: "Completed" sem achados no mesmo head (o P2 de AF/AJ foi corrigido e a conversa resolvida).
+- Sem migração.
+- **Diferença mantida de propósito (decisão do dono pendente):** com dados faltando (sem data de contratação, ou repactuação sem etapas), a planilha mostra "PRAZO EXTRAPOLADO"/datas de 1900 pelas fórmulas do modelo da CAIXA; o PDF mostra situação vazia/"pendente" (Lote 03, "nunca inventa").
+- **(c) pendente em produção:** abrir a PCI e a PLS no Excel real (sem "reparo"), no iPad e conferir na CAIXA.
+- **Frentes ainda abertas (só nesta máquina, sem push):** Dolores — ramo local `fix-dolores-confirmacao` (`e252aa6`, `fc598b5`), em portão de segurança; Drive — ramo local `fix-drive-fora-do-registro` (`0ffd398`, `0aaa190` + correção da fila em andamento), migração 0176 aditiva ainda NÃO aplicada; `PROJETOS_NOME_DRIVE_ESCREVER` segue desligada.
+- **Próximo passo:** levar a Dolores ao ramo de trabalho → PR → Codex → publicar; depois o Drive (aplicar a 0176 no Neon antes do deploy) e só então ligar a escrita.

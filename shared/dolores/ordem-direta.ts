@@ -175,6 +175,32 @@ export function tipoDitoPeloDono(tipo: string, textoDoDono: string | null | unde
 // ── Confirmação nomeada: "o grupo da Emily pode", "pode o da Maria Dayane", "pode todos" ──
 
 export const MAX_CARACTERES_CONFIRMACAO_NOMEADA = 80;
+/**
+ * Re-revisão do portão da cortesia (01/12) — LISTA PERMITIDA (nunca lista de bloqueio) das leituras de resposta curta do dono
+ * (`lerConfirmacaoNomeada`, `lerConfirmacaoNomeadaSemCortesia`, `lerNomeDeCliente`). Sobre o texto CRU: só letras latinas (com
+ * acento, composto ou como marca combinante), dígitos, espaço comum (U+0020) e `. , ; : ! ' " ( ) -`. Qualquer outro caractere —
+ * interrogação de qualquer alfabeto (? ？ ¿ ؟ ‽ ⁇ ⁈ ⁉ ﹖ ︖ ⸮ ; grego…), quebra de linha de qualquer tipo, tabulação, NBSP, invisível,
+ * emoji (inclusive ❓ e 🤔, que podem ser dúvida), outro alfabeto — recusa: a mensagem segue o caminho comum (o "pode" da proposta).
+ * Faixas explícitas (sem `\p{…}`).
+ */
+// Portão final (01/12): a marca combinante só vale LOGO DEPOIS de uma letra e só os acentos do português
+// (grave, agudo, circunflexo, til, trema, cedilha). Tachado combinante (U+0336) e marca solta recusam.
+const RESPOSTA_CURTA_PERMITIDA = /^(?:[A-Za-zÀ-ÖØ-öø-ſ][̀-̧̃̈]{0,2}|[0-9 .,;:!'"()-])*$/;
+/**
+ * Ajuste de usabilidade (01/12): conjunto FECHADO de caracteres inofensivos tratados como espaço/ASCII ANTES da lista permitida.
+ * Emoji afirmativo/cortesia (só nas confirmações): 👍 (com ou sem tom de pele U+1F3FB–1F3FF), 👌, ✅, ✔, 🙏, 🙂, 😊, 😉 — o seletor U+FE0F
+ * só quando segue um deles. Sempre: NBSP e U+202F → espaço; ’ ‘ → '; “ ” → ". Todo o resto (❓ ❔ 🤔 😕 🤷 ⁉ ‼, outro emoji, tabulação,
+ * zero-width…) continua recusando. O emoji vira ESPAÇO: nunca é palavra de confirmação nem troca "pode" por "confirmo".
+ * Pares substitutos explícitos (sem a flag `u`).
+ */
+const EMOJI_AFIRMATIVO = /(?:\uD83D\uDC4D(?:\uD83C[\uDFFB-\uDFFF])?|\uD83D\uDC4C|\u2705|\u2714|\uD83D\uDE4F|\uD83D\uDE42|\uD83D\uDE0A|\uD83D\uDE09)\uFE0F?/g;
+export function respostaCurtaPermitida(texto: string | null | undefined, opcoes: { emojiAfirmativo?: boolean } = {}): boolean {
+  // sobre o texto CRU, sem normalizar: o NFC transformaria U+037E (interrogação grega) em ";" (equivalência canônica)
+  let t = String(texto ?? "");
+  if (opcoes.emojiAfirmativo) t = t.replace(EMOJI_AFIRMATIVO, " ");
+  t = t.replace(/[\u00A0\u202F]/g, " ").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, "\"");
+  return t.trim().length > 0 && RESPOSTA_CURTA_PERMITIDA.test(t);
+}
 const AFIRMA = new Set(["pode", "sim", "ok", "confirmo", "faz", "faca", "manda"]);
 /** Palavras que só ligam a frase ("o grupo da …") — saem da referência. */
 const LIGACAO = new Set(["o", "a", "os", "as", "do", "da", "de", "dos", "das", "e", "grupo", "grupos", "isso", "esse", "essa", "tambem", "ai", "la", "eu", "ja", "so", "somente", "apenas"]);
@@ -193,7 +219,10 @@ const VERBO_DE_ORDEM: ReadonlySet<string> = new Set(["ignorar", "ignora", "ignor
 export type EntidadeNomeada = "grupo" | "tarefa" | "anotacao" | "lembranca" | "aviso";
 export type ConfirmacaoNomeada = { tipo: "sim" | "confirmo"; todos: boolean; referencia: string[]; entidade?: EntidadeNomeada;
   /** Codex #341 (10ª passada): TODAS as palavras da referência, inclusive as curtas ("Lu", "Jr", "12") — a conferência final exige todas */
-  todas?: string[] };
+  todas?: string[];
+  /** E11 (cortesia, 30/11): palavras de cortesia/restrição RETIRADAS por `lerConfirmacaoNomeadaSemCortesia`. Se alguma delas fizer parte
+   *  da identidade de um item mostrado, a identidade ganha: o servidor não confirma por esta leitura. */
+  cortesia?: string[] };
 /** Codex #341 (P2): a coisa que ele nomeou na confirmação ("o GRUPO da Emily pode") restringe os itens que ela pode confirmar. */
 const ENTIDADE_DA_PALAVRA: Readonly<Record<string, EntidadeNomeada>> = { grupo: "grupo", grupos: "grupo", tarefa: "tarefa", tarefas: "tarefa", anotacao: "anotacao", anotacoes: "anotacao",
   nota: "anotacao", lembranca: "lembranca", lembrancas: "lembranca", memoria: "lembranca", aviso: "aviso", avisos: "aviso" };
@@ -213,7 +242,7 @@ export function funcaoDaEntidade(funcao: string, entidade: EntidadeNomeada): boo
  */
 export function lerConfirmacaoNomeada(texto: string | null | undefined): ConfirmacaoNomeada | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || /[\r\n?]/.test(bruto)) return null;
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto, { emojiAfirmativo: true })) return null;
   const n = normalizarNome(bruto);
   if (VERBO_NOVO.test(n)) return null;
   const ps = n.split(" ").filter(Boolean);
@@ -254,13 +283,66 @@ export function lerConfirmacaoNomeada(texto: string | null | undefined): Confirm
 }
 
 /**
+ * E11 (cortesia, 30/11/2026) — lista FECHADA de expressões de cortesia, retiradas como EXPRESSÃO INTEIRA e só nas PONTAS da frase
+ * ("pode o da Emily, por favor"). Um "por" solto nunca sai ("pode o da Emily por enquanto" continua recusando). "ok" não está aqui:
+ * já é palavra que confirma (AFIRMA). "tá" sozinho só sai no FIM.
+ */
+const CORTESIA_NAS_PONTAS: ReadonlyArray<readonly string[]> = [["por", "favor"], ["por", "gentileza"], ["ta", "bom"], ["pfv"], ["pf"], ["obrigado"], ["obrigada"], ["valeu"]];
+const CORTESIA_SO_NO_FIM: ReadonlyArray<readonly string[]> = [["ta"]];
+/** Restrição que repete o que a confirmação pelo nome já faz ("pode SÓ o da Emily" = só o item da Emily). */
+const RESTRICAO_DO_ALVO: ReadonlySet<string> = new Set(["so", "somente", "apenas"]);
+/** O que pode vir logo depois da restrição: o começo do alvo nomeado ("só O da…", "só DA Emily"). */
+const INICIO_DO_ALVO: ReadonlySet<string> = new Set(["o", "a", "do", "da", "de"]);
+const MAX_CORTESIAS = 3;
+/** As únicas palavras que confirmam junto com a restrição (nunca sim/ok/faz/manda). */
+const CONFIRMA_COM_RESTRICAO: ReadonlySet<string> = new Set(["pode", "confirmo"]);
+const comeca = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[i] === p);
+const termina = (ps: readonly string[], e: readonly string[]) => e.length <= ps.length && e.every((p, i) => ps[ps.length - e.length + i] === p);
+
+/**
+ * E11 (cortesia) — a mesma `lerConfirmacaoNomeada`, depois de retirar (1) cortesia da lista fechada nas pontas e (2) UMA restrição
+ * "só/somente/apenas" logo antes do alvo ("pode só o da Emily", "só o da Emily pode"). Nada mais muda: o texto que sobra passa por
+ * TODAS as travas de `lerConfirmacaoNomeada` (negação, exclusão, condição, tempo, verbo de ordem, tipo), e a conferência final do
+ * servidor (toda palavra restante na identidade do item, um item só) segue igual. Sem nada retirado → null (a leitura comum basta).
+ * Restrição com "todos" → null. Quem chama tenta PRIMEIRO a leitura comum; esta só vale se aquela não confirmou nada.
+ */
+export function lerConfirmacaoNomeadaSemCortesia(texto: string | null | undefined): ConfirmacaoNomeada | null {
+  const bruto = String(texto ?? "");
+  if (!bruto.trim() || bruto.length > MAX_CARACTERES_CONFIRMACAO_NOMEADA || !respostaCurtaPermitida(bruto, { emojiAfirmativo: true }) || /\d[:/]\d/.test(bruto)) return null;
+  let ps = normalizarNome(bruto).split(" ").filter(Boolean);
+  const retiradas: string[] = [];
+  for (let volta = 0; volta < MAX_CORTESIAS; volta++) {
+    const noFim = [...CORTESIA_NAS_PONTAS, ...CORTESIA_SO_NO_FIM].find(e => termina(ps, e) && ps.length > e.length);
+    if (noFim) { retiradas.push(...noFim); ps = ps.slice(0, ps.length - noFim.length); continue; }
+    const noInicio = CORTESIA_NAS_PONTAS.find(e => comeca(ps, e) && ps.length > e.length);
+    if (noInicio) { retiradas.push(...noInicio); ps = ps.slice(noInicio.length); continue; }
+    break;
+  }
+  // restrição: "pode só o da …" (logo depois da palavra que confirma) ou "só o da … pode" (no começo, com a confirmação no fim)
+  let restricao = false;
+  // Portão de segurança (cortesia, LOW 1): só com "pode"/"confirmo" — "só a Emily, ok/sim/faz/manda" não é confirmação
+  const posicao = CONFIRMA_COM_RESTRICAO.has(ps[0] ?? "") && RESTRICAO_DO_ALVO.has(ps[1] ?? "") ? 1
+    : RESTRICAO_DO_ALVO.has(ps[0] ?? "") && CONFIRMA_COM_RESTRICAO.has(ps[ps.length - 1] ?? "") ? 0 : -1;
+  if (posicao >= 0 && INICIO_DO_ALVO.has(ps[posicao + 1] ?? "")) {
+    retiradas.push(ps[posicao]);
+    ps = [...ps.slice(0, posicao), ...ps.slice(posicao + 1)];
+    restricao = true;
+  }
+  if (!retiradas.length) return null;
+  const c = lerConfirmacaoNomeada(ps.join(" "));
+  if (!c || (restricao && c.todos)) return null;
+  return { ...c, cortesia: retiradas };
+}
+
+/**
  * A resposta do dono a "de qual cliente é?" só com o NOME ("Maria dayane", "1 Maria Dayane", "é da Emily"). Uma linha, até 60
  * caracteres, até 6 palavras, sem "?", sem verbo de ação, sem número além da opção no começo. Devolve as palavras do nome e o tipo
  * (2 no começo = pós-atendimento). Quem confere se é UM cliente é o servidor.
  */
 export function lerNomeDeCliente(texto: string | null | undefined): { palavras: string[]; todas: string[]; tipo: "cliente" | "pos_atendimento" } | null {
   const bruto = String(texto ?? "");
-  if (!bruto.trim() || bruto.length > 60 || /[\r\n?]/.test(bruto)) return null;
+  // nome de cliente: sem emoji (lado seguro — o emoji não ajuda a dizer quem é)
+  if (!bruto.trim() || bruto.length > 60 || !respostaCurtaPermitida(bruto)) return null;
   let ps = normalizarNome(bruto).split(" ").filter(Boolean);
   let tipo: "cliente" | "pos_atendimento" = "cliente";
   if (ps[0] === "1" || ps[0] === "2") { tipo = ps[0] === "2" ? "pos_atendimento" : "cliente"; ps = ps.slice(1); }
