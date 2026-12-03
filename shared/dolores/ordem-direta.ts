@@ -185,7 +185,7 @@ export const MAX_CARACTERES_CONFIRMACAO_NOMEADA = 80;
  */
 // Portão final (01/12): a marca combinante só vale LOGO DEPOIS de uma letra e só os acentos do português
 // (grave, agudo, circunflexo, til, trema, cedilha). Tachado combinante (U+0336) e marca solta recusam.
-const RESPOSTA_CURTA_PERMITIDA = /^(?:[A-Za-zÀ-ÖØ-öø-ſ][̀-̧̃̈]{0,2}|[0-9 .,;:!'"()-])*$/;
+const RESPOSTA_CURTA_PERMITIDA = /^(?:[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u017F][\u0300-\u0303\u0308\u0327]{0,2}|[0-9 .,;:!'"()-])*$/;
 /**
  * Ajuste de usabilidade (01/12): conjunto FECHADO de caracteres inofensivos tratados como espaço/ASCII ANTES da lista permitida.
  * Emoji afirmativo/cortesia (só nas confirmações): 👍 (com ou sem tom de pele U+1F3FB–1F3FF), 👌, ✅, ✔, 🙏, 🙂, 😊, 😉 — o seletor U+FE0F

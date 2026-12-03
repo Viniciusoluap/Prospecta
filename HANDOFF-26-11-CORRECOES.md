@@ -231,3 +231,13 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **Esperado:** 1ª rodada depois da publicação adota (até 10 linhas novas `substituted`); a rodada seguinte renomeia. Rodadas diárias às 18, 19, 20, 21 e 22h UTC.
 - **(c) pendente em produção:** conferir as duas rodadas; o dono olhar os nomes na pasta do Drive.
 - **Como desfazer:** `docs/stories/epics/epic-031-projetos-entregue-e-nomes/S-2-renomear-no-drive.md`, seção "Como desfazer".
+
+## 03/12 — Drive: adoção e renomeação concluídas em produção (conferido no Neon, só contagens)
+
+- **01/12 19h UTC:** 10 arquivos adotados (`adopted_from_list_at`); os registrados começaram a ser renomeados.
+- **01/12 20h–21h UTC:** renomeação concluída. Hoje: 20 linhas em `project_documents`; **19 com `drive_renamed_at`** (8 `active`, 1 `substituted` antiga, 10 adotadas), todas com `drive_patch_attempted = true`, `drive_name_before` guardado (origem `drive`), 0 falhas, 0 erros; a única sem renomear é a linha `deleted`. `project_document_adoption_attempts` vazia (nenhuma tentativa falhou).
+- **Atenção para quem conferir:** o indicador de sucesso é `drive_renamed_at`. `drive_name_applied` só é preenchida no caso especial em que o alvo muda depois de um PATCH — ficar nula é o normal.
+- `PROJETOS_NOME_DRIVE_ESCREVER=1` segue ligada (arquivos antigos novos que aparecerem na lista serão adotados e renomeados nas rodadas seguintes).
+- **(c) pendente:** o dono olhar os nomes nas pastas do Drive dos projetos 5, 7 e 14.
+- **Frentes do pedido de 30/11 (7 itens): todas publicadas** — #350, #351, #352, #353 (+ #354 docs). Sem PR aberto.
+- **Decisões do dono ainda abertas:** PDF da medição com dados faltando (vazio × "PRAZO EXTRAPOLADO"); "valor do imóvel" acompanhar o total de produção; "em todas as opções" inclui "Por m²".
