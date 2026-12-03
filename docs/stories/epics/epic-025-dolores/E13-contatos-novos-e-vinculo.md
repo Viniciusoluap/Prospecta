@@ -1,0 +1,108 @@
+# E13 — Contatos novos e vínculo do telefone por nome completo + CPF
+
+**Status:** InReview · **Epic:** EPIC-025 (Dolores) · **Data:** 03/12/2026
+
+## Contexto
+
+Pela regra de 20/11 (E9), quem escreve para o número da empresa é roteado por código: cliente cadastrado (telefone de UM lead) →
+a Dolores responde sobre o caso dele; número desconhecido → só a saudação fixa da campanha ativa; o resto → Central. Dois casos
+reais ficaram sem resposta: uma cliente cujo lead no CRM não tinha telefone escreveu e ninguém respondeu; um número novo escreveu
+"Bom dia" e ninguém respondeu.
+
+## Pedido do dono (03/12/2026)
+
+> "A reação que eu queria que ela tivesse é que ela identificasse o cliente por exemplo a Karine, confirmasse os dados da Karine
+> como nome completo e após confirmar vinculava o telefone dela [e] o cliente continua com o atendimento. Em relação a contatos
+> novos ela deveria atender também normalmente, não diretamente pra campanha, mas atender de forma bem humanizada e [se]
+> identificar que é um cliente da campanha manda as informações da campanha; não segue o atendimento até direcionar para mim
+> depois que ler todas as informações necessárias ou resolver algo que ela consiga resolver."
+
+## Decisões do dono (não perguntar de novo)
+
+1. Identidade de quem diz já ser cliente: **nome completo + CPF**, conferidos POR CÓDIGO com o CRM (`leads.name`, `leads.cpf`,
+   só leads não excluídos). Só vincula se bater com exatamente UM lead. Depois de 3 tentativas erradas do mesmo número (janela
+   de 24 h), para de tentar e avisa o dono.
+2. Se o lead já tem OUTRO telefone: **troca pelo novo**. O telefone anterior fica num registro auditável (para desfazer) e o dono
+   é avisado no WhatsApp a cada vínculo ou troca.
+3. Contato novo: colher **nome completo, o que procura, cidade/bairro, faixa de renda e se tem FGTS**; criar o lead no CRM com o
+   telefone do número (origem "WhatsApp (Dolores)"); depois passar ao dono com um resumo no WhatsApp dele.
+4. Gasto: **junto com a fatia de clientes (10%)**, sem linha nova de porcentagem; teto próprio por número por dia (spam).
+
+## Critérios de aceite
+
+- [x] Interruptor próprio `novos_ligado` em `whatsapp_atendimento_config`, DESLIGADO por padrão (migração aditiva 0177), com
+      tetos `novos_teto_numero_dia` (15) e `novos_teto_global_dia` (150). Desligado → comportamento de hoje (só a saudação).
+- [x] Identidade por CÓDIGO, antes de qualquer IA: CPF lido do texto (DV válido, ou formato de CPF quando a mensagem fala em
+      "CPF"); leads não excluídos com o mesmo CPF (só dígitos); o nome completo do lead precisa estar no que a pessoa escreveu
+      (nesta mensagem ou nas últimas da conversa, sem acento/maiúsculas/espaços duplos). Exatamente UM → vincula.
+- [x] Vínculo: telefone gravado no lead (troca o anterior), registro em `dolores_vinculos_telefone` com o anterior, nota no
+      histórico do lead, auditoria (números mascarados), aviso ao dono ("Vinculei o número … ao cadastro de …; telefone anterior …;
+      registro de vínculo #N"). Daí em diante o número é "cliente" e segue `tratarAtendimento`; se a mesma mensagem tinha uma
+      pergunta ("…? "), ela já é respondida no mesmo turno.
+- [x] Não bateu (CPF inexistente, nome errado, CPF inválido, 2 cadastros, lead excluído): frase neutra fixa, sem dizer qual dado
+      errou e sem revelar nada do cadastro. 3ª tentativa errada em 24 h: frase final, conversa ASSUMIDA pela equipe, aviso ao dono;
+      novas tentativas na janela não são conferidas (nem se a conversa for devolvida).
+- [x] CPF fora de log, erro, auditoria, `dolores_atendimentos.pergunta`, estado do contato e Central (vira "[CPF informado]"); o
+      modelo nunca recebe o CPF (a conferência é antes da IA e a mensagem com CPF não vai ao modelo).
+- [x] Contato novo: a Dolores conversa (curta, natural, PT-BR) pelo laço fechado de sempre, com SÓ três ferramentas:
+      `anotar_dados_do_contato` (campos do próprio contato, zod estrito), `enviar_campanha` (texto e mídias FIXOS da campanha ativa,
+      pela saudação de sempre: uma vez por número por campanha) e `passar_para_equipe(motivo)`. Com os cinco dados, o CÓDIGO passa
+      para a equipe: cria o lead (se houver nome completo e o número ainda não for de cadastro nenhum), manda o resumo ao dono e deixa
+      a conversa ASSUMIDA (calada até a equipe devolver na Central).
+- [x] Saída ao contato novo por filtro próprio (sem valores, sequência de dígitos, links, promessas, prazos, aprovação); texto
+      recusado → frase fixa "A equipe já vai te responder por aqui."
+- [x] Respeita: silêncio depois de resposta da equipe, conversa assumida, pausa geral, tetos (por número/dia e total/dia), teto de
+      gasto da fatia de clientes (`reservarAtendimento`), modelo da função "dolores_cliente". IA bloqueada → saudação de sempre.
+      Falha ao registrar o consumo → `novos_ligado` desliga sozinho (falha fechada).
+- [x] Mensagem de grupo e do número do dono não entram neste atendimento; mensagem do contato nunca é comando; ferramenta fora do
+      conjunto ou argumento extra → recusada e auditada.
+- [x] Tela (Integrações › Dolores › "Atendimento pelo WhatsApp da empresa"): linha "Atender contatos novos" com Ligar/Desligar
+      (confirmação ao ligar) e os dois tetos no formulário de números que já existe. Só admin.
+
+## Limites (o que NÃO faz)
+
+- Não lê nada do CRM para o contato novo (nenhuma consulta de outro cadastro); antes do vínculo, nenhuma informação de caso.
+- Não fala de valores, prazos, aprovação; não agenda; não executa nada além de criar o lead do próprio contato e o vínculo conferido.
+- Lead sem CPF no CRM não é vinculado por aqui (vai para a equipe).
+- As respostas são a mensagens recebidas, como no atendimento a cliente: sem janela de horário. [AUTO-DECISION] "respeitar horário"
+  → sem trava de horário nas respostas (o caso real foi justamente ninguém responder); o horário comercial continua só nas
+  mensagens proativas (E10).
+- [AUTO-DECISION] `conferir_identidade` não é ferramenta da IA: a conferência roda por código ANTES da IA, para o CPF nunca ir ao
+  modelo (a IA só pede "nome completo e CPF").
+- [AUTO-DECISION] Com o interruptor ligado, o CPF que um número desconhecido digita fica mascarado também na Central (inclusive na
+  transcrição de áudio) — "nunca no histórico gravado".
+
+## Como desfazer um vínculo
+
+O aviso ao dono traz o número do registro (`#N`). No banco (Neon, SQL editor), trocando N:
+
+```sql
+UPDATE leads SET phone = coalesce(v.telefone_anterior, ''), updated_at = now()
+  FROM dolores_vinculos_telefone v WHERE v.id = N AND leads.id = v.lead_id AND v.desfeito_em IS NULL;
+UPDATE dolores_vinculos_telefone SET desfeito_em = now() WHERE id = N;
+```
+
+Depois, na Central, "Assumir (humano)" na conversa daquele número, se for o caso.
+
+## Migração
+
+`drizzle/0177_dolores_contatos_novos.sql` — só aditiva e idempotente (3 colunas em `whatsapp_atendimento_config`; tabelas
+`dolores_contatos_novos` e `dolores_vinculos_telefone`). **Aplicar antes (ou junto) da publicação**: sem as colunas novas, a
+leitura da configuração cai no padrão desligado (todo o atendimento pelo número da empresa fica desligado até migrar).
+
+## File List
+
+- `drizzle/0177_dolores_contatos_novos.sql` (novo)
+- `drizzle/schema-whatsapp-atendimento.ts` (colunas novas + duas tabelas)
+- `shared/dolores/contatos-novos.ts` (novo — regras puras: CPF, nome, frases, filtro de saída, resumo)
+- `server/dolores/contatos-novos.ts` (novo — `tratarContatoNovo`, identidade, vínculo, ferramentas, passagem para a equipe)
+- `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo")
+- `server/dolores/roteamento.ts` (padrão da configuração; tipo de envio "resposta_contato")
+- `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
+- `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
+- `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 22 testes)
+
+## Change Log
+
+- 03/12/2026 — implementação (@dev), testes automáticos verdes; aguarda portão de QA/segurança (@qa).

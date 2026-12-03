@@ -25,6 +25,10 @@ export const whatsappAtendimentoConfig = pgTable("whatsapp_atendimento_config", 
   avisoTetoGlobalDia: integer("aviso_teto_global_dia").default(50).notNull(),
   avisoLigacao: varchar("aviso_ligacao", { length: 500 }).default(AVISO_LIGACAO_PADRAO).notNull(),
   avisoAudio: varchar("aviso_audio", { length: 500 }).default(AVISO_AUDIO_PADRAO).notNull(),
+  // EPIC-025 E13 (migração 0177): atender contatos novos (DESLIGADO por padrão) e os tetos próprios (spam)
+  novosLigado: boolean("novos_ligado").default(false).notNull(),
+  novosTetoNumeroDia: integer("novos_teto_numero_dia").default(15).notNull(),
+  novosTetoGlobalDia: integer("novos_teto_global_dia").default(150).notNull(),
   atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).defaultNow().notNull(),
   atualizadoPor: integer("atualizado_por").references(() => users.id, { onDelete: "set null" }),
 });
@@ -178,3 +182,49 @@ export const whatsappLidNumeros = pgTable("whatsapp_lid_numeros", {
   origem: varchar("origem", { length: 16 }).default("aviso").notNull(),
   atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).defaultNow().notNull(),
 }, t => [primaryKey({ columns: [t.instancia, t.lid] })]);
+
+// ── EPIC-025 E13 (migração 0177_dolores_contatos_novos.sql): contatos novos e vínculo do telefone por nome completo + CPF ──
+
+export const SITUACOES_CONTATO_NOVO = ["conversando", "vinculado", "passado", "bloqueado"] as const;
+export type SituacaoContatoNovo = (typeof SITUACOES_CONTATO_NOVO)[number];
+
+/** Um por número (resumo HMAC). Guarda o que a Dolores colheu do contato novo e as tentativas de identificação (nunca o CPF). */
+export const doloresContatosNovos = pgTable("dolores_contatos_novos", {
+  id: serial("id").primaryKey(),
+  chaveNumero: varchar("chave_numero", { length: 32 }).notNull(),
+  remetente: varchar("remetente", { length: 30 }),
+  situacao: varchar("situacao", { length: 12 }).$type<SituacaoContatoNovo>().default("conversando").notNull(),
+  nome: varchar("nome", { length: 160 }),
+  interesse: varchar("interesse", { length: 20 }),
+  cidade: varchar("cidade", { length: 120 }),
+  renda: varchar("renda", { length: 60 }),
+  fgts: varchar("fgts", { length: 10 }),
+  leadId: integer("lead_id").references(() => leads.id, { onDelete: "set null" }),
+  tentativas: smallint("tentativas").default(0).notNull(),
+  tentativasDesde: timestamp("tentativas_desde", { withTimezone: true }),
+  campanhaId: integer("campanha_id"),
+  motivoPassagem: varchar("motivo_passagem", { length: 200 }),
+  passadoEm: timestamp("passado_em", { withTimezone: true }),
+  resumoEnviado: boolean("resumo_enviado"),
+  criadoEm: timestamp("criado_em", { withTimezone: true }).defaultNow().notNull(),
+  atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).defaultNow().notNull(),
+}, t => [uniqueIndex("dolores_contatos_novos_numero_uidx").on(t.chaveNumero)]);
+export type DoloresContatoNovo = typeof doloresContatosNovos.$inferSelect;
+
+/**
+ * Cada vínculo (ou troca) de telefone feito pela Dolores depois de conferir nome completo + CPF: o telefone ANTERIOR fica aqui para
+ * desfazer (decisão 2 do dono). Só no banco — nunca em log, auditoria ou tela de terceiros.
+ */
+export const doloresVinculosTelefone = pgTable("dolores_vinculos_telefone", {
+  id: serial("id").primaryKey(),
+  leadId: integer("lead_id").notNull().references(() => leads.id, { onDelete: "cascade" }),
+  chaveNumero: varchar("chave_numero", { length: 32 }).notNull(),
+  telefoneAnterior: varchar("telefone_anterior", { length: 20 }),
+  telefoneNovo: varchar("telefone_novo", { length: 20 }).notNull(),
+  origem: varchar("origem", { length: 24 }).default("dolores_contato_novo").notNull(),
+  avisoEnviado: boolean("aviso_enviado"),
+  criadoEm: timestamp("criado_em", { withTimezone: true }).defaultNow().notNull(),
+  desfeitoEm: timestamp("desfeito_em", { withTimezone: true }),
+  desfeitoPor: integer("desfeito_por").references(() => users.id, { onDelete: "set null" }),
+}, t => [index("dolores_vinculos_telefone_lead_idx").on(t.leadId)]);
+export type DoloresVinculoTelefone = typeof doloresVinculosTelefone.$inferSelect;

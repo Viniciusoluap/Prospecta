@@ -52,6 +52,8 @@ import {
   reivindicarRoteamento, textoDaEntrada, tratarPropria, type Remetente,
 } from "./roteamento.js";
 import { tratarAtendimento } from "./atendimento.js";
+import { tratarContatoNovo } from "./contatos-novos.js";
+import { mascararCpfsNoTexto, temCpfNoTexto } from "../../shared/dolores/contatos-novos.js";
 import { transcreverAudio } from "./transcricao.js";
 import { esquecerConversa, gravarNaConversa, lerJanela, referenciaDoGrupo } from "./memoria.js";
 import { blocoParaConversaDoDono } from "./memoria-longa.js";
@@ -937,7 +939,7 @@ export function esquecerEstranhasVistas() { estranhasVistas.clear(); }
 
 type Direta = Extract<ItemRoteado, { tipo: "direta" }>;
 /** O que fica para DEPOIS dos itens do dono no mesmo aviso (chama IA ou serviço externo). */
-type PendenteDoAviso = { tipo: "cliente" | "audio" | "colaborador"; item: Direta; quem: Remetente; centralId: number | null; nome: string | null };
+type PendenteDoAviso = { tipo: "cliente" | "audio" | "colaborador" | "novo"; item: Direta; quem: Remetente; centralId: number | null; nome: string | null };
 
 /**
  * Mensagem direta de quem NÃO é o dono. Nunca é comando. Reivindicada uma vez (reentrega não duplica nada); entra na Central pela
@@ -968,18 +970,24 @@ async function tratarTerceiro(cfg: DoloresWhatsappConfig, bruto: unknown, d: Dir
   const nome = typeof (bruto as { pushName?: unknown })?.pushName === "string" ? String((bruto as { pushName: string }).pushName).slice(0, 120) : null;
   // EPIC-026 C2: o aviso trouxe o "@lid" E o número — guarda o par (e a conversa sem número desse "@lid", se houver, ganha o número)
   if (d.lid) await lembrarNumeroDoLid({ instancia: cfg.instancia!, lid: d.lid, numero: d.numero, origem: "aviso", connectionId: conn?.id ?? null });
+  // EPIC-025 E13: com "Atender contatos novos" ligado, o CPF que um número desconhecido digita não fica na Central ("[CPF informado]")
+  const config = await lerConfigAtendimento();
+  const novos = rota.categoria === "desconhecido" && config.novosLigado;
+  const semCpf = novos && temCpfNoTexto(d.texto) ? { mensagem: mascararCpfsNoTexto(d.texto) } : {};
   if (conn) {
     // EPIC-026 C2: o número conferido vai junto — com endereço "@lid" a gravação sozinha descartava a mensagem sem registro
-    try { centralId = (await gravarEntradaNaCentral(conn, bruto, { leadsCandidatos: quem.candidatos, numero: d.numero })).id; }
+    try { centralId = (await gravarEntradaNaCentral(conn, bruto, { leadsCandidatos: quem.candidatos, numero: d.numero, ...semCpf })).id; }
     catch (e) { console.error("[dolores/whatsapp] falha ao gravar a mensagem na Central", erroCurto(e)); r.push("central-erro"); }
   } else r.push("central-sem-conexao");
   if (mensagemAntiga(d.enviadaEm, deps.agora())) { r.push("antiga"); return r; }
   if (!conn) return r;
-  const config = await lerConfigAtendimento();
-  if (rota.saudacao) r.push(await enviarSaudacao({ cfg, conn, numero: d.numero, prazoFinal: ctx.prazoFinal, autor: ctx.autor, config })
+  // EPIC-025 E13: com "Atender contatos novos" ligado, o texto (ou o áudio transcrito) do desconhecido vai à Dolores; a saudação fixa
+  // só sai quando não há o que conversar (mídia sem texto). Desligado: a saudação de sempre.
+  if (rota.saudacao && (!novos || (!d.texto && !ehSoAudio(d)))) r.push(await enviarSaudacao({ cfg, conn, numero: d.numero, prazoFinal: ctx.prazoFinal, autor: ctx.autor, config })
     .catch(e => { console.error("[dolores/whatsapp] falha na saudação", erroCurto(e)); return "saudacao-erro"; }));
   if (ehSoAudio(d) && (rota.categoria === "cliente" || rota.categoria === "desconhecido")) ctx.pendentes.push({ tipo: "audio", item: d, quem, centralId, nome });
   else if (rota.dolores && d.texto && quem.leadId) ctx.pendentes.push({ tipo: "cliente", item: d, quem, centralId, nome });
+  else if (novos && d.texto) ctx.pendentes.push({ tipo: "novo", item: d, quem, centralId, nome });
   // EPIC-025 E10: usuário do sistema (colaborador) respondendo a uma cobrança: registrada e encaminhada ao dono, nunca comando
   else if (quem.categoria === "usuario" && d.texto) ctx.pendentes.push({ tipo: "colaborador", item: d, quem, centralId, nome });
   return r;
@@ -1065,6 +1073,11 @@ async function tratarPendente(cfg: DoloresWhatsappConfig, p: PendenteDoAviso, ct
     externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, leadId: p.quem.leadId!, nome: p.nome,
   }, { autor: ctx.autor, prazoFinal: ctx.prazoFinal, ms: deps.ms, obterCredencial: credencialDoAtendimento });
   if (p.tipo === "cliente") return [await atender(p.item.texto, "texto")];
+  // EPIC-025 E13: contato novo (número desconhecido) com "Atender contatos novos" ligado
+  const novo = (texto: string, origem: "texto" | "audio") => tratarContatoNovo(cfg, conn, {
+    externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, nome: p.nome,
+  }, { autor: ctx.autor, prazoFinal: ctx.prazoFinal, ms: deps.ms, obterCredencial: credencialDoAtendimento });
+  if (p.tipo === "novo") return [await novo(p.item.texto, "texto")];
   const t = p.item.audio
     ? await transcreverAudio({ instancia: cfg.instancia, externalId: p.item.externalId, numero, audio: p.item.audio, prazoFinal: ctx.prazoFinal, ms: deps.ms, config })
       .catch(() => ({ ok: false as const, motivo: "falha" as const }))
@@ -1075,8 +1088,9 @@ async function tratarPendente(cfg: DoloresWhatsappConfig, p: PendenteDoAviso, ct
     return [`transcricao-${t.motivo}`, aviso];
   }
   // o texto transcrito é de TERCEIRO: vai à conversa da Central e, de cliente, ao mesmo atendimento (nunca comando)
-  if (p.centralId) await textoDaEntrada(p.centralId, `[áudio transcrito] ${t.texto}`);
+  if (p.centralId) await textoDaEntrada(p.centralId, `[áudio transcrito] ${p.quem.categoria === "desconhecido" && config.novosLigado ? mascararCpfsNoTexto(t.texto) : t.texto}`);
   if (p.quem.categoria === "cliente" && p.quem.leadId) return ["transcrito", await atender(t.texto, "audio")];
+  if (p.quem.categoria === "desconhecido" && config.novosLigado) return ["transcrito", await novo(t.texto, "audio")];
   return ["transcrito"];
 }
 

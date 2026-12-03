@@ -150,9 +150,15 @@ export async function criarBanco(opcoes: { semEtapa7?: boolean; sem0163?: boolea
   const cobrancas = MIGRACAO_0169();
   await pg.exec(cobrancas);
   await pg.exec(cobrancas);
+  // EPIC-025 E13 (contatos novos e vínculo por nome completo + CPF): migração 0177, também duas vezes.
+  const contatos = MIGRACAO_0177();
+  await pg.exec(contatos);
+  await pg.exec(contatos);
   return { pg, db: drizzle(pg) };
 }
 
+export const MIGRACAO_0177 = () => readFileSync(new URL("../../drizzle/0177_dolores_contatos_novos.sql", import.meta.url), "utf8");
+/** EPIC-025 E10. */
 export const MIGRACAO_0169 = () => readFileSync(new URL("../../drizzle/0169_dolores_cobrancas.sql", import.meta.url), "utf8");
 
 export const MIGRACAO_0170 = () => readFileSync(new URL("../../drizzle/0170_obra_notas_eventos_adn_papel.sql", import.meta.url), "utf8");
