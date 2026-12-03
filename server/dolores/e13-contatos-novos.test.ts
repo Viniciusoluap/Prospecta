@@ -1,0 +1,352 @@
+// EPIC-025 E13 (decisão do dono de 03/12/2026) — contatos novos e vínculo do telefone por nome completo + CPF. Cada regra: tentativa →
+// resultado conferido no banco, no que saiu para o contato, no aviso ao dono e no que foi ao modelo. PGlite; nada sai para a rede
+// (Evolution e Anthropic simuladas).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../db.js", async orig => ({ ...(await orig<typeof import("../db.js")>()), getDb: vi.fn(), getDashboardSetting: vi.fn(), saveDashboardSetting: vi.fn() }));
+vi.mock("../whatsapp-router.js", async orig => ({ ...(await orig<typeof import("../whatsapp-router.js")>()), configEvolution: vi.fn(async () => null) }));
+vi.mock("../_core/anthropic-painel.js", async orig => ({ ...(await orig<typeof import("../_core/anthropic-painel.js")>()), configuracaoAnthropicPainel: vi.fn() }));
+
+import {
+  cpfsDaMensagem, FRASE_NAO_LOCALIZEI, FRASE_NAO_LOCALIZEI_FINAL, FRASE_PASSEI_PARA_EQUIPE, FRASE_VINCULADO, mascararCpfsNoTexto, nomeConfere, saidaParaContatoNovo,
+} from "../../shared/dolores/contatos-novos.js";
+import { configuracaoAnthropicPainel } from "../_core/anthropic-painel.js";
+import { ENV } from "../_core/env.js";
+import { getDashboardSetting, getDb, saveDashboardSetting } from "../db.js";
+import { appRouter } from "../routers.js";
+import { limparPausaDoAtendimento } from "./atendimento.js";
+import { definirClienteModelo } from "./cerebro.js";
+import { definirDependenciasClassificacao } from "./classificacao.js";
+import { FERRAMENTAS_DO_CONTATO_NOVO, limparPausaDosContatosNovos, perguntaRestante } from "./contatos-novos.js";
+import { definirDependenciasMarcacao, type PedidoGrupo, type RespostaGrupo } from "./marcacao.js";
+import { esquecerUsuarioDolores } from "./perfil.js";
+import { definirDependenciasPonte } from "./ponte.js";
+import { definirDependenciasRoteamento } from "./roteamento.js";
+import { AGORA, CENARIO, criarBanco } from "./testes-banco.js";
+import { definirDependenciasTranscricao } from "./transcricao.js";
+import { definirDependenciasWhatsapp, segredoWebhookDolores, tratarWebhookDolores } from "./whatsapp.js";
+
+const DONO = "5599991234567";
+const EMPRESA = "5599900001111";
+const GRUPO = "120363111111111111@g.us";
+
+/** CPF sintético com dígitos verificadores válidos (nunca de uma pessoa real conhecida). */
+function cpf(base9: string): string {
+  const d = base9.split("").map(Number);
+  const dv = (n: number[]) => { const s = n.reduce((a, x, i) => a + x * (n.length + 1 - i), 0); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  const d1 = dv(d); const d2 = dv([...d, d1]);
+  return [...d, d1, d2].join("");
+}
+const fmt = (c: string) => `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`;
+const CPF_KARINE = cpf("314159265");
+const CPF_PAULA = cpf("271828182");
+const CPF_RITA = cpf("161803398");
+const CPF_ZECA = cpf("141421356");
+const CPF_INEXISTENTE = cpf("577215664");
+
+let banco: Awaited<ReturnType<typeof criarBanco>>;
+let enviarAoDono: ReturnType<typeof vi.fn>;
+let enviarAoContato: ReturnType<typeof vi.fn>;
+let pedidos: PedidoGrupo[];
+let respostas: RespostaGrupo[];
+const segredoAntes = ENV.cookieSecret;
+const q = async <T = any>(sql: string) => (await banco.pg.query<T>(sql)).rows;
+let seq = 0;
+
+function direta(p: { de: string; texto?: string; fromMe?: boolean; message?: Record<string, unknown>; grupo?: boolean }) {
+  return {
+    key: p.grupo ? { remoteJid: GRUPO, fromMe: false, id: `E13${++seq}`, participant: `${p.de}@s.whatsapp.net` } : { remoteJid: `${p.de}@s.whatsapp.net`, fromMe: p.fromMe ?? false, id: `E13${++seq}` },
+    message: p.message ?? { conversation: p.texto ?? "Bom dia" },
+    messageTimestamp: Math.floor((AGORA.getTime() - 20_000) / 1000), pushName: "Contato",
+  };
+}
+const aviso = (...itens: unknown[]) => ({ event: "messages.upsert", instance: "prospecta-dolores", data: itens.length === 1 ? itens[0] : itens });
+const chamar = (body: unknown) => tratarWebhookDolores({ headers: { "x-webhook-token": segredoWebhookDolores() }, body, ip: "203.0.113.9" } as never);
+const escreve = (de: string, texto: string) => chamar(aviso(direta({ de, texto })));
+const texto = (t: string): RespostaGrupo => ({ stop_reason: "end_turn", usage: { input_tokens: 900, output_tokens: 60 }, content: [{ type: "text", text: t }] });
+const usar = (name: string, input: Record<string, unknown> = {}): RespostaGrupo => ({ stop_reason: "tool_use", usage: { input_tokens: 800, output_tokens: 20 }, content: [{ type: "tool_use", id: `tu${++seq}`, name, input }] });
+const enviadosPara = (n: string) => enviarAoContato.mock.calls.filter(c => c[0].numero === n).map(c => c[0].texto as string);
+const avisosAoDono = () => enviarAoDono.mock.calls.map(c => String(c[0].texto));
+const lead = async (id: number) => (await q<{ phone: string; name: string; city: string | null; source_channel: string | null; notes: string | null }>(`SELECT phone, name, city, source_channel, notes FROM leads WHERE id = ${id}`))[0];
+const caller = (role: string, id = 1) => appRouter.createCaller({ user: { id, role, active: true, permissions: JSON.stringify(["whatsapp"]) }, req: {}, res: {} } as never);
+let karine = 0, paula = 0;
+
+beforeEach(async () => {
+  banco = await criarBanco();
+  vi.mocked(getDb).mockReturnValue(banco.db as never);
+  await banco.pg.exec(CENARIO);
+  await banco.pg.exec(`UPDATE dolores_whatsapp_config SET instancia = 'prospecta-dolores', status_conexao = 'conectado', numero_dono = '${DONO}',
+      numero_dolores = '${EMPRESA}', ia_ligada = true, limite_mensal_tokens_entrada = 1000000, limite_mensal_tokens_saida = 100000 WHERE id = 1;
+    UPDATE whatsapp_atendimento_config SET novos_ligado = true, cliente_ligado = true WHERE id = 1;`);
+  [{ id: karine }] = await q<{ id: number }>(`INSERT INTO leads (name, phone, cpf, city, stage) VALUES ('Karine Silva Souza', '', '${fmt(CPF_KARINE)}', 'Imperatriz', 'attending') RETURNING id`);
+  [{ id: paula }] = await q<{ id: number }>(`INSERT INTO leads (name, phone, cpf, city, stage) VALUES ('Paula Lima', '99911112222', '${CPF_PAULA}', 'Imperatriz', 'attending') RETURNING id`);
+  await banco.pg.exec(`INSERT INTO leads (name, phone, cpf, stage) VALUES ('Rita Gomes', '', '${CPF_RITA}', 'lead_new'), ('Rita Gomes', '', '${fmt(CPF_RITA)}', 'lead_new');
+    INSERT INTO leads (name, phone, cpf, stage, deleted_at) VALUES ('Zeca Excluido', '', '${CPF_ZECA}', 'lead_new', now());`);
+  ENV.cookieSecret = "segredo-do-servidor-de-teste-0123456789";
+  esquecerUsuarioDolores();
+  limparPausaDoAtendimento();
+  limparPausaDosContatosNovos();
+  definirDependenciasPonte({ agora: () => AGORA });
+  enviarAoDono = vi.fn(async () => true);
+  definirDependenciasWhatsapp({ agora: () => AGORA, enviar: enviarAoDono as never });
+  enviarAoContato = vi.fn(async () => `EVO${++seq}`);
+  definirDependenciasRoteamento({ agora: () => AGORA, enviar: enviarAoContato as never, enviarMidia: vi.fn(async () => `EVOM${++seq}`) as never });
+  vi.mocked(configuracaoAnthropicPainel).mockResolvedValue({ apiKey: "sk-ant-chave-de-teste-nao-real-123456", modelo: "modelo-do-painel" });
+  definirClienteModelo((async () => { throw new Error("o laço do DONO não pode ser chamado por mensagem de terceiro"); }) as never);
+  definirDependenciasClassificacao({ cliente: async () => { throw new Error("não classifica"); } });
+  pedidos = [];
+  respostas = [];
+  definirDependenciasMarcacao({
+    agora: () => AGORA, enviar: (async () => { throw new Error("nada vai a grupo aqui"); }) as never, contador: async () => 1_000,
+    cliente: async p => { pedidos.push(JSON.parse(JSON.stringify(p))); return respostas.shift() ?? texto("Oi! Sou a Dolores, da Prospecta. Como posso te ajudar?"); },
+  });
+  vi.mocked(getDashboardSetting).mockResolvedValue(undefined as never);
+  vi.mocked(saveDashboardSetting).mockResolvedValue(undefined as never);
+  definirDependenciasTranscricao({ baixar: async () => { throw new Error("sem download"); }, cliente: async () => { throw new Error("sem cliente"); } });
+});
+afterEach(() => {
+  ENV.cookieSecret = segredoAntes;
+  definirDependenciasPonte(); definirDependenciasWhatsapp(); definirClienteModelo(); definirDependenciasClassificacao(); definirDependenciasMarcacao();
+  definirDependenciasRoteamento(); definirDependenciasTranscricao();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+describe("E13 — regras puras", () => {
+  it("CPF só conta com dígito verificador válido ou quando a mensagem fala em CPF; mascarado no texto", () => {
+    expect(cpfsDaMensagem(`sou Karine, ${fmt(CPF_KARINE)}`)).toEqual({ validos: [CPF_KARINE], tentativa: true });
+    expect(cpfsDaMensagem("meu telefone 99981392210").tentativa).toBe(false); // 11 dígitos sem DV válido e sem "CPF"
+    expect(cpfsDaMensagem("CPF 123.456.789-00").tentativa).toBe(true);
+    expect(mascararCpfsNoTexto(`cpf ${CPF_KARINE} ok`)).toBe("cpf [CPF informado] ok");
+    expect(nomeConfere("Karine Silva Souza", ["meu nome é KARINE  silva souza"])).toBe(true);
+    expect(nomeConfere("Karine Silva Souza", ["Karine Silva"])).toBe(false);
+    expect(nomeConfere("Karine", ["Karine"])).toBe(false); // nome de uma palavra nunca confere
+  });
+  it("saída ao contato novo: sem valores, dígitos, links, promessas", () => {
+    expect(saidaParaContatoNovo("Me passa seu nome completo e o CPF, por favor?")).toBeTruthy();
+    for (const t of ["A casa sai por R$ 150.000", "custa 3 mil", "Seu CPF é 12345678901", "veja www.site.com", "Garanto que será aprovado", "fica pronto amanhã", "FORA_DO_ESCOPO"])
+      expect(saidaParaContatoNovo(t)).toBeNull();
+  });
+  it("pergunta que sobra da mensagem de identificação", () => {
+    expect(perguntaRestante(`Sou Karine Silva Souza, CPF ${CPF_KARINE}. Como está minha obra?`, "Karine Silva Souza")).toBe("Como está minha obra?");
+    expect(perguntaRestante(`Karine Silva Souza ${CPF_KARINE}`, "Karine Silva Souza")).toBeNull();
+  });
+});
+
+describe("E13 — vínculo por nome completo + CPF (código)", () => {
+  it("lead SEM telefone: vincula, registra, avisa o dono e o número passa a ser atendido como cliente", async () => {
+    const N = "5599930000001";
+    await escreve(N, `Oi, já sou cliente. Sou Karine Silva Souza, CPF ${fmt(CPF_KARINE)}`);
+    expect(pedidos).toHaveLength(0); // identidade sem IA
+    expect((await lead(karine)).phone).toBe("99930000001");
+    const [v] = await q(`SELECT * FROM dolores_vinculos_telefone`);
+    expect(v).toMatchObject({ lead_id: karine, telefone_anterior: null, telefone_novo: "99930000001", aviso_enviado: true });
+    expect(enviadosPara(N)).toEqual([FRASE_VINCULADO]);
+    const aviso = avisosAoDono().find(t => t.includes("Vinculei"))!;
+    expect(aviso).toContain("Karine Silva Souza");
+    expect(aviso).toContain("Telefone anterior: nenhum");
+    expect(aviso).toContain(`#${v.id}`);
+    // CPF fora da Central, da pergunta gravada e da auditoria
+    const central = await q<{ mensagem: string }>(`SELECT mensagem FROM whatsapp_messages WHERE destinatario = '${N}' AND direcao = 'entrada'`);
+    expect(central[0].mensagem).toContain("[CPF informado]");
+    const tudo = JSON.stringify([central, await q(`SELECT * FROM dolores_atendimentos`), await q(`SELECT * FROM dolores_acoes`), await q(`SELECT * FROM dolores_contatos_novos`)]);
+    expect(tudo).not.toContain(CPF_KARINE);
+    expect(tudo).not.toContain(fmt(CPF_KARINE));
+    // a próxima mensagem já é de cliente (atendimento de sempre, com as leituras dela)
+    respostas.push(texto("Seu caso está em andamento."));
+    await escreve(N, "Como está o meu processo?");
+    expect(pedidos).toHaveLength(1);
+    expect(JSON.stringify(pedidos[0].ferramentas)).toContain("andamento_do_cliente");
+    expect(enviadosPara(N).at(-1)).toBe("Seu caso está em andamento.");
+  });
+
+  it("lead com OUTRO telefone: troca pelo novo, guarda o anterior e avisa o dono (nome numa mensagem, CPF na outra)", async () => {
+    const N = "5599930000002";
+    respostas.push(texto("Prazer, Paula! Para localizar seu cadastro, me passa o CPF?"));
+    await escreve(N, "Boa tarde, já sou cliente, meu nome é Paula Lima");
+    expect(pedidos).toHaveLength(1);
+    await escreve(N, `CPF ${CPF_PAULA}`);
+    expect(pedidos).toHaveLength(1); // o CPF não foi ao modelo
+    expect((await lead(paula)).phone).toBe("99930000002");
+    const [v] = await q(`SELECT * FROM dolores_vinculos_telefone WHERE lead_id = ${paula}`);
+    expect(v.telefone_anterior).toBe("99911112222");
+    expect(avisosAoDono().find(t => t.includes("Vinculei"))).toContain("Telefone anterior: (99) 91111-2222");
+    const atividades = await q<{ description: string }>(`SELECT description FROM lead_activities WHERE lead_id = ${paula}`);
+    expect(atividades.some(a => a.description.includes(`#${v.id}`))).toBe(true);
+    expect(JSON.stringify(atividades)).not.toContain("99911112222");
+  });
+
+  it("identificação com pergunta na mesma mensagem: vincula e já segue no atendimento de cliente", async () => {
+    const N = "5599930000015";
+    respostas.push(texto("Sua obra está em andamento."));
+    await escreve(N, `Sou Karine Silva Souza, CPF ${CPF_KARINE}. Como está minha obra?`);
+    expect(enviadosPara(N)).toEqual([FRASE_VINCULADO, "Sua obra está em andamento."]);
+    expect(JSON.stringify(pedidos)).not.toContain(CPF_KARINE);
+  });
+
+  it.each([
+    ["CPF que não existe", () => `Sou Karine Silva Souza, CPF ${CPF_INEXISTENTE}`],
+    ["nome errado", () => `Sou Karine Souza Lima, CPF ${CPF_KARINE}`],
+    ["CPF inválido", () => "Sou Karine Silva Souza, CPF 314.159.265-00"],
+    ["nome + CPF em 2 cadastros", () => `Sou Rita Gomes, CPF ${CPF_RITA}`],
+    ["lead excluído", () => `Sou Zeca Excluido, CPF ${CPF_ZECA}`],
+  ])("%s → não vincula e não revela nada", async (_caso, msg) => {
+    const N = "5599930000003";
+    await escreve(N, msg());
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect(enviadosPara(N)).toEqual([FRASE_NAO_LOCALIZEI]);
+    for (const t of enviadosPara(N)) for (const nome of ["Karine", "Rita", "Zeca", "Paula"]) expect(t).not.toContain(nome);
+    expect((await lead(karine)).phone).toBe("");
+    expect(pedidos).toHaveLength(0);
+    const [estado] = await q(`SELECT tentativas FROM dolores_contatos_novos`);
+    expect(estado.tentativas).toBe(1);
+    expect(JSON.stringify(await q(`SELECT * FROM dolores_acoes`))).not.toMatch(/\d{11}/);
+  });
+
+  it("3 tentativas erradas → para, passa para a equipe (assumida) e avisa o dono; a 4ª não é conferida", async () => {
+    const N = "5599930000004";
+    for (let i = 0; i < 3; i++) await escreve(N, `Sou Karine Silva Souza, CPF ${CPF_INEXISTENTE}`);
+    expect(enviadosPara(N)).toEqual([FRASE_NAO_LOCALIZEI, FRASE_NAO_LOCALIZEI, FRASE_NAO_LOCALIZEI_FINAL]);
+    expect(avisosAoDono().some(t => t.includes("tentou se identificar como cliente 3 vezes"))).toBe(true);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    expect((await q(`SELECT situacao FROM dolores_contatos_novos`))[0].situacao).toBe("bloqueado");
+    // agora com os dados certos: a conversa está com a equipe e as tentativas esgotaram — nada é conferido nem enviado
+    await escreve(N, `Sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect(enviadosPara(N)).toHaveLength(3);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    // mesmo devolvida para a Dolores, as tentativas da janela de 24 h continuam esgotadas
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_modo SET modo = 'dolores'`);
+    await escreve(N, `Sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+  });
+
+  it("CPF fora de log (console), do que vai ao modelo e do histórico", async () => {
+    const logs: string[] = [];
+    for (const m of ["log", "warn", "error", "info"] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { logs.push(a.map(String).join(" ")); });
+    const N = "5599930000005";
+    await escreve(N, `meu cpf é ${CPF_INEXISTENTE}, sou Fulano de Tal`);
+    respostas.push(texto("Tudo bem! Me conta o que você procura?"));
+    await escreve(N, "Quero comprar uma casa");
+    expect(pedidos).toHaveLength(1);
+    const aoModelo = JSON.stringify(pedidos[0]);
+    expect(aoModelo).toContain("[CPF informado]");
+    expect(aoModelo).not.toContain(CPF_INEXISTENTE);
+    expect(logs.join("\n")).not.toContain(CPF_INEXISTENTE);
+  });
+});
+
+describe("E13 — contato novo", () => {
+  it("colhe os dados, cria o lead, manda o resumo ao dono e fica calada (assumida)", async () => {
+    const N = "5599930000006";
+    respostas.push(texto("Bom dia! Sou a Dolores, da Prospecta. Em que posso ajudar?"));
+    await escreve(N, "Bom dia");
+    expect(enviadosPara(N)).toEqual(["Bom dia! Sou a Dolores, da Prospecta. Em que posso ajudar?"]);
+    expect(pedidos[0].ferramentas.map(f => f.name).sort()).toEqual([...FERRAMENTAS_DO_CONTATO_NOVO].sort());
+    respostas.push(usar("anotar_dados_do_contato", { nome: "Joana Pereira Costa", interesse: "financiamento", cidade_bairro: "Imperatriz, Bacuri", faixa_de_renda: "até 3 salários", fgts: "sim" }),
+      texto("Perfeito, Joana!"));
+    await escreve(N, "Sou Joana Pereira Costa, de Imperatriz no Bacuri, ganho até 3 salários e tenho FGTS. Quero financiar uma casa");
+    expect(enviadosPara(N).at(-1)).toBe(FRASE_PASSEI_PARA_EQUIPE);
+    const [novo] = await q<{ id: number }>(`SELECT id FROM leads WHERE name = 'Joana Pereira Costa'`);
+    expect(await lead(novo.id)).toMatchObject({ phone: "99930000006", city: "Imperatriz, Bacuri", source_channel: "WhatsApp (Dolores)" });
+    expect((await lead(novo.id)).notes).toContain("financiamento");
+    const resumo = avisosAoDono().find(t => t.startsWith("Contato novo"))!;
+    for (const parte of ["Joana Pereira Costa", "financiamento", "Imperatriz, Bacuri", "até 3 salários", "tem FGTS", "(99) 93000-0006", `#${novo.id}`]) expect(resumo).toContain(parte);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    // depois de passar: calada (agora é "cliente" e a conversa está assumida)
+    const antes = enviadosPara(N).length;
+    const chamadas = pedidos.length;
+    await escreve(N, "Obrigada! E aí, quando me ligam?");
+    expect(enviadosPara(N)).toHaveLength(antes);
+    expect(pedidos).toHaveLength(chamadas);
+  });
+
+  it("campanha ativa: a pessoa se interessa → sai o texto FIXO da campanha (pela saudação de sempre), e ela segue colhendo", async () => {
+    const N = "5599930000007";
+    await banco.pg.exec(`INSERT INTO whatsapp_campanhas (nome, empreendimento, texto, ativa) VALUES ('Lançamento Jardins', 'Residencial Jardins', 'Conheça o Residencial Jardins: casas de 2 quartos.', true)`);
+    respostas.push(usar("enviar_campanha"), texto("Te mandei as informações! Qual o seu nome completo?"));
+    await escreve(N, "Vi o anúncio do Residencial Jardins, quero saber mais");
+    expect(enviadosPara(N)).toEqual(["Conheça o Residencial Jardins: casas de 2 quartos.", "Te mandei as informações! Qual o seu nome completo?"]);
+    expect(pedidos[0].sistema).toContain("Lançamento Jardins");
+    expect(await q(`SELECT situacao FROM whatsapp_saudacoes`)).toEqual([{ situacao: "enviada" }]);
+    // pedir de novo não reenvia
+    respostas.push(usar("enviar_campanha"), texto("Já te mandei acima. Em que cidade você mora?"));
+    await escreve(N, "manda de novo?");
+    expect(enviadosPara(N).filter(t => t.startsWith("Conheça"))).toHaveLength(1);
+  });
+
+  it("interruptor desligado → comportamento de hoje: só a saudação, sem IA", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = false;
+      INSERT INTO whatsapp_campanhas (nome, texto, ativa) VALUES ('C', 'Olá! Conheça a Prospecta.', true)`);
+    const N = "5599930000008";
+    await escreve(N, `Bom dia, sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect(enviadosPara(N)).toEqual(["Olá! Conheça a Prospecta."]);
+    expect(pedidos).toHaveLength(0);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect(await q(`SELECT * FROM dolores_contatos_novos`)).toHaveLength(0);
+  });
+
+  it("IA bloqueada → cai na saudação de sempre", async () => {
+    await banco.pg.exec(`UPDATE dolores_whatsapp_config SET ia_ligada = false; INSERT INTO whatsapp_campanhas (nome, texto, ativa) VALUES ('C', 'Olá! Conheça a Prospecta.', true)`);
+    const N = "5599930000009";
+    await escreve(N, "Bom dia");
+    expect(enviadosPara(N)).toEqual(["Olá! Conheça a Prospecta."]);
+    expect(pedidos).toHaveLength(0);
+  });
+
+  it("teto por número/dia", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_teto_numero_dia = 1`);
+    const N = "5599930000010";
+    await escreve(N, "Oi");
+    await escreve(N, "Oi de novo");
+    expect(enviadosPara(N)).toHaveLength(1);
+    expect(pedidos).toHaveLength(1);
+  });
+
+  it("a equipe respondeu → calada; conversa assumida → calada", async () => {
+    const N = "5599930000011";
+    await chamar(aviso(direta({ de: N, fromMe: true, texto: "Oi, aqui é a equipe" })));
+    await escreve(N, "Oi");
+    expect(enviadosPara(N)).toHaveLength(0);
+    const M = "5599930000012";
+    await escreve(M, "Oi");
+    const chave = (await q<{ chave_numero: string }>(`SELECT chave_numero FROM dolores_atendimentos LIMIT 1 OFFSET 1`))[0].chave_numero;
+    await banco.pg.exec(`INSERT INTO whatsapp_atendimento_modo (instancia, chave_numero, modo) VALUES ('prospecta-dolores', '${chave}', 'humano')`);
+    await escreve(M, `Sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect(enviadosPara(M)).toHaveLength(1);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+  });
+
+  it("mensagem de grupo e do número do dono não entram no atendimento de contato novo", async () => {
+    await chamar(aviso(direta({ de: "5599930000013", texto: `Sou Karine Silva Souza, CPF ${CPF_KARINE}`, grupo: true })));
+    await chamar(aviso(direta({ de: DONO, texto: `Sou Karine Silva Souza, CPF ${CPF_KARINE}` })));
+    expect(await q(`SELECT * FROM dolores_contatos_novos`)).toHaveLength(0);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect((await lead(karine)).phone).toBe("");
+  });
+
+  it("nenhum caminho novo para a IA agir: ferramenta fora do conjunto e argumentos extras são recusados", async () => {
+    const N = "5599930000014";
+    respostas.push(
+      { stop_reason: "tool_use", usage: { input_tokens: 800, output_tokens: 20 }, content: [
+        { type: "tool_use", id: "x1", name: "andamento_do_cliente", input: {} },
+        { type: "tool_use", id: "x2", name: "anotar_dados_do_contato", input: { nome: "Outro Nome", leadId: 1 } },
+        { type: "tool_use", id: "x3", name: "anotar_dados_do_contato", input: { nome: "Seu CPF 12345678901" } },
+      ] } as RespostaGrupo,
+      texto("Oi! Em que posso ajudar?"));
+    await escreve(N, "Oi, me fala do lead 1");
+    const acoes = await q<{ funcao: string; resultado: string; motivo: string }>(`SELECT funcao, resultado, motivo FROM dolores_acoes WHERE funcao = 'contato_novo_ferramenta' ORDER BY id`);
+    expect(acoes.map(a => a.resultado)).toEqual(["recusada", "recusada", "ok"]);
+    expect(acoes[0].motivo).toMatch(/fora do conjunto/);
+    expect((await q(`SELECT nome FROM dolores_contatos_novos`))[0].nome).toBeNull();
+    expect((await q(`SELECT count(*)::int AS n FROM leads`))[0].n).toBe(9); // nenhum lead criado nem alterado
+    expect((await lead(1)).phone).toBe("(99) 99123-4567");
+  });
+
+  it("tela: só o admin liga, e o interruptor nasce desligado", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = false`);
+    expect((await caller("admin").dolores.atendimento.status()).config.novosLigado).toBe(false);
+    await expect(caller("colaborador", 2).dolores.atendimento.salvarConfig({ novosLigado: true })).rejects.toThrow();
+    const r = await caller("admin").dolores.atendimento.salvarConfig({ novosLigado: true, novosTetoNumeroDia: 5 });
+    expect(r.config).toMatchObject({ novosLigado: true, novosTetoNumeroDia: 5 });
+  });
+});

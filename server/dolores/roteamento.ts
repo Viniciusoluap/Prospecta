@@ -108,6 +108,8 @@ export const CONFIG_ATENDIMENTO_PADRAO: Omit<WhatsappAtendimentoConfig, "atualiz
   avisoIntervaloHoras: 3, avisoLigacao: AVISO_LIGACAO_PADRAO, avisoAudio: AVISO_AUDIO_PADRAO,
   // sem a linha/migração: avisos DESLIGADOS (falha fechada); no banco o padrão é ligado (pedido do dono), com teto
   avisosLigados: false, avisoTetoGlobalDia: 50,
+  // EPIC-025 E13: contatos novos DESLIGADO (falha fechada)
+  novosLigado: false, novosTetoNumeroDia: 15, novosTetoGlobalDia: 150,
 };
 
 /** A configuração da etapa 9. Sem a linha ou sem a migração 0135: tudo DESLIGADO (falha fechada). */
@@ -409,7 +411,7 @@ export async function tratarPropria(conn: ConexaoDaEmpresa, item: unknown, p: { 
 // ── O único envio a um contato (conversa direta, que não é o dono) ──
 
 // EPIC-025 E10: a cobrança do colaborador e o pedido de documentos ao cliente (texto do sistema, sem IA)
-export type TipoAutomatica = "saudacao" | "aviso_ligacao" | "aviso_audio" | "resposta_cliente" | "cobranca_colaborador" | "pedido_documentos";
+export type TipoAutomatica = "saudacao" | "aviso_ligacao" | "aviso_audio" | "resposta_cliente" | "cobranca_colaborador" | "pedido_documentos" | "resposta_contato";
 
 /**
  * O ÚNICO ponto que escreve a um contato que não é o dono. Confere de novo: o destino não é o dono (comparação estrita), é número

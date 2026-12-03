@@ -945,3 +945,23 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
 - Portão de segurança (QA): PASS em `a1b857e..e862b0a`, com uma ressalva LOW fechada em seguida no ramo de trabalho: a marca combinante só vale logo depois de uma letra e só os acentos do português (`RESPOSTA_CURTA_PERMITIDA` em `shared/dolores/ordem-direta.ts`); "pode" tachado com U+0336 e marca solta recusam nas três leituras. Teste no `e11-conversa-direta.test.ts` (178/178), `tsc` limpo.
 - Codex: "Completed" sem achados em `f156016`; nova passada pedida no commit desta correção.
 - (c) pendente em produção: o dono testar no WhatsApp "pode só o da Emily", "pode o da Emily, por favor" e "pode o da Emily 👍".
+
+## 03/12/2026 — E13: contatos novos e vínculo por nome completo + CPF (NÃO publicada)
+- **Ramo local** `feat-dolores-contatos-novos` (worktree `/home/user/Prospecta-contatos`, base `c3548f6`). Sem push. Story:
+  `docs/stories/epics/epic-025-dolores/E13-contatos-novos-e-vinculo.md`.
+- **O que mudou:** número desconhecido, com o interruptor novo `novos_ligado` (desligado por padrão), passa a ser atendido pela Dolores
+  (`server/dolores/contatos-novos.ts`, `tratarContatoNovo`): quem diz ser cliente é conferido POR CÓDIGO (nome completo + CPF contra
+  `leads`, só não excluídos, exatamente um) e o telefone é vinculado/trocado (anterior guardado em `dolores_vinculos_telefone`, aviso ao
+  dono); 3 erros em 24 h → para, conversa assumida e aviso ao dono. Contato novo: conversa curta com 3 ferramentas fechadas (anotar dados
+  do próprio contato, enviar a campanha ativa pela saudação de sempre, passar para a equipe); com os 5 dados o código cria o lead
+  ("WhatsApp (Dolores)"), manda o resumo ao dono e deixa a conversa assumida. CPF nunca vai ao modelo, log, auditoria, pergunta gravada
+  nem Central ("[CPF informado]"). Gasto na fatia de clientes (`reservarAtendimento`, modelo "dolores_cliente") + tetos próprios.
+  Tela: linha "Atender contatos novos" e dois tetos no cartão de atendimento da empresa.
+- **Migração:** `drizzle/0177_dolores_contatos_novos.sql` (aditiva, idempotente). **NÃO aplicada em banco real.** Aplicar antes/junto
+  da publicação: sem ela, `lerConfigAtendimento` cai no padrão desligado (todo o atendimento pelo número da empresa fica desligado).
+- **Testes (a) automáticos:** e13-contatos-novos 22/22, e9-conexao-unica 38, e9-qa-seg 5, e9-qa-seg-r2 9, e9-qa-seg-correcoes 17,
+  c2-recebimento 18, c3-saudacao-midia 25, e11-conversa-direta 178, c5-e5-gasto-por-funcao 23, integracoes-anthropic 31; `tsc` limpo. **(b) manuais:** nenhum.
+  **(c) produção:** pendente — com o interruptor ligado, conferir no WhatsApp: "Bom dia" de número novo; cliente sem telefone que manda
+  nome completo + CPF; contato novo da campanha.
+- **Próximo passo:** portão de QA/segurança (@qa) sobre o commit da E13; depois PR, esperar a revisão do Codex terminar, aplicar a 0177
+  no Neon e publicar; ligar o interruptor só depois do portão.
