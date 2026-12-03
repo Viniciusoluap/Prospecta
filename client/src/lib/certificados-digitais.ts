@@ -128,29 +128,42 @@ async function chaveDoAparelho(owner: number): Promise<CryptoKey> {
     });
   } finally { db.close(); }
 }
+/**
+ * Lê e grava na MESMA transação: se o certificado foi removido (ou trocado — outro arquivo cifrado) em outra aba, nada é
+ * gravado e devolve null. Uma cópia velha em memória nunca recria um certificado apagado nem sobrescreve o "padrão".
+ */
+async function atualizarSalvo(cert: CertificadoSalvo, mudar: (atual: CertificadoSalvo) => CertificadoSalvo): Promise<CertificadoSalvo | null> {
+  const key = `${cert.owner}:${cert.id}`, db = await banco();
+  const mesmoArquivo = (x: unknown, y: unknown) => Array.from(x as ArrayLike<number>).join() === Array.from(y as ArrayLike<number>).join();
+  return new Promise<CertificadoSalvo | null>((resolve, reject) => {
+    const falhou = () => { db.close(); reject(new Error("Não foi possível guardar o certificado neste navegador.")); };
+    try {
+      const tx = db.transaction("certificados", "readwrite"), store = tx.objectStore("certificados");
+      let saved: CertificadoSalvo | null = null;
+      const lido = store.get(key);
+      lido.onsuccess = () => {
+        const atual = lido.result as (CertificadoSalvo & { key: string }) | undefined;
+        if (!atual || !mesmoArquivo(atual.iv, cert.iv)) return;
+        const { key: _chave, ...semChave } = atual;
+        saved = mudar(semChave);
+        store.put({ ...saved, key });
+      };
+      tx.oncomplete = () => { db.close(); resolve(saved); };
+      tx.onabort = tx.onerror = falhou;
+    } catch { falhou(); }
+  });
+}
 export async function guardarSenha(cert: CertificadoSalvo, senha: string) {
-  const { info } = await abrirCertificado(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(cert.iv) }, await chave(senha, cert.salt), cert.protegido)), senha).catch(() => { throw new Error("Senha do certificado incorreta."); });
+  let aberto: ArrayBuffer;
+  try { aberto = await crypto.subtle.decrypt({ name: "AES-GCM", iv: Uint8Array.from(cert.iv) }, await chave(senha, cert.salt), cert.protegido); }
+  catch { throw new Error("Senha do certificado incorreta."); }
+  const { info } = await abrirCertificado(new Uint8Array(aberto), senha).catch(() => { throw new Error("Senha do certificado incorreta."); });
   if (info.id !== cert.id) throw new Error("Certificado diferente do selecionado.");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData:new TextEncoder().encode(`${cert.owner}:${cert.id}`) }, await chaveDoAparelho(cert.owner), new TextEncoder().encode(senha));
-  // Lê e grava na MESMA transação: se o certificado foi removido (ou trocado) em outra aba enquanto a senha era conferida,
-  // nada é gravado — a senha nunca recria um certificado que a pessoa apagou.
-  const key = `${cert.owner}:${cert.id}`, db = await banco();
-  const mesmoArquivo = (a: unknown, b: unknown) => Array.from(a as ArrayLike<number>).join() === Array.from(b as ArrayLike<number>).join();
-  return new Promise<CertificadoSalvo>((resolve, reject) => {
-    const tx = db.transaction("certificados", "readwrite"), store = tx.objectStore("certificados");
-    let saved: CertificadoSalvo | null = null;
-    const lido = store.get(key);
-    lido.onsuccess = () => {
-      const atual = lido.result as (CertificadoSalvo & { key: string }) | undefined;
-      if (!atual || !mesmoArquivo(atual.iv, cert.iv)) return;
-      const { key: _chave, ...semChave } = atual;
-      saved = { ...semChave, senhaSalva: { iv, data } };
-      store.put({ ...saved, key });
-    };
-    tx.oncomplete = () => { db.close(); saved ? resolve(saved) : reject(new Error("Este certificado foi removido ou trocado neste navegador. Recarregue a página e selecione de novo.")); };
-    tx.onabort = tx.onerror = () => { db.close(); reject(new Error("Não foi possível guardar o certificado neste navegador.")); };
-  });
+  const saved = await atualizarSalvo(cert, atual => ({ ...atual, senhaSalva: { iv, data } }));
+  if (!saved) throw new Error("Este certificado foi removido ou trocado neste navegador. Recarregue a página e selecione de novo.");
+  return saved;
 }
 export async function recuperarSenha(cert: CertificadoSalvo): Promise<string | null> {
   if (!cert.senhaSalva) return null;
@@ -158,8 +171,8 @@ export async function recuperarSenha(cert: CertificadoSalvo): Promise<string | n
   catch { return null; }
 }
 export async function esquecerSenha(cert: CertificadoSalvo) {
-  const { senhaSalva, ...resto } = cert;
-  await operar("readwrite", s => s.put({ ...resto, key:`${cert.owner}:${cert.id}` }));
+  // Certificado já removido/trocado em outra aba: não há o que esquecer — e nada é recriado.
+  await atualizarSalvo(cert, ({ senhaSalva: _senha, ...resto }) => resto);
 }
 
 /**

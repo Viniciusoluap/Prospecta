@@ -95,7 +95,17 @@ describe("certificados A1 e assinatura real", () => {
     const novo = await importarCertificado(10,file,"teste-somente");
     await expect(guardarSenha(remembered,"teste-somente")).rejects.toThrow("removido ou trocado");
     expect(await recuperarSenha((await listarCertificados(10))[0])).toBe("teste-somente");
+    // senha errada: mensagem própria (e nada muda)
+    await expect(guardarSenha((await listarCertificados(10))[0],"errada")).rejects.toThrow("Senha do certificado incorreta.");
+    expect(await recuperarSenha((await listarCertificados(10))[0])).toBe("teste-somente");
+    // "padrão" trocado em outra aba é preservado por uma cópia velha; esquecer com cópia velha não recria o removido
+    const velho = { ...(await listarCertificados(10))[0], padrao: false };
+    await definirCertificadoPadrao(10,novo.id);
+    expect((await guardarSenha(velho,"teste-somente")).padrao).toBe(true);
+    await esquecerSenha(velho); expect(await recuperarSenha((await listarCertificados(10))[0])).toBeNull();
+    expect((await listarCertificados(10))[0].padrao).toBe(true);
     await removerCertificado(10,novo.id); expect(await listarCertificados(10)).toEqual([]);
+    await esquecerSenha(velho); expect(await listarCertificados(10)).toEqual([]);
   });
   it("gera CMS verificado por OpenSSL e preserva assinatura anterior em nova revisão", async () => {
     const cert = await importarCertificado(12, file, "teste-somente");

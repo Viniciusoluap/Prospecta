@@ -49,3 +49,5 @@
 - **BDI com muitas casas:** `percentualBdiPci` (`shared/pci-gerador.ts`) mostra até 10 casas sobre 15 algarismos significativos (18,0000001 → "18,0000001"; resíduo de ponto flutuante continua saindo). Só texto. Teste em `server/pci-total-editavel.test.ts`.
 - **Testes (a):** juridico-certificados 7/7, juridico-assinador 31/31, pci-total-editavel 41/41, `tsc` limpo. **(b)** nenhum. **(c)** duas abas em navegador real.
 - **Próximo passo:** portão de QA + Codex no PR e publicar.
+- **Portão de QA do #356: PASS** (b8e36d0). Três ressalvas LOW do mesmo arquivo fechadas em seguida: senha errada em `guardarSenha` volta a dizer "Senha do certificado incorreta."; `esquecerSenha` também passa a ler e gravar na mesma transação (não recria certificado removido nem sobrescreve o "padrão"); a conexão do IndexedDB é fechada se a transação não abrir. Função comum `atualizarSalvo`. Suítes `server/juridico-*.test.ts`: 12 arquivos, todos passando; `tsc` limpo.
+- **Ressalva LOW que fica (aceita):** BDI com resíduo a partir da 11ª casa ainda arredonda no texto — não é valor que alguém digite.
