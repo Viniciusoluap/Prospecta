@@ -22,8 +22,12 @@ reais ficaram sem resposta: uma cliente cujo lead no CRM não tinha telefone esc
 1. Identidade de quem diz já ser cliente: **nome completo + CPF**, conferidos POR CÓDIGO com o CRM (`leads.name`, `leads.cpf`,
    só leads não excluídos). Só vincula se bater com exatamente UM lead. Depois de 3 tentativas erradas do mesmo número (janela
    de 24 h), para de tentar e avisa o dono.
-2. Se o lead já tem OUTRO telefone: **troca pelo novo**. O telefone anterior fica num registro auditável (para desfazer) e o dono
-   é avisado no WhatsApp a cada vínculo ou troca.
+2. ~~Se o lead já tem OUTRO telefone: troca pelo novo.~~ **Substituída em 03/12/2026 pelo dono, depois do portão de segurança:
+   "Troca só com o seu pode".** Lead que já tem outro telefone: nada muda na hora; o contato recebe "Vou confirmar com a equipe e já
+   retorno por aqui." (nenhum dado do caso) e o dono recebe a proposta (texto do sistema, o do contato nunca entra) pelo mecanismo de
+   propostas que já existe; só o "pode" ESCRITO por ele troca (o anterior vai a `dolores_vinculos_telefone`, nota no lead, frase fixa
+   de vínculo ao contato). Recusa → conversa com a equipe; sem resposta → vence (15 min) e nada muda. Lead SEM telefone continua
+   automático (com aviso ao dono e a resposta no mesmo turno).
 3. Contato novo: colher **nome completo, o que procura, cidade/bairro, faixa de renda e se tem FGTS**; criar o lead no CRM com o
    telefone do número (origem "WhatsApp (Dolores)"); depois passar ao dono com um resumo no WhatsApp dele.
 4. Gasto: **junto com a fatia de clientes (10%)**, sem linha nova de porcentagem; teto próprio por número por dia (spam).
@@ -59,6 +63,17 @@ reais ficaram sem resposta: uma cliente cujo lead no CRM não tinha telefone esc
 - [x] Resumo ao dono que não saiu na passagem (`resumo_enviado` não verdadeiro, `situacao = 'passado'`) é reenviado pelo cron
       `/api/cron/dolores` (de hora em hora, 07h–14h), montado pelo código só com o que está gravado (sem CPF; número do lead criado ou
       mascarado), com vaga atômica de 10 min e teto de 4 tentativas no total — nunca em dobro (revisão do Codex, P2).
+- [x] Troca de telefone só com o "pode" do dono (decisão de 03/12): função `trocar_telefone_cliente` (fila, nível "registro"), SÓ do
+      sistema — nunca oferecida ao modelo (`soDoSistema`) e o `preparar` recusa sempre; na execução confere de novo o lead (ativo, mesmo
+      telefone de quando perguntou) e que o número novo continua sem cadastro. Enquanto a proposta espera, a Dolores fica calada na
+      conversa do contato. Recusa (`aoRecusar`) → conversa assumida.
+- [x] Portão de segurança (03/12): (2) todo aviso ao dono desta função grava na memória dele só uma linha FIXA (`textoNaMemoria`);
+      campos colhidos passam por trava (uma linha, curtos, sem ":" e sem palavras de ordem) e o motivo da passagem é de lista
+      fechada; (3) lead só com nome completo + 2 dos outros 4 dados, teto de 30 leads e 60 resumos por dia (aviso ao dono uma vez);
+      (4) sem a 0177, só "contatos novos" cai no padrão desligado (as colunas novas são lidas à parte); (5) o nome vale só na mensagem
+      do CPF ou na imediatamente anterior, e só se for o nome do cadastro (palavra vizinha que não é de contexto = nome a mais → não
+      confere); (6) teto global de contatos novos atingido → aviso ao dono uma vez por dia; extra: CPF com separadores quaisquer
+      entre os grupos (espaço, barra, ponto, hífen) é detectado e mascarado; telefone continua fora.
 - [x] Mensagem de grupo e do número do dono não entram neste atendimento; mensagem do contato nunca é comando; ferramenta fora do
       conjunto ou argumento extra → recusada e auditada.
 - [x] Tela (Integrações › Dolores › "Atendimento pelo WhatsApp da empresa"): linha "Atender contatos novos" com Ligar/Desligar
@@ -103,13 +118,16 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `server/dolores/contatos-novos.ts` (novo — `tratarContatoNovo`, identidade, vínculo, ferramentas, passagem para a equipe)
 - `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo")
 - `server/dolores/roteamento.ts` (padrão da configuração; tipo de envio "resposta_contato")
+- `server/dolores/acoes/contatos.ts` (novo — função `trocar_telefone_cliente`, só do sistema)
+- `server/dolores/acoes/registro.ts`, `server/dolores/acoes/comum.ts`, `server/dolores/aprovacoes.ts` (`aoRecusar`), `server/dolores/ponte.ts` (`soDoSistema` fora das ferramentas), `server/dolores/permissoes.ts`, `shared/dolores/confirmacao.ts` (nível "registro")
 - `server/dolores/rondas.ts` (cron reenvia os resumos de contato novo pendentes)
 - `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
 - `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
 - `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
-- `server/dolores/e13-contatos-novos.test.ts` (novo — 25 testes)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 34 testes)
 
 ## Change Log
 
 - 03/12/2026 — implementação (@dev), testes automáticos verdes; aguarda portão de QA/segurança (@qa).
 - 03/12/2026 — revisão do Codex (PR #357): P1 gasto de contato novo na fatia de clientes (`parada` "cliente_novo"); P2 reenvio do resumo ao dono pelo cron `/api/cron/dolores` (teto 4, vaga de 10 min). 3 testes novos.
+- 03/12/2026 — portão de segurança (FAIL → correções): achado 1 com a decisão nova do dono ("Troca só com o seu pode"); achados 2 a 6 e CPF com separadores. 9 testes novos.

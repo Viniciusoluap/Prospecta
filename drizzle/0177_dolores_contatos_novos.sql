@@ -5,6 +5,7 @@
 --   novos por número/dia e no total/dia (o gasto entra na fatia "clientes", decisão 4 do dono).
 -- "dolores_contatos_novos": um por número (resumo HMAC): o que foi colhido (nome, interesse, cidade/bairro, renda, FGTS), as
 --   tentativas erradas de identificação (janela de 24 h) e a passagem para a equipe. O CPF NUNCA é gravado.
+--   Troca de telefone de lead que já tem OUTRO número: só com o "pode" do dono (decisão de 03/12) — "troca_*" guarda a proposta.
 -- "dolores_vinculos_telefone": cada vínculo/troca de telefone feito pela Dolores, com o telefone ANTERIOR (para desfazer).
 --
 -- Somente ADITIVA e IDEMPOTENTE (ADD COLUMN IF NOT EXISTS, CREATE ... IF NOT EXISTS). Nenhum dado existente é alterado.
@@ -33,6 +34,10 @@ CREATE TABLE IF NOT EXISTS "dolores_contatos_novos" (
   "resumo_enviado" boolean,
   "resumo_tentativas" smallint NOT NULL DEFAULT 0,
   "resumo_tentado_em" timestamp with time zone,
+  "troca_lead_id" integer REFERENCES "leads"("id") ON DELETE SET NULL,
+  "troca_numero" varchar(20),
+  "troca_telefone_atual" varchar(20),
+  "troca_aprovacao_id" integer,
   "criado_em" timestamp with time zone NOT NULL DEFAULT now(),
   "atualizado_em" timestamp with time zone NOT NULL DEFAULT now()
 );

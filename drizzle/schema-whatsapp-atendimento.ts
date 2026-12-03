@@ -209,6 +209,11 @@ export const doloresContatosNovos = pgTable("dolores_contatos_novos", {
   // tentativas do resumo ao dono (a da passagem + as do cron) e a hora da última (vaga de 10 min contra envio em dobro)
   resumoTentativas: smallint("resumo_tentativas").default(0).notNull(),
   resumoTentadoEm: timestamp("resumo_tentado_em", { withTimezone: true }),
+  // troca de telefone esperando o "pode" do dono (decisão de 03/12): o número novo, o lead, o telefone dele na hora e o item da fila
+  trocaLeadId: integer("troca_lead_id").references(() => leads.id, { onDelete: "set null" }),
+  trocaNumero: varchar("troca_numero", { length: 20 }),
+  trocaTelefoneAtual: varchar("troca_telefone_atual", { length: 20 }),
+  trocaAprovacaoId: integer("troca_aprovacao_id"),
   criadoEm: timestamp("criado_em", { withTimezone: true }).defaultNow().notNull(),
   atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).defaultNow().notNull(),
 }, t => [uniqueIndex("dolores_contatos_novos_numero_uidx").on(t.chaveNumero)]);
