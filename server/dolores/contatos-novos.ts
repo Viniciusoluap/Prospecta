@@ -140,6 +140,11 @@ const formatarNumero = (n: string) => {
 };
 /** O telefone como o CRM guarda os leads criados pelo sistema: só dígitos, sem o 55 (igual à Central de Vendas). */
 const telefoneDoCrm = (n: string) => n.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "").slice(0, 20);
+/**
+ * Revisão do Codex (PR #357): o número no formato do WhatsApp (com o 55), o que `identificarRemetente` e o envio a contato esperam.
+ * O CRM guarda sem o 55 (`telefoneDoCrm`); toda conferência de "este número já é de algum cadastro?" passa por aqui.
+ */
+export const numeroDoWhatsapp = (n: string) => { const d = n.replace(/\D/g, ""); return d.length === 10 || d.length === 11 ? `55${d}` : d; };
 
 // ── Registro do atendimento ──
 
@@ -333,8 +338,15 @@ async function identificar(cfg: DoloresWhatsappConfig, conn: ConexaoDaEmpresa, e
     if (!r.ok) await assumirPelaEquipe(cfg.instancia!, chave, null).catch(err => console.error("[dolores/contatos-novos] falha ao assumir a conversa", erroParaLog(err)));
     return r.ok ? "novo-troca-proposta" : "novo-troca-nao-proposta";
   }
-  const v = await vincularTelefone(lead.id, e.numero, chave);
-  if (!v) {
+  // revisão do Codex (PR #357): confere DE NOVO, no formato do WhatsApp, que o número continua sem cadastro (outro lead pode tê-lo
+  // recebido enquanto a pessoa se identificava): senão, nada é vinculado e a equipe segue
+  const agoraQuem = await identificarRemetente(numeroDoWhatsapp(e.numero)).catch(() => ({ categoria: "varios" as const }));
+  if (agoraQuem.categoria !== "desconhecido") {
+    await atualizar(id, { situacao: "silencio", motivo: "o número passou a ser de um cadastro durante a identificação; nada vinculado", respondidaEm: agoraDoRoteamento() });
+    return "novo-vinculo-numero-ja-cadastrado";
+  }
+  const v = await vincularTelefone(lead.id, e.numero, chave, lead.phone ?? "");
+  if (!v || v === "mudou") {
     await atualizar(id, { situacao: "erro", motivo: "identificação conferida, mas o vínculo não pôde ser gravado", respondidaEm: agoraDoRoteamento() });
     return "novo-vinculo-erro";
   }
@@ -359,6 +371,8 @@ async function identificar(cfg: DoloresWhatsappConfig, conn: ConexaoDaEmpresa, e
 // ── Troca de telefone com o "pode" do dono (decisão de 03/12/2026: "Troca só com o seu pode") ──
 
 export const FUNCAO_TROCA = "trocar_telefone_cliente";
+/** Propostas de troca por cadastro por dia (portão E13, 2ª passada). */
+export const MAX_PROPOSTAS_TROCA_DIA = 1;
 const final4 = (n: string | null | undefined) => String(n ?? "").replace(/\D/g, "").slice(-4);
 
 /** A proposta de troca deste contato ainda espera o dono (item da fila aguardando e no prazo)? */
@@ -381,6 +395,11 @@ async function proporTroca(p: { estadoId: number; chave: string; numero: string;
     const { usuarioDolores } = await import("./perfil.js");
     const { resumoDaFila } = await import("./acoes/comum.js");
     const agora = agoraDoRoteamento();
+    // portão E13 (2ª passada): no máximo UMA proposta de troca por cadastro por dia (a vencida não vira spam ao dono)
+    if (!(await vagaNoContador(`contato-troca:${p.lead.id}:${diaDeImperatriz(agora)}`, MAX_PROPOSTAS_TROCA_DIA))) {
+      await registrarAcao({ funcao: "contato_troca", resultado: "recusada", motivo: "limite diário de propostas de troca para este cadastro; a equipe segue", autorUserId: p.autor, canal: "whatsapp", pedidoId: p.pedidoId, resumo: { leadId: p.lead.id } });
+      return { ok: false, motivo: "limite diário de propostas de troca" };
+    }
     const autorId = await usuarioDolores();
     const nome = textoDeDado(p.lead.name, 120);
     const resumo = resumoDaFila(`trocar o telefone do cadastro de ${nome} (CRM #${p.lead.id}), hoje terminado em ${final4(p.lead.phone)}, pelo número novo terminado em ${final4(p.numero)}, que se identificou com o nome completo e o CPF desse cadastro`, [nome]);
@@ -423,9 +442,10 @@ export async function executarTrocaAprovada(args: { estadoId: number; leadId: nu
   const [lead] = await db.select({ phone: leads.phone, name: leads.name }).from(leads).where(and(eq(leads.id, args.leadId), isNull(leads.deletedAt))).limit(1);
   if (!lead) throw new RecusaAcao("O cadastro não está mais ativo; nada foi feito.");
   if ((lead.phone ?? "") !== (e.trocaTelefoneAtual ?? "") || final4(lead.phone) !== args.finalAtual) throw new RecusaAcao("O telefone do cadastro mudou depois da pergunta; nada foi feito.");
-  const quem = await identificarRemetente(e.trocaNumero);
+  const quem = await identificarRemetente(numeroDoWhatsapp(e.trocaNumero));
   if (quem.categoria !== "desconhecido") throw new RecusaAcao("O número novo já está ligado a um cadastro; nada foi feito.");
-  const v = await vincularTelefone(args.leadId, e.trocaNumero, e.chaveNumero);
+  const v = await vincularTelefone(args.leadId, e.trocaNumero, e.chaveNumero, e.trocaTelefoneAtual ?? "");
+  if (v === "mudou") throw new RecusaAcao("O telefone do cadastro mudou depois da pergunta; nada foi feito.");
   if (!v) throw new RecusaAcao("Não consegui gravar a troca agora; nada foi feito.");
   await db.update(doloresVinculosTelefone).set({ avisoEnviado: true }).where(eq(doloresVinculosTelefone.id, v.id)).catch(() => undefined);
   const numero = e.trocaNumero;
@@ -437,7 +457,7 @@ export async function executarTrocaAprovada(args: { estadoId: number; leadId: nu
     const { conexaoDaEmpresa } = await import("../whatsapp-conexao-empresa.js");
     const [cfg, conn] = await Promise.all([lerConfigWhatsapp(), conexaoDaEmpresa()]);
     const restante = ctx.tempoRestanteMs ? ctx.tempoRestanteMs() : 10_000;
-    if (cfg && conn) enviada = await enviarAoContato({ cfg, conn, numero: numero.length <= 11 ? `55${numero}` : numero, texto: FRASE_VINCULADO, tipo: "resposta_contato",
+    if (cfg && conn) enviada = await enviarAoContato({ cfg, conn, numero: numeroDoWhatsapp(numero), texto: FRASE_VINCULADO, tipo: "resposta_contato",
       prazoFinal: Date.now() + Math.max(0, restante - 1_000), autor: null, leadId: args.leadId, pedidoId: `contato-troca:${e.id}` });
   } catch (err) { console.error("[dolores/contatos-novos] falha ao avisar o contato da troca", erroParaLog(err)); }
   await registrarAcao({ funcao: "contato_vinculo", resultado: "ok", motivo: "telefone do cliente trocado com o \"pode\" do dono (nome completo + CPF conferidos)", autorUserId: null, canal: "whatsapp",
@@ -475,11 +495,13 @@ export function perguntaRestante(texto: string, nome: string): string | null {
  * O vínculo: grava o número no lead (troca o anterior, decisão 2 do dono) e guarda o telefone ANTERIOR em
  * `dolores_vinculos_telefone`, na MESMA transação. Antes, confere de novo que o lead não foi excluído.
  */
-export async function vincularTelefone(leadId: number, numero: string, chave: string): Promise<{ id: number; anterior: string | null } | null> {
+export async function vincularTelefone(leadId: number, numero: string, chave: string, telefoneEsperado?: string | null): Promise<{ id: number; anterior: string | null } | null | "mudou"> {
   try {
     return await getDb().transaction(async tx => {
       const [l] = await tx.select({ phone: leads.phone }).from(leads).where(and(eq(leads.id, leadId), isNull(leads.deletedAt))).for("update").limit(1);
       if (!l) return null;
+      // portão E13 (2ª passada): a troca só vale se o telefone do cadastro é o MESMO de quando o dono foi perguntado (sob a trava da linha)
+      if (telefoneEsperado !== undefined && (l.phone ?? "") !== (telefoneEsperado ?? "")) return "mudou" as const;
       const anterior = l.phone && l.phone.replace(/\D/g, "") ? l.phone : null;
       const novo = telefoneDoCrm(numero);
       const [v] = await tx.insert(doloresVinculosTelefone).values({ leadId, chaveNumero: chave, telefoneAnterior: anterior, telefoneNovo: novo }).returning({ id: doloresVinculosTelefone.id });
@@ -612,7 +634,7 @@ async function passarParaEquipe(cfg: DoloresWhatsappConfig, e: EntradaDoContato,
   const dia = diaDeImperatriz(agoraDoRoteamento());
   // portão E13 (achado 3): lead só com nome completo + 2 dos outros 4 dados, e no máximo MAX_LEADS_DIA por dia (avisa o dono uma vez)
   if (!leadId && d.nome && podeCriarLead(d)) {
-    const quem = await identificarRemetente(e.numero).catch(() => ({ categoria: "varios" as const, leadId: null }));
+    const quem = await identificarRemetente(numeroDoWhatsapp(e.numero)).catch(() => ({ categoria: "varios" as const, leadId: null }));
     const vaga = quem.categoria === "desconhecido" && await vagaNoContador(`contato-lead:${dia}`, MAX_LEADS_DIA).catch(() => false);
     if (quem.categoria === "desconhecido" && !vaga) await avisarTetoUmaVez("lead", dia, o);
     if (vaga) {

@@ -67,6 +67,11 @@ reais ficaram sem resposta: uma cliente cujo lead no CRM não tinha telefone esc
       sistema — nunca oferecida ao modelo (`soDoSistema`) e o `preparar` recusa sempre; na execução confere de novo o lead (ativo, mesmo
       telefone de quando perguntou) e que o número novo continua sem cadastro. Enquanto a proposta espera, a Dolores fica calada na
       conversa do contato. Recusa (`aoRecusar`) → conversa assumida.
+- [x] Revisão do Codex (PR #357, 2ª): toda conferência "este número já é de algum cadastro?" usa o número no formato do WhatsApp
+      (`numeroDoWhatsapp`, com o 55) — na execução da troca, no vínculo automático (reconfere antes de gravar) e na criação do lead.
+- [x] Portão de segurança (2ª passada): a troca só executa com a decisão pelo WhatsApp do dono (admin pela fila da tela → recusa,
+      nada muda; recusar pela tela vale); o telefone "de quando perguntou" é conferido de novo DENTRO da transação (FOR UPDATE); a troca
+      nunca entra no "pode todos" (`FORA_DO_TODOS` em `server/dolores/pendencia.ts`); no máximo 1 proposta de troca por cadastro por dia.
 - [x] Portão de segurança (03/12): (2) todo aviso ao dono desta função grava na memória dele só uma linha FIXA (`textoNaMemoria`);
       campos colhidos passam por trava (uma linha, curtos, sem ":" e sem palavras de ordem) e o motivo da passagem é de lista
       fechada; (3) lead só com nome completo + 2 dos outros 4 dados, teto de 30 leads e 60 resumos por dia (aviso ao dono uma vez);
@@ -119,15 +124,16 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo")
 - `server/dolores/roteamento.ts` (padrão da configuração; tipo de envio "resposta_contato")
 - `server/dolores/acoes/contatos.ts` (novo — função `trocar_telefone_cliente`, só do sistema)
-- `server/dolores/acoes/registro.ts`, `server/dolores/acoes/comum.ts`, `server/dolores/aprovacoes.ts` (`aoRecusar`), `server/dolores/ponte.ts` (`soDoSistema` fora das ferramentas), `server/dolores/permissoes.ts`, `shared/dolores/confirmacao.ts` (nível "registro")
+- `server/dolores/acoes/registro.ts`, `server/dolores/acoes/comum.ts`, `server/dolores/aprovacoes.ts` (`aoRecusar`), `server/dolores/pendencia.ts` (`FORA_DO_TODOS`), `server/dolores/ponte.ts` (`soDoSistema` fora das ferramentas), `server/dolores/permissoes.ts`, `shared/dolores/confirmacao.ts` (nível "registro")
 - `server/dolores/rondas.ts` (cron reenvia os resumos de contato novo pendentes)
 - `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
 - `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
 - `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
-- `server/dolores/e13-contatos-novos.test.ts` (novo — 34 testes)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 38 testes)
 
 ## Change Log
 
 - 03/12/2026 — implementação (@dev), testes automáticos verdes; aguarda portão de QA/segurança (@qa).
 - 03/12/2026 — revisão do Codex (PR #357): P1 gasto de contato novo na fatia de clientes (`parada` "cliente_novo"); P2 reenvio do resumo ao dono pelo cron `/api/cron/dolores` (teto 4, vaga de 10 min). 3 testes novos.
 - 03/12/2026 — portão de segurança (FAIL → correções): achado 1 com a decisão nova do dono ("Troca só com o seu pode"); achados 2 a 6 e CPF com separadores. 9 testes novos.
+- 03/12/2026 — revisão do Codex (número no formato do WhatsApp na reconferência) e 2ª passada do portão (só pelo WhatsApp, FOR UPDATE, fora do "pode todos", 1 proposta/cadastro/dia). 4 testes novos.

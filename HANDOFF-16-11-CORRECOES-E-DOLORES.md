@@ -983,3 +983,9 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   c5-e2-resolve 29 e acoes 24 (listas fechadas atualizadas com `trocar_telefone_cliente`), c5-e3-grupo-registro 18, e11 178, leitura-somente 4,
   e9-conexao-unica 38, c3-saudacao-midia 25, c2-recebimento 18, c5-e5 23, operacao 23, c4-horario-relatorio 16, integracoes-anthropic 31.
   (c) produção: o "pode" do dono para a troca no WhatsApp real.
+- **03/12 — revisão do Codex (número sem o 55 na reconferência da troca) + 2ª passada do portão (FAIL por 2 MEDIUM) → corrigido em commit
+  novo:** `numeroDoWhatsapp` em toda conferência "número já é de cadastro?" (execução da troca, vínculo automático reconfere antes de
+  gravar, criação do lead); troca só executa pela decisão no WhatsApp do dono (fila da tela recusa); telefone "de quando perguntou"
+  reconferido sob FOR UPDATE; troca fora do "pode todos" (`FORA_DO_TODOS`); 1 proposta de troca por cadastro por dia.
+  Testes: tsc limpo; e13 38/38, acoes 24, c5-e2-resolve 29, e11 178, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e3-grupo-registro 18, fila-router 2.
+  Próximo passo: 3ª passada do portão de segurança sobre este commit.

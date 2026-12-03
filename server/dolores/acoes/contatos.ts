@@ -15,7 +15,12 @@ export async function prepararTrocarTelefone(): Promise<Preparo> {
   throw new RecusaAcao("A troca de telefone de cliente só é proposta pelo sistema, depois de conferir nome completo e CPF; nada foi posto na fila.");
 }
 
+const FRASE_SO_PELO_WHATSAPP = "A troca de telefone de cliente vale só com o \"pode\" do dono na conversa do WhatsApp dele (pela fila da tela, não). Nada mudou.";
+/** Portão de segurança E13 (2ª passada): outro admin não aprova a troca pela tela — só o "pode" do dono no WhatsApp. Recusar pela tela vale. */
+const soPeloWhatsapp = (ctx: ContextoAcao) => { if (ctx.via !== "whatsapp") throw new RecusaAcao(FRASE_SO_PELO_WHATSAPP); };
+
 export async function executarTrocaAprovadaAcao(args: z.infer<typeof entradaTrocaAprovada>, ctx: ContextoAcao): Promise<ResultadoAcao> {
+  soPeloWhatsapp(ctx);
   const { executarTrocaAprovada } = await import("../contatos-novos.js");
   return executarTrocaAprovada(args, ctx);
 }
