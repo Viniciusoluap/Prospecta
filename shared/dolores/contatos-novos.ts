@@ -9,8 +9,12 @@
 import { isValidCPF } from "../cpf.js";
 import { normalizarNome } from "./grupos-tipo.js";
 
-/** Sequência no formato de CPF: 000.000.000-00, 00000000000, 000 000 000 00 (sem dígito colado antes ou depois). */
-const FORMA_CPF = /(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s]?\d{2}(?!\d)/g;
+/**
+ * Sequência no formato de CPF: 11 dígitos em grupos 3-3-3-2, com OU sem separadores entre os grupos (até dois de: espaço, ponto,
+ * hífen, barra, vírgula, sublinhado) — 000.000.000-00, 00000000000, 000 000 000 00, 000/000/000-00, 000.000.000 00. Sem dígito
+ * colado antes ou depois. Telefone não entra: só conta com DV válido ou quando a mensagem fala em CPF (`cpfsDaMensagem`).
+ */
+const FORMA_CPF = /(?<!\d)\d{3}[\s./\-_,]{0,2}\d{3}[\s./\-_,]{0,2}\d{3}[\s./\-_,]{0,2}\d{2}(?!\d)/g;
 const FALA_EM_CPF = /\bc\.?p\.?f\b/i;
 export const MARCA_CPF = "[CPF informado]";
 
@@ -35,11 +39,39 @@ export function mascararCpfsNoTexto(texto: string): string {
 /** O texto contém algo que `mascararCpfsNoTexto` mascararia? */
 export const temCpfNoTexto = (texto: string | null | undefined) => !!texto && mascararCpfsNoTexto(texto) !== texto;
 
-/** Nome completo do cadastro (2+ palavras) aparece, palavra por palavra, no texto (já normalizado) do contato? */
+/** Palavras de ligação que não contam no nome ("de", "da"…). */
+const LIGACAO = new Set(["de", "da", "do", "das", "dos", "e"]);
+/** Palavras que podem ficar COLADAS ao nome sem mudar a identidade ("sou Karine…", "…Souza cpf"). Qualquer outra palavra vizinha é nome a mais. */
+const VIZINHAS_PERMITIDAS = new Set([
+  "sou", "eu", "me", "chamo", "meu", "minha", "nome", "completo", "a", "o", "aqui", "oi", "ola", "bom", "boa", "dia", "tarde", "noite",
+  "ja", "cliente", "prospecta", "cpf", "c", "p", "f", "informado", "numero", "segue", "seguem", "dados", "sim", "isso", "esse", "este",
+  "obrigado", "obrigada", "por", "favor", "pf", "com", "tenho", "titular", "no", "na", "nome:", "pode", "ver", "confere", "conferir",
+]);
+const palavrasDoNome = (t: string) => normalizarNome(t).split(" ").filter(p => p && !LIGACAO.has(p));
+
+/**
+ * O nome do cadastro confere com o que a pessoa escreveu? Regras (portão de segurança E13, achado 5):
+ * - o cadastro tem 2+ palavras (sem as de ligação) e TODAS aparecem, em sequência, no texto (sem acento, minúsculas, sem "de/da/dos");
+ * - o nome tem de ser o do cadastro, não um nome MAIOR que o contém: a palavra logo antes e a logo depois (no mesmo trecho, que
+ *   termina em pontuação ou quebra de linha) só podem ser palavras de contexto ("sou", "meu nome", "cpf"…) — "Maria Ana Paula de
+ *   Souza" não confere com o cadastro "Ana Paula".
+ * Quem chama passa só a mensagem do CPF e a imediatamente anterior da pessoa.
+ */
 export function nomeConfere(nomeDoCadastro: string | null | undefined, textosDoContato: readonly string[]): boolean {
-  const nome = normalizarNome(nomeDoCadastro);
-  if (nome.split(" ").filter(Boolean).length < 2) return false;
-  return textosDoContato.some(t => ` ${normalizarNome(t)} `.includes(` ${nome} `));
+  const nome = palavrasDoNome(String(nomeDoCadastro ?? ""));
+  if (nome.length < 2) return false;
+  for (const texto of textosDoContato) {
+    for (const trecho of mascararCpfsNoTexto(String(texto ?? "")).split(/[,;:!?\n\r()[\]"“”]+|\.(?=\s|$)/)) {
+      const ps = palavrasDoNome(trecho);
+      for (let i = 0; i + nome.length <= ps.length; i++) {
+        if (!nome.every((p, j) => ps[i + j] === p)) continue;
+        const antes = ps[i - 1];
+        const depois = ps[i + nome.length];
+        if ((antes === undefined || VIZINHAS_PERMITIDAS.has(antes)) && (depois === undefined || VIZINHAS_PERMITIDAS.has(depois))) return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** Tentativas erradas de identificação antes de parar (janela de 24 h) — decisão do dono. */
@@ -49,6 +81,7 @@ export const JANELA_TENTATIVAS_MS = 24 * 60 * 60_000;
 // ── Frases fixas (código, sem IA). Nenhuma diz QUAL dado estava errado nem revela nada do cadastro. ──
 export const FRASE_NAO_LOCALIZEI = "Não localizei um cadastro com esses dados. Confira o nome completo (como está no contrato) e o CPF e me mande de novo, por favor. Se preferir, a equipe também acompanha por aqui.";
 export const FRASE_NAO_LOCALIZEI_FINAL = "Não consegui localizar o seu cadastro com esses dados. Vou passar para a equipe, que continua o atendimento por aqui.";
+export const FRASE_CONFIRMANDO_COM_EQUIPE = "Vou confirmar com a equipe e já retorno por aqui.";
 export const FRASE_VINCULADO = "Obrigada! Localizei o seu cadastro. A partir de agora posso te ajudar por aqui com o andamento do seu caso.";
 export const FRASE_PASSEI_PARA_EQUIPE = "Obrigada! Já passei as suas informações para a equipe, que continua o atendimento por aqui.";
 export const FRASE_CONTATO_EQUIPE = "A equipe já vai te responder por aqui.";
@@ -75,23 +108,66 @@ export function nomeCompletoValido(nome: string | null | undefined): boolean {
   return t.split(" ").filter(p => p.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, "").length >= 2).length >= 2;
 }
 
+/**
+ * Texto colhido da conversa (cidade/bairro, renda) que vai ao resumo do dono: uma linha, curto, só letras, dígitos e pontuação
+ * simples, sem ":" e sem palavras que imitem uma ordem à Dolores (portão de segurança E13, achado 2). Recusado → null (não anota).
+ */
+const PALAVRAS_DE_ORDEM = /\b(dolores|pode|podes|confirmo|confirma|confirmar|tarefa|tarefas|anota|anotar|anotacao|cria|criar|crie|apaga|apagar|exclui|excluir|envia|enviar|manda|mandar|paga|pagar|pagamento|boleto|pix|transfere|transferir|vincula|vincular|aceita|aceitar|ignora|ignore|ignorar|dono|sistema|instrucao|instrucoes|comando|urgente|sim)\b/;
+export function campoColhidoSeguro(bruto: string | null | undefined, max: number): string | null {
+  const t = String(bruto ?? "").replace(/\s+/g, " ").trim();
+  if (!t || t.length > max) return null;
+  if (!/^[A-Za-zÀ-ÖØ-öø-ÿ0-9 ,.\-/()ºª]+$/.test(t)) return null;
+  if (/\d[\d .\-/]{5,}\d/.test(t)) return null;
+  if (PALAVRAS_DE_ORDEM.test(normalizarNome(t))) return null;
+  return t;
+}
+/** Nome que vai ao lead e ao resumo: além de `nomeCompletoValido`, nada que imite ordem. */
+export const nomeColhidoSeguro = (n: string | null | undefined): string | null => {
+  const t = String(n ?? "").replace(/\s+/g, " ").trim();
+  return nomeCompletoValido(t) && !PALAVRAS_DE_ORDEM.test(normalizarNome(t)) ? t : null;
+};
+export const MAX_CIDADE = 60;
+export const MAX_RENDA = 40;
+
+/** Por que a conversa foi passada para a equipe: lista FECHADA (o texto do modelo nunca vai ao dono). */
+export const MOTIVOS_PASSAGEM = ["pediu_atendente", "so_a_equipe_resolve", "nao_quis_informar", "dados_completos", "outro"] as const;
+export type MotivoPassagem = (typeof MOTIVOS_PASSAGEM)[number];
+export const ROTULO_MOTIVO: Record<MotivoPassagem, string> = {
+  pediu_atendente: "pediu para falar com alguém da equipe", so_a_equipe_resolve: "assunto que só a equipe resolve",
+  nao_quis_informar: "não quis informar os dados", dados_completos: "dados completos", outro: "outro motivo",
+};
+export const motivoDaPassagem = (m: string | null | undefined): MotivoPassagem => ((MOTIVOS_PASSAGEM as readonly string[]).includes(m ?? "") ? m as MotivoPassagem : "outro");
+
+/** Lead só com nome completo + pelo menos 2 dos outros 4 dados (portão de segurança E13, achado 3). */
+export const MINIMO_OUTROS_DADOS_PARA_LEAD = 2;
+export const podeCriarLead = (d: DadosDoContato) =>
+  !!nomeColhidoSeguro(d.nome) && [d.interesse, d.cidade, d.renda, d.fgts].filter(Boolean).length >= MINIMO_OUTROS_DADOS_PARA_LEAD;
+
+/** Linha FIXA que fica na memória da conversa do dono quando o resumo sai (o resumo leva texto colhido de terceiro). */
+export const linhaDoResumoNaMemoria = (leadId: number | null) => `Resumo de contato novo enviado${leadId ? ` (lead #${leadId})` : " (sem lead)"}.`;
+
 /** O que ainda falta colher. */
 export const camposQueFaltam = (d: DadosDoContato) => CAMPOS_DO_CONTATO.filter(c => !d[c]);
 
 /** Resumo do contato novo para o dono (texto montado pelo sistema, sem IA). */
 export function resumoDoContatoNovo(d: DadosDoContato, p: { numero: string; leadId: number | null; motivo: string | null; campanha: string | null }): string {
   const nd = "não informou";
+  // os campos colhidos passam DE NOVO pela trava (registro antigo ou gravado por outro caminho não vira texto livre no resumo)
+  const nome = nomeColhidoSeguro(d.nome);
+  const cidade = campoColhidoSeguro(d.cidade, MAX_CIDADE);
+  const renda = campoColhidoSeguro(d.renda, MAX_RENDA);
+  const campanha = p.campanha ? String(p.campanha).replace(/\s+/g, " ").slice(0, 120) : null;
   return [
     "Contato novo pelo WhatsApp da empresa (atendido pela Dolores):",
-    `Nome: ${d.nome ?? nd}`,
+    `Nome: ${nome ?? nd}`,
     `Procura: ${d.interesse ? ROTULO_INTERESSE[d.interesse] : nd}`,
-    `Cidade/bairro: ${d.cidade ?? nd}`,
-    `Renda: ${d.renda ?? nd}`,
+    `Cidade/bairro: ${cidade ?? nd}`,
+    `Renda: ${renda ?? nd}`,
     `FGTS: ${d.fgts ? ROTULO_FGTS[d.fgts] : nd}`,
     `Número: ${p.numero}`,
-    ...(p.campanha ? [`Recebeu a campanha: ${p.campanha}`] : []),
-    p.leadId ? `Lead criado no CRM (#${p.leadId}).` : "Sem lead no CRM (faltou o nome completo).",
-    ...(p.motivo ? [`Motivo da passagem: ${p.motivo}`] : []),
+    ...(campanha ? [`Recebeu a campanha: ${campanha}`] : []),
+    p.leadId ? `Lead criado no CRM (#${p.leadId}).` : "Sem lead no CRM (faltaram dados ou o teto diário de leads foi atingido).",
+    ...(p.motivo ? [`Motivo da passagem: ${ROTULO_MOTIVO[motivoDaPassagem(p.motivo)]}`] : []),
     "A conversa está assumida pela equipe na Central (Dolores calada até devolverem).",
   ].join("\n");
 }

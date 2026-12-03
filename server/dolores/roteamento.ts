@@ -10,7 +10,7 @@
 // - os avisos de ligação e de áudio (no máximo 1 a cada N horas por número).
 // Nada aqui é comando: comando continua só do número do dono, por texto, em server/dolores/whatsapp.ts.
 import { createHmac } from "node:crypto";
-import { and, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { avaliacoes, financiamentos, leads, operationalProjects, regularizacoes, users, whatsappMessages } from "../../drizzle/schema.js";
 import {
   whatsappAtendimentoConfig, whatsappAtendimentoContagem, whatsappAvisosNumero, whatsappCampanhas, whatsappRoteamentoVistos, whatsappSaudacoes,
@@ -114,12 +114,23 @@ export const CONFIG_ATENDIMENTO_PADRAO: Omit<WhatsappAtendimentoConfig, "atualiz
 
 /** A configuração da etapa 9. Sem a linha ou sem a migração 0135: tudo DESLIGADO (falha fechada). */
 export async function lerConfigAtendimento(): Promise<typeof CONFIG_ATENDIMENTO_PADRAO> {
+  // EPIC-025 E13 (portão, achado 4): as colunas da 0177 são lidas À PARTE — sem a migração, só "contatos novos" cai no padrão
+  // desligado; clientes, saudação e avisos continuam com a configuração gravada.
+  const { novosLigado, novosTetoNumeroDia, novosTetoGlobalDia, ...antigas } = getTableColumns(whatsappAtendimentoConfig);
+  let c: Omit<WhatsappAtendimentoConfig, "novosLigado" | "novosTetoNumeroDia" | "novosTetoGlobalDia"> | undefined;
   try {
-    const [c] = await getDb().select().from(whatsappAtendimentoConfig).where(eq(whatsappAtendimentoConfig.id, 1)).limit(1);
-    return c ?? CONFIG_ATENDIMENTO_PADRAO;
+    [c] = await getDb().select(antigas).from(whatsappAtendimentoConfig).where(eq(whatsappAtendimentoConfig.id, 1)).limit(1);
   } catch {
     return CONFIG_ATENDIMENTO_PADRAO;
   }
+  if (!c) return CONFIG_ATENDIMENTO_PADRAO;
+  const { novosLigado: ligadoPadrao, novosTetoNumeroDia: numeroPadrao, novosTetoGlobalDia: globalPadrao } = CONFIG_ATENDIMENTO_PADRAO;
+  let novos = { novosLigado: ligadoPadrao, novosTetoNumeroDia: numeroPadrao, novosTetoGlobalDia: globalPadrao };
+  try {
+    const [n] = await getDb().select({ novosLigado, novosTetoNumeroDia, novosTetoGlobalDia }).from(whatsappAtendimentoConfig).where(eq(whatsappAtendimentoConfig.id, 1)).limit(1);
+    if (n) novos = n;
+  } catch { /* sem a 0177: contatos novos desligado (falha fechada) */ }
+  return { ...c, ...novos };
 }
 
 // ── Contadores, reentrega e silêncio ──

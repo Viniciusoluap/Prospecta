@@ -965,3 +965,21 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   nome completo + CPF; contato novo da campanha.
 - **Próximo passo:** portão de QA/segurança (@qa) sobre o commit da E13; depois PR, esperar a revisão do Codex terminar, aplicar a 0177
   no Neon e publicar; ligar o interruptor só depois do portão.
+- **03/12 — revisão do Codex no PR #357 (2 achados, corrigidos em commit novo):** P1 — o consumo da conversa com contato novo ia para
+  "documentos_e_notas" (`parada` "contato_novo"); agora "cliente_novo" → conta em "clientes", a fatia que a reserva confere. P2 — resumo
+  ao dono que falhava na passagem nunca era reenviado; agora o cron `/api/cron/dolores` (`reenviarResumosPendentes` em
+  `server/dolores/contatos-novos.ts`, chamado em `server/dolores/rondas.ts`) reenvia, com vaga atômica de 10 min e teto de 4 tentativas
+  (colunas `resumo_tentativas`/`resumo_tentado_em` acrescentadas à 0177, ainda não aplicada). Testes no commit. Próximo passo: o
+  portão de segurança (que rodava sobre `f1661ef`) precisa olhar também este commit.
+- **03/12 — portão de segurança da E13: FAIL → corrigido em commit novo.** Achado 1 (HIGH) com a decisão do dono "Troca só com o seu
+  pode": lead com outro telefone → proposta ao dono pela fila/pendência que já existe (`trocar_telefone_cliente`, só do sistema, nunca
+  ferramenta do modelo); só o "pode" escrito dele troca; recusa → conversa com a equipe; contato calado enquanto espera. Achados 2–6:
+  memória do dono só com linha fixa, campos colhidos com trava e motivo de lista fechada; lead só com nome + 2 dados e tetos diários
+  (30 leads, 60 resumos); configuração tolera a falta da 0177; nome só na mensagem do CPF ou na anterior, sem nome a mais; aviso do teto
+  global 1×/dia; CPF com separadores quaisquer detectado. A 0177 ganhou as colunas `troca_*` (continua não aplicada). Próximo passo: nova
+  passada do portão de segurança sobre este commit.
+  Testes (a) automáticos: tsc limpo; e13 34/34, e9-qa-seg 5, -r2 9, -correcoes 17, c2-qa-seguranca 19, c3-qa-seguranca 35, c6-qa-seguranca 13,
+  e8-qa-seguranca 16, grupos-qa-seg-e7 17, -r2 8, marcacao-qa-seg 6, epic027-c2-qa-seguranca 14, e10-qa 34, c5-e2-qa 25, c5-e2-qa-r2 8,
+  c5-e2-resolve 29 e acoes 24 (listas fechadas atualizadas com `trocar_telefone_cliente`), c5-e3-grupo-registro 18, e11 178, leitura-somente 4,
+  e9-conexao-unica 38, c3-saudacao-midia 25, c2-recebimento 18, c5-e5 23, operacao 23, c4-horario-relatorio 16, integracoes-anthropic 31.
+  (c) produção: o "pode" do dono para a troca no WhatsApp real.

@@ -559,7 +559,7 @@ export const ferramentasDaConversa = () => [...ferramentasLiberadas(), ...LEITUR
 /** Etapa 3 — ferramentas do laço do WhatsApp (comando do dono): leituras + ações liberadas (lista fechada). */
 export const ferramentasDoWhatsapp = () => [
   ...ferramentasDaConversa(),
-  ...ACOES.filter(a => funcaoLiberada(a.nome)).map(a => definicaoDaFerramenta({ nome: a.nome, descricao: a.descricao, entrada: a.entrada } as never)),
+  ...ACOES.filter(a => funcaoLiberada(a.nome) && !a.soDoSistema).map(a => definicaoDaFerramenta({ nome: a.nome, descricao: a.descricao, entrada: a.entrada } as never)),
 ];
 
 const router = Router();
