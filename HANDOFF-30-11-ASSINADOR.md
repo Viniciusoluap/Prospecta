@@ -42,3 +42,12 @@
 - **(c) pendente em produção:** remover o certificado em outra aba e tentar assinar; conferir o aviso do BDI com 18,125%.
 - **Ressalvas LOW do QA (abertas, não bloqueiam):** (1) `guardarSenha` (`certificados-digitais.ts:137`) pode recriar um certificado removido em outra aba durante a gravação da senha — correção: reler dentro da transação; (2) BDI com 7+ casas ainda arredonda no texto (`shared/pci-gerador.ts:1656`).
 - **Próximo passo:** frentes em andamento no HANDOFF-26-11-CORRECOES.md (medição/Excel, Drive — adoção `0ffd398` no ramo local `fix-drive-fora-do-registro`, em QA) e Dolores (ramo local `fix-dolores-confirmacao`).
+
+## 03/12 — as duas ressalvas LOW do #350 corrigidas (pedido do dono: "Sim, pode corrigir as duas")
+
+- **Certificado recriado na corrida:** `guardarSenha` (`client/src/lib/certificados-digitais.ts`) agora lê e grava na MESMA transação do IndexedDB; se o certificado foi removido ou trocado (arquivo cifrado diferente) em outra aba, nada é gravado e a tela mostra "Este certificado foi removido ou trocado neste navegador. Recarregue a página e selecione de novo." Vale para o Assinador e para o fluxo do contrato. Teste em `server/juridico-certificados.test.ts`.
+- **BDI com muitas casas:** `percentualBdiPci` (`shared/pci-gerador.ts`) mostra até 10 casas sobre 15 algarismos significativos (18,0000001 → "18,0000001"; resíduo de ponto flutuante continua saindo). Só texto. Teste em `server/pci-total-editavel.test.ts`.
+- **Testes (a):** juridico-certificados 7/7, juridico-assinador 31/31, pci-total-editavel 41/41, `tsc` limpo. **(b)** nenhum. **(c)** duas abas em navegador real.
+- **Próximo passo:** portão de QA + Codex no PR e publicar.
+- **Portão de QA do #356: PASS** (b8e36d0). Três ressalvas LOW do mesmo arquivo fechadas em seguida: senha errada em `guardarSenha` volta a dizer "Senha do certificado incorreta."; `esquecerSenha` também passa a ler e gravar na mesma transação (não recria certificado removido nem sobrescreve o "padrão"); a conexão do IndexedDB é fechada se a transação não abrir. Função comum `atualizarSalvo`. Suítes `server/juridico-*.test.ts`: 12 arquivos, todos passando; `tsc` limpo.
+- **Ressalva LOW que fica (aceita):** BDI com resíduo a partir da 11ª casa ainda arredonda no texto — não é valor que alguém digite.
