@@ -133,9 +133,24 @@ export async function guardarSenha(cert: CertificadoSalvo, senha: string) {
   if (info.id !== cert.id) throw new Error("Certificado diferente do selecionado.");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData:new TextEncoder().encode(`${cert.owner}:${cert.id}`) }, await chaveDoAparelho(cert.owner), new TextEncoder().encode(senha));
-  const saved = { ...cert, senhaSalva: { iv, data } };
-  await operar("readwrite", s => s.put({ ...saved, key:`${cert.owner}:${cert.id}` }));
-  return saved;
+  // Lê e grava na MESMA transação: se o certificado foi removido (ou trocado) em outra aba enquanto a senha era conferida,
+  // nada é gravado — a senha nunca recria um certificado que a pessoa apagou.
+  const key = `${cert.owner}:${cert.id}`, db = await banco();
+  const mesmoArquivo = (a: unknown, b: unknown) => Array.from(a as ArrayLike<number>).join() === Array.from(b as ArrayLike<number>).join();
+  return new Promise<CertificadoSalvo>((resolve, reject) => {
+    const tx = db.transaction("certificados", "readwrite"), store = tx.objectStore("certificados");
+    let saved: CertificadoSalvo | null = null;
+    const lido = store.get(key);
+    lido.onsuccess = () => {
+      const atual = lido.result as (CertificadoSalvo & { key: string }) | undefined;
+      if (!atual || !mesmoArquivo(atual.iv, cert.iv)) return;
+      const { key: _chave, ...semChave } = atual;
+      saved = { ...semChave, senhaSalva: { iv, data } };
+      store.put({ ...saved, key });
+    };
+    tx.oncomplete = () => { db.close(); saved ? resolve(saved) : reject(new Error("Este certificado foi removido ou trocado neste navegador. Recarregue a página e selecione de novo.")); };
+    tx.onabort = tx.onerror = () => { db.close(); reject(new Error("Não foi possível guardar o certificado neste navegador.")); };
+  });
 }
 export async function recuperarSenha(cert: CertificadoSalvo): Promise<string | null> {
   if (!cert.senhaSalva) return null;

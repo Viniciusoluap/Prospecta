@@ -86,8 +86,16 @@ describe("certificados A1 e assinatura real", () => {
     const remembered=(await listarCertificados(10))[0];expect(await recuperarSenha(remembered)).toBe("teste-somente");
     expect(await recuperarSenha({...remembered,owner:11})).toBeNull();
     await esquecerSenha(remembered);expect(await recuperarSenha((await listarCertificados(10))[0])).toBeNull();
-    await guardarSenha(remembered,"teste-somente");
+    const comSenha = await guardarSenha(remembered,"teste-somente"); expect(await recuperarSenha(comSenha)).toBe("teste-somente");
     await removerCertificado(10,cert.id); expect(await listarCertificados(10)).toEqual([]);
+    // removido em outra aba: guardar a senha NÃO recria o certificado
+    await expect(guardarSenha(remembered,"teste-somente")).rejects.toThrow("removido ou trocado");
+    expect(await listarCertificados(10)).toEqual([]);
+    // trocado (reimportado, arquivo cifrado de novo): a cópia antiga em memória não grava por cima
+    const novo = await importarCertificado(10,file,"teste-somente");
+    await expect(guardarSenha(remembered,"teste-somente")).rejects.toThrow("removido ou trocado");
+    expect(await recuperarSenha((await listarCertificados(10))[0])).toBe("teste-somente");
+    await removerCertificado(10,novo.id); expect(await listarCertificados(10)).toEqual([]);
   });
   it("gera CMS verificado por OpenSSL e preserva assinatura anterior em nova revisão", async () => {
     const cert = await importarCertificado(12, file, "teste-somente");
