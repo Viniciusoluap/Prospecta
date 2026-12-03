@@ -965,3 +965,9 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   nome completo + CPF; contato novo da campanha.
 - **Próximo passo:** portão de QA/segurança (@qa) sobre o commit da E13; depois PR, esperar a revisão do Codex terminar, aplicar a 0177
   no Neon e publicar; ligar o interruptor só depois do portão.
+- **03/12 — revisão do Codex no PR #357 (2 achados, corrigidos em commit novo):** P1 — o consumo da conversa com contato novo ia para
+  "documentos_e_notas" (`parada` "contato_novo"); agora "cliente_novo" → conta em "clientes", a fatia que a reserva confere. P2 — resumo
+  ao dono que falhava na passagem nunca era reenviado; agora o cron `/api/cron/dolores` (`reenviarResumosPendentes` em
+  `server/dolores/contatos-novos.ts`, chamado em `server/dolores/rondas.ts`) reenvia, com vaga atômica de 10 min e teto de 4 tentativas
+  (colunas `resumo_tentativas`/`resumo_tentado_em` acrescentadas à 0177, ainda não aplicada). Testes no commit. Próximo passo: o
+  portão de segurança (que rodava sobre `f1661ef`) precisa olhar também este commit.

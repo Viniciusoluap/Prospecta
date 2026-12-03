@@ -54,6 +54,11 @@ reais ficaram sem resposta: uma cliente cujo lead no CRM não tinha telefone esc
 - [x] Respeita: silêncio depois de resposta da equipe, conversa assumida, pausa geral, tetos (por número/dia e total/dia), teto de
       gasto da fatia de clientes (`reservarAtendimento`), modelo da função "dolores_cliente". IA bloqueada → saudação de sempre.
       Falha ao registrar o consumo → `novos_ligado` desliga sozinho (falha fechada).
+- [x] Gasto gravado com `parada` "cliente_novo…" → `funcaoDaChamada` conta em "clientes", a mesma fatia que `reservarAtendimento`
+      confere (revisão do Codex, P1).
+- [x] Resumo ao dono que não saiu na passagem (`resumo_enviado` não verdadeiro, `situacao = 'passado'`) é reenviado pelo cron
+      `/api/cron/dolores` (de hora em hora, 07h–14h), montado pelo código só com o que está gravado (sem CPF; número do lead criado ou
+      mascarado), com vaga atômica de 10 min e teto de 4 tentativas no total — nunca em dobro (revisão do Codex, P2).
 - [x] Mensagem de grupo e do número do dono não entram neste atendimento; mensagem do contato nunca é comando; ferramenta fora do
       conjunto ou argumento extra → recusada e auditada.
 - [x] Tela (Integrações › Dolores › "Atendimento pelo WhatsApp da empresa"): linha "Atender contatos novos" com Ligar/Desligar
@@ -87,7 +92,7 @@ Depois, na Central, "Assumir (humano)" na conversa daquele número, se for o cas
 ## Migração
 
 `drizzle/0177_dolores_contatos_novos.sql` — só aditiva e idempotente (3 colunas em `whatsapp_atendimento_config`; tabelas
-`dolores_contatos_novos` e `dolores_vinculos_telefone`). **Aplicar antes (ou junto) da publicação**: sem as colunas novas, a
+`dolores_contatos_novos` — com `resumo_tentativas`/`resumo_tentado_em` — e `dolores_vinculos_telefone`). **Aplicar antes (ou junto) da publicação**: sem as colunas novas, a
 leitura da configuração cai no padrão desligado (todo o atendimento pelo número da empresa fica desligado até migrar).
 
 ## File List
@@ -98,11 +103,13 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `server/dolores/contatos-novos.ts` (novo — `tratarContatoNovo`, identidade, vínculo, ferramentas, passagem para a equipe)
 - `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo")
 - `server/dolores/roteamento.ts` (padrão da configuração; tipo de envio "resposta_contato")
+- `server/dolores/rondas.ts` (cron reenvia os resumos de contato novo pendentes)
 - `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
 - `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
 - `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
-- `server/dolores/e13-contatos-novos.test.ts` (novo — 22 testes)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 25 testes)
 
 ## Change Log
 
 - 03/12/2026 — implementação (@dev), testes automáticos verdes; aguarda portão de QA/segurança (@qa).
+- 03/12/2026 — revisão do Codex (PR #357): P1 gasto de contato novo na fatia de clientes (`parada` "cliente_novo"); P2 reenvio do resumo ao dono pelo cron `/api/cron/dolores` (teto 4, vaga de 10 min). 3 testes novos.

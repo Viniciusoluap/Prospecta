@@ -17,7 +17,9 @@ import { appRouter } from "../routers.js";
 import { limparPausaDoAtendimento } from "./atendimento.js";
 import { definirClienteModelo } from "./cerebro.js";
 import { definirDependenciasClassificacao } from "./classificacao.js";
-import { FERRAMENTAS_DO_CONTATO_NOVO, limparPausaDosContatosNovos, perguntaRestante } from "./contatos-novos.js";
+import { FERRAMENTAS_DO_CONTATO_NOVO, limparPausaDosContatosNovos, MAX_TENTATIVAS_RESUMO, perguntaRestante, reenviarResumosPendentes } from "./contatos-novos.js";
+import { funcaoDaChamada, type FuncaoDoConsumo } from "../../shared/dolores/custo.js";
+import { definirRelogioCron, tratarCronDolores } from "./rondas.js";
 import { definirDependenciasMarcacao, type PedidoGrupo, type RespostaGrupo } from "./marcacao.js";
 import { esquecerUsuarioDolores } from "./perfil.js";
 import { definirDependenciasPonte } from "./ponte.js";
@@ -107,7 +109,7 @@ beforeEach(async () => {
 afterEach(() => {
   ENV.cookieSecret = segredoAntes;
   definirDependenciasPonte(); definirDependenciasWhatsapp(); definirClienteModelo(); definirDependenciasClassificacao(); definirDependenciasMarcacao();
-  definirDependenciasRoteamento(); definirDependenciasTranscricao();
+  definirDependenciasRoteamento(); definirDependenciasTranscricao(); definirRelogioCron();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -348,5 +350,57 @@ describe("E13 — contato novo", () => {
     await expect(caller("colaborador", 2).dolores.atendimento.salvarConfig({ novosLigado: true })).rejects.toThrow();
     const r = await caller("admin").dolores.atendimento.salvarConfig({ novosLigado: true, novosTetoNumeroDia: 5 });
     expect(r.config).toMatchObject({ novosLigado: true, novosTetoNumeroDia: 5 });
+  });
+});
+
+describe("E13 — revisão do Codex (PR #357)", () => {
+  it("P1: o gasto da conversa com contato novo cai na fatia de CLIENTES (a mesma que a reserva confere)", async () => {
+    respostas.push(usar("anotar_dados_do_contato", { interesse: "casa" }), texto("Legal! Em que cidade você mora?"));
+    await escreve("5599930000020", "Quero comprar uma casa");
+    const linhas = await q<{ parada: string; funcao: string | null; mensagem_id: number | null }>(`SELECT parada, funcao, mensagem_id FROM dolores_consumo`);
+    expect(linhas.length).toBeGreaterThan(0);
+    for (const l of linhas) {
+      expect(l.parada.startsWith("cliente")).toBe(true);
+      expect(funcaoDaChamada({ funcao: l.funcao as FuncaoDoConsumo | null, mensagemId: l.mensagem_id, parada: l.parada })).toBe("clientes");
+    }
+  });
+
+  const passarComResumoFalhando = async (N: string) => {
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    respostas.push(usar("passar_para_equipe", { motivo: "quer falar com alguém" }), texto("Claro!"));
+    await escreve(N, "Quero falar com uma pessoa");
+    const [e] = await q(`SELECT situacao, resumo_enviado, resumo_tentativas FROM dolores_contatos_novos`);
+    expect(e).toMatchObject({ situacao: "passado", resumo_enviado: false, resumo_tentativas: 1 });
+    enviarAoDono.mockImplementation(async () => true);
+  };
+
+  it("P2: resumo que falhou na passagem → reenviado na rodada seguinte do cron → não reenvia de novo", async () => {
+    await passarComResumoFalhando("5599930000021");
+    const resumosAntes = avisosAoDono().filter(t => t.startsWith("Contato novo")).length;
+    process.env.CRON_SECRET = "segredo-cron-de-teste";
+    definirRelogioCron({ agora: () => new Date(AGORA.getTime() + 60 * 60_000) });
+    const r1 = await tratarCronDolores({ headers: { authorization: "Bearer segredo-cron-de-teste" } } as never);
+    expect(r1.body.resumosDeContatos).toEqual({ reenviados: 1, falharam: 0 });
+    const resumos = avisosAoDono().filter(t => t.startsWith("Contato novo"));
+    expect(resumos).toHaveLength(resumosAntes + 1);
+    expect(resumos.at(-1)).toContain("quer falar com alguém");
+    expect(resumos.at(-1)).not.toMatch(/\d{11}/);
+    expect((await q(`SELECT resumo_enviado FROM dolores_contatos_novos`))[0].resumo_enviado).toBe(true);
+    definirRelogioCron({ agora: () => new Date(AGORA.getTime() + 2 * 60 * 60_000) });
+    const r2 = await tratarCronDolores({ headers: { authorization: "Bearer segredo-cron-de-teste" } } as never);
+    expect(r2.body.resumosDeContatos).toEqual({ reenviados: 0, falharam: 0 });
+    expect(avisosAoDono().filter(t => t.startsWith("Contato novo"))).toHaveLength(resumosAntes + 1);
+    delete process.env.CRON_SECRET;
+  });
+
+  it("P2: teto de tentativas e vaga de 10 min (duas rodadas juntas não mandam em dobro)", async () => {
+    await passarComResumoFalhando("5599930000022");
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    const rodada = (min: number) => reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + min * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+    expect(await rodada(30)).toEqual({ reenviados: 0, falharam: 1 });
+    expect(await rodada(35)).toEqual({ reenviados: 0, falharam: 0 }); // dentro da vaga de 10 min
+    for (let i = 0; i < 5; i++) await rodada(60 * (i + 1));
+    expect((await q(`SELECT resumo_tentativas FROM dolores_contatos_novos`))[0].resumo_tentativas).toBe(MAX_TENTATIVAS_RESUMO);
+    expect(enviarAoDono.mock.calls.filter(c => String(c[0].texto).startsWith("Contato novo"))).toHaveLength(MAX_TENTATIVAS_RESUMO);
   });
 });

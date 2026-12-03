@@ -206,6 +206,9 @@ export const doloresContatosNovos = pgTable("dolores_contatos_novos", {
   motivoPassagem: varchar("motivo_passagem", { length: 200 }),
   passadoEm: timestamp("passado_em", { withTimezone: true }),
   resumoEnviado: boolean("resumo_enviado"),
+  // tentativas do resumo ao dono (a da passagem + as do cron) e a hora da última (vaga de 10 min contra envio em dobro)
+  resumoTentativas: smallint("resumo_tentativas").default(0).notNull(),
+  resumoTentadoEm: timestamp("resumo_tentado_em", { withTimezone: true }),
   criadoEm: timestamp("criado_em", { withTimezone: true }).defaultNow().notNull(),
   atualizadoEm: timestamp("atualizado_em", { withTimezone: true }).defaultNow().notNull(),
 }, t => [uniqueIndex("dolores_contatos_novos_numero_uidx").on(t.chaveNumero)]);

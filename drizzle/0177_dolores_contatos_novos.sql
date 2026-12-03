@@ -31,9 +31,13 @@ CREATE TABLE IF NOT EXISTS "dolores_contatos_novos" (
   "motivo_passagem" varchar(200),
   "passado_em" timestamp with time zone,
   "resumo_enviado" boolean,
+  "resumo_tentativas" smallint NOT NULL DEFAULT 0,
+  "resumo_tentado_em" timestamp with time zone,
   "criado_em" timestamp with time zone NOT NULL DEFAULT now(),
   "atualizado_em" timestamp with time zone NOT NULL DEFAULT now()
 );
+-- resumo ao dono que não saiu na passagem: o cron /api/cron/dolores reenvia (teto de tentativas, vaga de 10 min)
+CREATE INDEX IF NOT EXISTS "dolores_contatos_novos_resumo_pendente_idx" ON "dolores_contatos_novos" ("id") WHERE "situacao" = 'passado' AND "resumo_enviado" IS NOT TRUE;
 CREATE UNIQUE INDEX IF NOT EXISTS "dolores_contatos_novos_numero_uidx" ON "dolores_contatos_novos" ("chave_numero");
 
 CREATE TABLE IF NOT EXISTS "dolores_vinculos_telefone" (
