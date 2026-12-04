@@ -48,8 +48,9 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   produção dpl_9mS5hPpQh7LVvWeNYbLC64tSdhcm READY, sem erro de execução. Efeitos para o dono: todos aceitam o termo no próximo
   acesso (emergência: `CONSENTIMENTO_PEDIR_NO_LOGIN=0`); colaborador perde o Painel gerencial até o admin marcar o módulo;
   `/api/whatsapp/webhook` (Meta direta, legado sem uso) passa a recusar tudo — nada a fazer.
-- S-5b (termo também nas rotas REST com sessão — preocupação média do QA da S-5): @dev em `wip-s5b`
-  (worktree scratchpad/wt-s5b).
+- S-5b PUBLICADA: PR #364 mesclado (69e430c9). Termo exigido também nas rotas REST com sessão (middleware
+  `exigirTermoNasRotasRest`); QA PASS (1.344 caminhos de desvio testados); Codex sem achados; produção READY, sem erro.
+  Pendente em produção: abrir foto de obra com conta sem aceite (403) e com aceite (foto).
 - S-6a (fila da Dolores pelos crons): implementada em `wip-s6a` (00971718, worktree scratchpad/wt-s6a); portão de QA em
   andamento. Fila na produção em 04/12: 211 `a_classificar` + 21 `erro`, 14 grupos, mais antigo 22/11 (todos dentro dos 30 dias
   de retenção; vencem a partir de 22/12). Vazão estimada 20–26/dia (manhã + tarde) → ~9–10 dias.
@@ -62,5 +63,4 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 ## Próximo passo exato
 - S-6a: relatório do QA → juntar `wip-s6a` na branch de trabalho (conflito provável só no EPIC.md), PR, Codex, merge, Vercel;
   depois conferir no Neon que a contagem `a_classificar`/`erro` de `dolores_grupo_mensagens` cai a cada hora.
-- S-5b: relatório do @dev → QA → mesmo fluxo.
 - S-6 (E2–E5 + D1) e S-7 (revarredura e tabela final).
