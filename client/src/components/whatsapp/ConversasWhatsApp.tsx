@@ -11,7 +11,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { trpc } from "@/lib/trpc";
-import { alternarItem, alternarTodosVisiveis, chaveDaConversa, ehConversaSemNumero, podarSelecao, textoConfirmacaoExclusao } from "@shared/whatsapp/conversas";
+import { PAGINA_CONVERSA, alternarItem, alternarTodosVisiveis, chaveDaConversa, ehConversaSemNumero, podarSelecao, textoConfirmacaoExclusao } from "@shared/whatsapp/conversas";
+import { useChatComAnteriores } from "@/hooks/useChatComAnteriores";
 import { TEXTO_MODO, ajudaDoEstado } from "@shared/dolores/modo-conversa";
 import { podeVerGruposNaCentral } from "@shared/whatsapp/grupos-central";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -227,6 +228,16 @@ function ConversasDiretas({ numeroInicial }: { numeroInicial?: string | null }) 
 
   const conversas = trpc.whatsapp.conversas.useQuery(undefined, { refetchInterval: 5000 });
   const mensagens = trpc.whatsapp.mensagensConversa.useQuery({ numero: numero ?? "" }, { enabled: Boolean(numero), refetchInterval: 4000 });
+  // EPIC-033 S-4 (C4): o histórico vem em páginas (as mais recentes); "Carregar anteriores" busca as mais antigas da conversa.
+  const historico = useChatComAnteriores({
+    recentes: mensagens.data ? { mensagens: mensagens.data, temAnteriores: mensagens.data.length >= PAGINA_CONVERSA } : undefined,
+    buscarAnteriores: async antesDe => {
+      const pagina = await utils.whatsapp.mensagensConversa.fetch({ numero: numero ?? "", antesDe });
+      return { mensagens: pagina, temAnteriores: pagina.length >= PAGINA_CONVERSA };
+    },
+    chave: numero ?? null,
+    ordem: (a, b) => new Date(a.quando).getTime() - new Date(b.quando).getTime() || a.id - b.id,
+  });
   const responder = trpc.whatsapp.responder.useMutation({
     onSuccess: resultado => {
       setTexto("");
@@ -280,7 +291,7 @@ function ConversasDiretas({ numeroInicial }: { numeroInicial?: string | null }) 
   const confirmarExclusao = (n: string, nome: string | null) => {
     if (window.confirm(`Excluir a conversa com ${nome ?? formatar(n)}? As mensagens saem do sistema, mas continuam no celular.`)) excluir.mutate({ numero: n });
   };
-  useEffect(() => { fim.current?.scrollIntoView({ block: "end" }); }, [mensagens.data?.length]);
+  useEffect(() => { fim.current?.scrollIntoView({ block: "end" }); }, [mensagens.data?.at(-1)?.id]);
 
   const lista = (conversas.data ?? []).filter(c => !busca || (c.nome ?? "").toLowerCase().includes(busca.toLowerCase()) || c.numero.includes(busca.replace(/\D/g, "")));
   const atual = (conversas.data ?? []).find(c => numero && mesmaConversa(c.numero, numero));
@@ -390,7 +401,15 @@ function ConversasDiretas({ numeroInicial }: { numeroInicial?: string | null }) 
             <div className="flex-1 overflow-y-auto max-h-[460px] p-3 space-y-2">
               {mensagens.isLoading && <p role="status" className="text-sm text-gray-300">Carregando mensagens…</p>}
               {mensagens.isError && <button type="button" className="text-sm underline" onClick={() => void mensagens.refetch()}>Falha ao carregar mensagens. Tentar de novo</button>}
-              {(mensagens.data ?? []).map(m => (
+              {historico.temAnteriores && (
+                <div className="text-center">
+                  <Button type="button" size="sm" variant="outline" className="text-white" disabled={historico.carregando} onClick={() => void historico.carregarAnteriores()}>
+                    {historico.carregando ? "Carregando…" : "Carregar anteriores"}
+                  </Button>
+                  {historico.erro && <p className="mt-1 text-xs text-red-300">{historico.erro}</p>}
+                </div>
+              )}
+              {historico.mensagens.map(m => (
                 <div key={m.id} className={`flex ${m.direcao === "saida" ? "justify-end" : "justify-start"}`}>
                   <div className={`max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${m.direcao === "saida" ? "bg-green-800 text-white" : "bg-[#1A2332] text-gray-100"}`}>
                     {m.midia && <MidiaMensagem id={m.id} midia={m.midia} />}

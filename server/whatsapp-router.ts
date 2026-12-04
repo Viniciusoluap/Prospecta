@@ -6,7 +6,7 @@ import { documentosPendentes, listaPorExtenso, mesclarValores, preencherTemplate
 import { rotulo } from "../shared/rotulos.js";
 import { mascararNumero } from "../shared/dolores/whatsapp.js";
 import {
-  LOTE_ENVIO_WHATSAPP, PERIODOS_DASHBOARD, PERIODO_PADRAO, STATUS_ENVIO_SUCESSO, candidatosVinculo, etapaParaFiltro, chaveDaConversa, chaveTelefone, ehConversaSemNumero, idSemNumero, inicioPeriodo, resolverLeadConversa, taxaLeitura,
+  LOTE_ENVIO_WHATSAPP, PAGINA_CONVERSA, PERIODOS_DASHBOARD, PERIODO_PADRAO, STATUS_ENVIO_SUCESSO, candidatosVinculo, etapaParaFiltro, chaveDaConversa, chaveTelefone, ehConversaSemNumero, idSemNumero, inicioPeriodo, resolverLeadConversa, taxaLeitura,
 } from "../shared/whatsapp/conversas.js";
 import { LEAD_SERVICE_TYPES } from "../shared/lead-services.js";
 import { VARIAVEIS_TEMPLATE_PERMITIDAS, WHATSAPP_TEMPLATES } from "../shared/whatsapp/templates.js";
@@ -184,6 +184,36 @@ async function vinculoManual(connectionId: number, numero: string): Promise<numb
   const [v] = await getDb().select({ leadId: whatsappConversationLinks.leadId }).from(whatsappConversationLinks)
     .where(and(eq(whatsappConversationLinks.connectionId, connectionId), eq(whatsappConversationLinks.phoneKey, chave))).limit(1);
   return v?.leadId ?? null;
+}
+
+/**
+ * EPIC-033 S-4 (C4): resumo de TODAS as mensagens da conexão, agrupado no banco por número gravado (sem o teto antigo de
+ * 2.000/3.000 mensagens): a última mensagem, quando, quantas recebidas não lidas, o último lead gravado e o último nome
+ * público (de mensagem recebida), com o momento de cada um para juntar as variantes do mesmo telefone sem perder a ordem.
+ */
+async function resumoPorNumero(connectionId: number) {
+  const m = whatsappMessages;
+  const ordem = sql`${m.createdAt} DESC, ${m.id} DESC`;
+  return getDb().select({
+    destinatario: m.destinatario,
+    ultimaId: sql<number>`(array_agg(${m.id} ORDER BY ${ordem}))[1]`.mapWith(Number),
+    quando: sql<Date>`max(${m.createdAt})`.mapWith(m.createdAt),
+    naoLidas: sql<number>`count(*) FILTER (WHERE ${m.direcao} = 'entrada' AND NOT ${m.lida})`.mapWith(Number),
+    leadId: sql<number | null>`(array_agg(${m.leadId} ORDER BY ${ordem}) FILTER (WHERE ${m.leadId} IS NOT NULL))[1]`,
+    leadEm: sql<Date | null>`max(${m.createdAt}) FILTER (WHERE ${m.leadId} IS NOT NULL)`.mapWith(m.createdAt),
+    nomePublico: sql<string | null>`(array_agg(${m.nomeDestinatario} ORDER BY ${ordem}) FILTER (WHERE ${m.direcao} = 'entrada' AND ${m.nomeDestinatario} IS NOT NULL))[1]`,
+    nomePublicoEm: sql<Date | null>`max(${m.createdAt}) FILTER (WHERE ${m.direcao} = 'entrada' AND ${m.nomeDestinatario} IS NOT NULL)`.mapWith(m.createdAt),
+  }).from(m).where(eq(m.connectionId, connectionId)).groupBy(m.destinatario);
+}
+
+/**
+ * EPIC-033 S-4 (C4): os números gravados que pertencem à conversa (mesma chave de `mesmoTelefone`), já sem os reservados —
+ * o histórico é buscado no banco só deles, e não mais filtrado em memória dentro das últimas 3.000 mensagens da conexão.
+ */
+async function numerosDaConversa(connectionId: number, numero: string, reservados: NumerosReservados | null): Promise<string[]> {
+  const gravados = await getDb().selectDistinct({ destinatario: whatsappMessages.destinatario }).from(whatsappMessages)
+    .where(eq(whatsappMessages.connectionId, connectionId));
+  return gravados.map(g => g.destinatario).filter(d => mesmoTelefone(d, numero) && !reservado(reservados, d));
 }
 
 /** Quem pode mexer nas conversas: corretor (as próprias) ou quem tem o módulo WhatsApp. */
@@ -617,17 +647,35 @@ export const whatsappRouter = router({
     // QA-SEG E9 achado 1: pela conexão da empresa, a conversa do dono e a do próprio número nunca entram (inclusive o histórico)
     const r = await reservadosDoPapel(ctx.user.role).catch(() => undefined);
     if (r === undefined) return [];
-    const msgs = (await getDb().select().from(whatsappMessages).where(eq(whatsappMessages.connectionId, conn.id)).orderBy(desc(whatsappMessages.createdAt)).limit(2000))
-      .filter(m => !reservado(r, m.destinatario));
+    // EPIC-033 S-4 (C4): antes a lista saía das últimas 2.000 mensagens da conexão (conversas antigas sumiam). Agora o banco
+    // resume TODAS por número gravado; o filtro de números reservados continua por número, como antes, e as variantes do mesmo
+    // telefone (com/sem 9º dígito ou 55) viram uma conversa só, pela mesma chave de antes.
+    const porNumero = (await resumoPorNumero(conn.id)).filter(l => !reservado(r, l.destinatario));
     const grupos: { registroId: number; numero: string; semNumero: boolean; provavel?: string | null; nome: string | null; leadId: number | null; vinculo: "manual" | "telefone" | "mensagem" | null; ultima: string; quando: Date; naoLidas: number }[] = [];
-    for (const m of msgs) {
-      let g = grupos.find(x => mesmoTelefone(x.numero, m.destinatario));
+    const publicos = new Map<(typeof grupos)[number], { nome: string; em: number } | null>();
+    const leadsGravados = new Map<(typeof grupos)[number], { leadId: number; em: number } | null>();
+    const porChave = new Map<string, (typeof grupos)[number]>();
+    // Do número com a mensagem mais nova para o mais antigo: o primeiro de cada chave dá o número e a última mensagem da conversa.
+    for (const l of porNumero.sort((a, b) => b.quando.getTime() - a.quando.getTime() || b.ultimaId - a.ultimaId)) {
+      const chave = chaveDaConversa(l.destinatario) || `numero:${l.destinatario}`;
+      let g = porChave.get(chave);
       // EPIC-026 C2: conversa de número não identificado — a chave é o "@lid" (nunca um telefone tirado dos dígitos dele)
-      const lid = idSemNumero(m.destinatario);
-      if (!g) { g = { registroId: m.id, numero: lid ?? m.destinatario.replace(/\D/g, ""), semNumero: !!lid, nome: m.nomeDestinatario, leadId: m.leadId, vinculo: null, ultima: m.mensagem, quando: m.createdAt, naoLidas: 0 }; grupos.push(g); }
-      if (!g.nome && m.nomeDestinatario) g.nome = m.nomeDestinatario;
-      if (!g.leadId && m.leadId) g.leadId = m.leadId;
-      if (m.direcao === "entrada" && !m.lida) g.naoLidas++;
+      const lid = idSemNumero(l.destinatario);
+      if (!g) {
+        g = { registroId: l.ultimaId, numero: lid ?? l.destinatario.replace(/\D/g, ""), semNumero: !!lid, nome: null, leadId: null, vinculo: null, ultima: "", quando: l.quando, naoLidas: 0 };
+        porChave.set(chave, g);
+        grupos.push(g);
+      }
+      g.naoLidas += l.naoLidas;
+      const pub = publicos.get(g);
+      if (l.nomePublico && l.nomePublicoEm && (!pub || l.nomePublicoEm.getTime() > pub.em)) publicos.set(g, { nome: l.nomePublico, em: l.nomePublicoEm.getTime() });
+      const gravado = leadsGravados.get(g);
+      if (l.leadId && l.leadEm && (!gravado || l.leadEm.getTime() > gravado.em)) leadsGravados.set(g, { leadId: l.leadId, em: l.leadEm.getTime() });
+    }
+    if (grupos.length) {
+      const textos = new Map((await getDb().select({ id: whatsappMessages.id, mensagem: whatsappMessages.mensagem }).from(whatsappMessages)
+        .where(inArray(whatsappMessages.id, grupos.map(g => g.registroId)))).map(m => [m.id, m.mensagem]));
+      for (const g of grupos) { g.ultima = textos.get(g.registroId) ?? ""; g.leadId = leadsGravados.get(g)?.leadId ?? null; }
     }
     const [contatos, vinculos] = await Promise.all([
       getDb().select({ id: leads.id, nome: leads.name, telefone: leads.phone }).from(leads).where(isNull(leads.deletedAt)),
@@ -643,7 +691,7 @@ export const whatsappRouter = router({
         gravado: g.leadId,
       });
       const lead = r.leadId ? contatos.find(l => l.id === r.leadId) : undefined;
-      const publico = msgs.find(m => m.direcao === "entrada" && mesmoTelefone(m.destinatario, g.numero) && m.nomeDestinatario)?.nomeDestinatario;
+      const publico = publicos.get(g)?.nome;
       g.nome = lead?.nome ?? publico ?? null;
       g.leadId = r.leadId;
       g.vinculo = r.origem;
@@ -663,7 +711,13 @@ export const whatsappRouter = router({
     return grupos;
   }),
 
-  mensagensConversa: protectedProcedure.input(z.object({ numero: z.string().min(8).max(40) })).query(async ({ ctx, input }) => {
+  // EPIC-033 S-4 (C4): histórico paginado por conversa — as mais recentes (em ordem de leitura) ou, com "antesDe", a página
+  // anterior à mensagem de id X. Continua devolvendo uma lista; a tela entende "pode haver anteriores" quando vem cheia.
+  mensagensConversa: protectedProcedure.input(z.object({
+    numero: z.string().min(8).max(40),
+    antesDe: z.number().int().positive().optional(),
+    limite: z.number().int().min(1).max(200).optional(),
+  })).query(async ({ ctx, input }) => {
     if (ctx.user.role !== "corretor") requireModule(ctx, "whatsapp");
     const conn = await conexaoParaPapel(ctx.user.id, ctx.user.role);
     if (!conn) return [];
@@ -671,13 +725,27 @@ export const whatsappRouter = router({
     const r = await reservadosDoPapel(ctx.user.role).catch(() => undefined);
     if (r === undefined || reservado(r, input.numero)) return [];
     const db = getDb();
-    const todas = (await db.select().from(whatsappMessages).where(eq(whatsappMessages.connectionId, conn.id)).orderBy(desc(whatsappMessages.createdAt)).limit(3000))
-      .filter(m => !reservado(r, m.destinatario));
-    const da = todas.filter(m => mesmoTelefone(m.destinatario, input.numero)).reverse();
-    // Corretor não abre conversa de lead de outro corretor (mesma regra do Santa Fé).
-    await exigirLeadDoCorretor(ctx.user, (await vinculoManual(conn.id, input.numero)) ?? da.find(m => m.leadId)?.leadId);
-    const naoLidas = da.filter(m => m.direcao === "entrada" && !m.lida).map(m => m.id);
-    if (naoLidas.length) await db.update(whatsappMessages).set({ lida: true }).where(inArray(whatsappMessages.id, naoLidas));
+    const numeros = await numerosDaConversa(conn.id, input.numero, r);
+    if (!numeros.length) {
+      await exigirLeadDoCorretor(ctx.user, await vinculoManual(conn.id, input.numero));
+      return [];
+    }
+    const daConversa = and(eq(whatsappMessages.connectionId, conn.id), inArray(whatsappMessages.destinatario, numeros));
+    // Corretor não abre conversa de lead de outro corretor (mesma regra do Santa Fé): o lead gravado mais antigo, como antes.
+    const [gravado] = await db.select({ leadId: whatsappMessages.leadId }).from(whatsappMessages)
+      .where(and(daConversa, isNotNull(whatsappMessages.leadId))).orderBy(whatsappMessages.createdAt, whatsappMessages.id).limit(1);
+    await exigirLeadDoCorretor(ctx.user, (await vinculoManual(conn.id, input.numero)) ?? gravado?.leadId);
+    const limite = input.limite ?? PAGINA_CONVERSA;
+    const anterior = input.antesDe
+      ? sql`(${whatsappMessages.createdAt}, ${whatsappMessages.id}) < (SELECT c.created_at, c.id FROM whatsapp_messages c WHERE c.id = ${input.antesDe})`
+      : undefined;
+    const da = (await db.select().from(whatsappMessages).where(and(daConversa, anterior))
+      .orderBy(desc(whatsappMessages.createdAt), desc(whatsappMessages.id)).limit(limite)).reverse();
+    // Abrir a conversa marca como lidas TODAS as recebidas dela (não só as da janela carregada).
+    if (!input.antesDe) {
+      await db.update(whatsappMessages).set({ lida: true })
+        .where(and(daConversa, eq(whatsappMessages.direcao, "entrada"), eq(whatsappMessages.lida, false)));
+    }
     // Pedido de 25/10 (noite): mídia guardada no banco é servida por /api/whatsapp/midia/:id.
     const comMidia = da.filter(m => m.midiaTipo).map(m => m.id);
     const baixadas = new Set(comMidia.length
