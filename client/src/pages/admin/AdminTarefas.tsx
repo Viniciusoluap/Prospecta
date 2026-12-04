@@ -427,7 +427,7 @@ export default function AdminTarefas({
                             <User className="h-3 w-3" /> {task.assignedTo}
                           </span>
                           {task.responsavelSemUsuario && (
-                            <span className="text-amber-300" title="O responsável desta tarefa não corresponde a nenhum usuário ativo: ela fica fora da cobrança automática. Clique em Editar e escolha o responsável.">
+                            <span className="text-amber-300" title="O responsável desta tarefa não corresponde a nenhum usuário ativo: a cobrança automática não chega a essa pessoa. Se a tarefa estiver ligada a um cliente do CRM, a cobrança vai para o responsável do cartão desse cliente. Clique em Editar e escolha o responsável.">
                               Responsável sem usuário ativo — edite e escolha
                             </span>
                           )}

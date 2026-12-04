@@ -1878,7 +1878,7 @@ export const appRouter = router({
       .query(async ({ input, ctx }) => {
         requireModule(ctx, "agenda");
         const [rows, ativos] = await Promise.all([db.getAllTasks(input?.assignedTo), db.getActiveUserNames()]);
-        // EPIC-033 S-6b (E5): avisa na tela quando o responsável não é nenhum usuário ativo (fica fora da cobrança automática).
+        // EPIC-033 S-6b (E5): avisa na tela quando o responsável não é nenhum usuário ativo (a cobrança automática não chega a essa pessoa; tarefa ligada a cliente vai para o responsável do cartão).
         const marcadas = rows.map(task => ({ ...task, responsavelSemUsuario: responsavelSemUsuario(task, ativos) }));
         return input?.status ? marcadas.filter(task => task.status === input.status) : marcadas;
       }),

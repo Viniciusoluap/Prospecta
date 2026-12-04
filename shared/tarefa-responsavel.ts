@@ -1,6 +1,6 @@
 // EPIC-033 S-6b (E5) — o responsável de uma tarefa corresponde a um usuário ATIVO?
 // A tarefa guarda o nome do responsável (texto) e, desde a migração 0181, também o id. Tarefa antiga (só nome) cujo nome não casa
-// com nenhum usuário ativo fica fora da cobrança automática da Dolores e dos filtros por responsável: a tela avisa para corrigir.
+// com nenhum usuário ativo não recebe a cobrança automática da Dolores (tarefa ligada a cliente vai ao responsável do cartão do CRM) e fica fora dos filtros por responsável: a tela avisa para corrigir.
 // Mesma comparação de nome da cobrança (sem acento, minúsculas, espaços simples). Nada aqui altera dado.
 import { nomeComparavel } from "./dolores/grupos.js";
 import { responsavelDaTarefa } from "./dolores/regras.js";
