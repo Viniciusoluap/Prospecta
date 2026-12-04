@@ -1,0 +1,25 @@
+# EPIC-033 — Correções da auditoria de 03–04/12/2026
+
+**Status:** InProgress · **Origem:** varredura somente leitura com o AIOX (segurança, datas, contrato tela–servidor–banco,
+teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt aprovado pelo dono em `PROMPT.md`.
+**Autorização e decisões do dono:** CLAUDE.md, seção "EPIC-033 — correções da auditoria de 04/12/2026".
+**Handoff:** `HANDOFF-04-12-AUDITORIA.md` (raiz).
+
+## Stories (ordem de execução)
+| Story | Itens | Status |
+|---|---|---|
+| S-1 Segurança crítica | A1 (XSS do e-mail), A2 (E-mails só admin + token mascarado), A3 (limite de login + hash forte), A4 (`auth.me` enxuto) | Em andamento |
+| S-2 Medições e classificação da Dolores | C1 (`obra_medicoes` ausente na produção), E1 (HTTP 400 na classificação) | Pendente |
+| S-3 Datas e horas | B1–B7 + suspeitos (conversor único de data/hora de Imperatriz) | Pendente |
+| S-4 Telas que perdem informação | C2–C5 (chats, Central WhatsApp, FGTS/Interesse), C6–C9 | Pendente |
+| S-5 Segurança restante | A5–A9 (empreiteiro, imóveis, formulários públicos, termo, JWT/setup-admin, webhooks, CSP, criar obra, painel e corretores) | Pendente |
+| S-6 Produção e base técnica | E2–E5 e D1 (controle de migrações, maquete presa, YCloud sem saldo, tarefas sem responsável) | Pendente |
+| S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Pendente |
+
+Itens detalhados (arquivo:linha, reprodução, correção) estão no `PROMPT.md` e nos relatórios.
+
+## O que depende do dono (perguntar antes)
+- corrigir datas/horas já gravadas erradas; mascarar tokens nos e-mails antigos;
+- reprocessar a fila da classificação (gasta créditos da Anthropic);
+- zerar a leitura da maquete 14; corrigir as 3 tarefas com responsável sem usuário;
+- comportamento de template padrão do WhatsApp; recarregar saldo da YCloud (tarefa dele).
