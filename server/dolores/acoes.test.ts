@@ -121,11 +121,14 @@ describe("registro fechado e níveis", () => {
       // EPIC-027 C5-E4: silenciar/religar um tipo de aviso automático, também com o "pode"
       silenciar_aviso: "fila",
       // EPIC-025 E13: trocar o telefone do cadastro — só do sistema, de fila ("pode" do dono)
-      trocar_telefone_cliente: "fila" });
+      trocar_telefone_cliente: "fila",
+      // EPIC-025 E14: editar o que já existe (lista permitida de campos no servidor) e desfazer a última — de fila ("pode")
+      editar_tarefa: "fila", editar_cliente: "fila", editar_obra: "fila", desfazer_alteracao: "fila" });
     expect(ACOES.map(a => a.nome).sort()).toEqual([...LIBERADAS_ETAPA_3, "criar_card_cliente", "salvar_documentos_grupo", "conciliar_nota_obra", "salvar_nota_obra",
       "classificar_grupo", "aceitar_grupo", "ignorar_grupo", "ligar_resposta_grupo", "guardar_memoria", "corrigir_memoria", "esquecer_memoria",
       "gerar_link_maquete_lote", "propor_mesa", "revisar_mesa", "propor_aprovacao_mesa", "recusar_mesa", "silenciar_aviso",
-      "decidir_nota_fiscal", "editar_rascunho_nota", "emitir_nota_fiscal", "cancelar_nota_fiscal", "trocar_telefone_cliente"].sort());
+      "decidir_nota_fiscal", "editar_rascunho_nota", "emitir_nota_fiscal", "cancelar_nota_fiscal", "trocar_telefone_cliente",
+      "editar_tarefa", "editar_cliente", "editar_obra", "desfazer_alteracao"].sort());
     for (const nome of Object.keys(PROIBIDAS)) { expect(funcaoLiberada(nome)).toBe(false); expect(ACOES.some(a => a.nome === nome)).toBe(false); }
     expect(ferramentasLiberadas().map(f => f.name)).not.toContain("criar_tarefa");
     const wa = ferramentasDoWhatsapp().map(f => f.name);

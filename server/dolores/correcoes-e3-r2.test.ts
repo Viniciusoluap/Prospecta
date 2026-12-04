@@ -141,7 +141,7 @@ describe("R2-N3 invertido — aprovação executa exatamente o que foi mostrado"
     await doDono("criar_tarefa", { titulo: "Ligar para o cartório", responsavel: "bianca", prazo: "2026-11-20", prioridade: "alta", vinculo: { tipo: "cliente", id: 2 },
       descricao: "Telefone 99 98888-7777." }, { contaminado: true });
     const [item] = await fila();
-    expect(item.resumo).toMatch(/criar a tarefa "Ligar para o cartório" para Bianca Souza, prazo 2026-11-20, prioridade alta, ligada ao cliente 2, descrição: "Telefone 99 98888-7777\."\.$/);
+    expect(item.resumo).toMatch(/criar a tarefa "Ligar para o cartório" para Bianca Souza, prazo 2026-11-20, prioridade alta, no cliente João Atrasado, descrição: "Telefone 99 98888-7777\."\.$/);
     expect(item.argumentos.descricao).toBe("Telefone 99 98888-7777.");
     expect(item.resumo).toContain(item.argumentos.descricao);
     const [r] = await decidir([item.codigo], "aprovar", { via: "tela", userId: 1, agora: AGORA });

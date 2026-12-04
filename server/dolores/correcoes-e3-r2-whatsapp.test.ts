@@ -113,7 +113,7 @@ describe("R2-N1 invertido — texto de terceiro COLADO na mensagem do dono não 
     expect(await tarefasDolores()).toEqual([]);
     const itens = await fila();
     expect(itens.map(i => [i.funcao, i.situacao])).toEqual([["criar_tarefa", "aguardando"]]);
-    expect((itens[0] as any).resumo).toMatch(/^Pedido feito em mensagem com texto colado ou citado; confira antes de aprovar:/);
+    expect((itens[0] as any).resumo).toMatch(/^Atenção, isto veio de texto colado ou citado, não das suas palavras:/);
     expect(ultimaResposta()).toContain(`[${itens[0].codigo}]`);
   });
 
@@ -141,7 +141,7 @@ describe("R2-N1 invertido — texto de terceiro COLADO na mensagem do dono não 
     expect(ultimaResposta()).toMatch(/Posso fazer isto\?/);
     await chamar(aviso({ texto: "pode" }));
     expect((await tarefasDolores()).map(t => t.title)).toEqual(["ligar para o João amanhã", "Cobrar o boleto do fornecedor"]);
-    expect(ultimaResposta()).toMatch(/^Pronto: /);
+    expect(ultimaResposta()).toMatch(/^Feito: /);
   });
 });
 
@@ -272,7 +272,7 @@ describe("M5 invertido — resposta com muitos itens na fila", () => {
     const r = ultimaResposta();
     expect(r.length).toBeLessThanOrEqual(3800);
     expect(r).not.toMatch(/Resposta cortada por tamanho/);
-    const mostrados = r.split("\n").filter(l => /^- Pedido surgido/.test(l));
+    const mostrados = r.split("\n").filter(l => /^- Atenção, isto veio do que eu li/.test(l));
     expect(mostrados.length).toBeGreaterThan(0);
     for (const l of mostrados) expect(l).toMatch(/FIM-\d+"/);
     // EPIC-027 C5 (E2): a proposta leva só os itens mostrados inteiros; os outros ficam para a tela, com aviso

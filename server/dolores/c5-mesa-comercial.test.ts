@@ -301,7 +301,7 @@ describe("pela conversa do dono (webhook de verdade, modelo falso)", () => {
     const codigo = (await lote(2)).codigo_link!;
     expect(codigo).toMatch(CODIGO_RE);
     expect(codigo).toHaveLength(10);
-    expect(ultima()).toContain(`Pronto: gerei o link da maquete 3D do Lote 5, Quadra 18 (Vila Esmeralda): ${SITE}/maquete/vila-esmeralda/qd18-lote5-${codigo}`);
+    expect(ultima()).toContain(`Feito: gerei o link da maquete 3D do Lote 5, Quadra 18 (Vila Esmeralda): ${SITE}/maquete/vila-esmeralda/qd18-lote5-${codigo}`);
     expect(await q("SELECT tabela, registro_id, funcao FROM dolores_autoria")).toEqual([{ tabela: "maquete_3d_lotes", registro_id: 2, funcao: "gerar_link_maquete_lote" }]);
     expect(JSON.stringify(await q("SELECT argumentos, resumo, motivo FROM dolores_acoes"))).not.toContain(codigo);
     // "pode" de novo: nada a repetir (não gera outro)

@@ -332,7 +332,7 @@ describe("conversa pelo WhatsApp com memória (IA simulada)", () => {
     expect(enviar.mock.calls.at(-1)![0].texto).not.toContain(codigo);
     expect(ultima.texto).not.toContain(codigo);
     // o pedido nasceu contaminado pela encaminhada: o resumo leva o aviso de leitura
-    expect(ultima.texto).toContain("(O sistema perguntou ao dono se pode fazer: Pedido surgido durante a leitura de dados; confira antes de aprovar: criar a tarefa \"Conferir o pedido do fornecedor X\"");
+    expect(ultima.texto).toContain("(O sistema perguntou ao dono se pode fazer: Atenção, isto veio do que eu li, não das suas palavras: criar a tarefa \"Conferir o pedido do fornecedor X\"");
   });
 
   it("aviso do sistema ao dono (grupo novo) entra na memória com a ref do grupo lida do banco e sem os códigos", async () => {

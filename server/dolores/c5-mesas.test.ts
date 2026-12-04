@@ -245,7 +245,7 @@ describe("o dono pede uma função nova → proposta → \"pode\" grava (e nada 
     const [v1] = await versoes(m.id);
     expect(v1.proposta).toMatchObject({ le: ["listar_obras", "listar_atrasos"], escreve: ["criar_tarefa"], quemAprova: "dono_pode" });
     expect(v1.proposta.funcoesNovas).toContain("ronda semanal das obras paradas");
-    expect(ultima()).toMatch(new RegExp(`^Pronto: registrei a proposta de mesa ${m.id}, "Obras paradas toda segunda": está aguardando a sua aprovação`));
+    expect(ultima()).toMatch(new RegExp(`^Feito: registrei a proposta de mesa ${m.id}, "Obras paradas toda segunda": está aguardando a sua aprovação`));
     // as mesas que já existem entraram junto (semeadura), em operação
     expect((await mesas()).filter(x => x.origem === "semente").map(x => x.situacao)).toEqual(SEMENTES_MESAS.map(() => "em_operacao"));
     await dono("pode");
@@ -313,7 +313,7 @@ describe("aprovar exige \"confirmo\" e NÃO liga nada", () => {
     await dono("confirmo");
     const [depois] = await daConversa();
     expect(depois).toMatchObject({ situacao: "aprovada", aprovada_versao: 1 });
-    expect(ultima()).toMatch(/^Pronto: aprovei a mesa \d+, "Obras paradas toda segunda"\. Nada foi ligado: agora ela depende de ser construída pelo time de desenvolvimento/);
+    expect(ultima()).toMatch(/^Feito: aprovei a mesa \d+, "Obras paradas toda segunda"\. Nada foi ligado: agora ela depende de ser construída pelo time de desenvolvimento/);
     expect(promptSistemaWhatsapp(false)).toBe(sistemaAntes);
     expect(JSON.stringify(ferramentasDoWhatsapp())).toBe(ferramentasAntes);
     expect(await q("SELECT * FROM dolores_whatsapp_config")).toEqual(configAntes);
@@ -356,7 +356,7 @@ describe("revisar: versão nova, imutável; revisar uma aprovada desfaz a aprova
     await dono(`recusa a mesa ${m.id}`);
     await dono("pode");
     expect((await daConversa())[0].situacao).toBe("recusada");
-    expect(ultima()).toMatch(/^Pronto: recusei a mesa/);
+    expect(ultima()).toMatch(/^Feito: recusei a mesa/);
   });
 });
 
