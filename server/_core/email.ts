@@ -2,6 +2,7 @@ import { getDb } from "../db.js";
 import { emailLogs, InsertEmailLog } from "../../drizzle/schema.js";
 import { escapeHtml, ocultarSegredosDoLog } from "./email-smtp.js";
 import { rodapeEmail } from "../../shared/email-identidade.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 /**
  * Templates de email em HTML
@@ -242,7 +243,7 @@ export async function logEmail(data: {
 
     return result[0].id;
   } catch (error) {
-    console.error("[Email] Failed to log email:", error);
+    console.error("[Email] Failed to log email:", erroParaLog(error));
     return null;
   }
 }

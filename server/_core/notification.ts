@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { ENV } from "./env.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 export type NotificationPayload = {
   title: string;
@@ -108,7 +109,7 @@ export async function notifyOwner(
 
     return true;
   } catch (error) {
-    console.warn("[Notification] Error calling notification service:", error);
+    console.warn("[Notification] Error calling notification service:", erroParaLog(error));
     return false;
   }
 }
