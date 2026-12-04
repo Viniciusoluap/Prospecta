@@ -90,12 +90,10 @@ export default function AdminEmails() {
       {/* Header */}
       <div className="bg-[#1A2332]/80 backdrop-blur-sm border-b border-[#C9A961]/20 sticky top-0 z-10">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <Link href="/admin">
-            <a className="text-[#C9A961] hover:text-[#B8935A] transition-colors flex items-center gap-2">
+          <Link href="/admin" className="text-[#C9A961] hover:text-[#B8935A] transition-colors flex items-center gap-2">
               <ArrowLeft className="h-5 w-5" />
               Voltar para Admin
-            </a>
-          </Link>
+            </Link>
           <h1 className="text-2xl font-bold text-[#C9A961]">Gerenciar Emails</h1>
         </div>
       </div>

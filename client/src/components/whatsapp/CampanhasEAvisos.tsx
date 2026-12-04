@@ -140,7 +140,7 @@ export function CampanhasEAvisos() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-bold text-white">{c.nome}{c.empreendimento ? <span className="font-normal text-gray-400"> — {c.empreendimento}</span> : null} {c.ativa && <span className="ml-1 rounded bg-green-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-green-300">ativa</span>}</p>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditor({ id: c.id, nome: c.nome, empreendimento: c.empreendimento ?? "", texto: c.texto })}>Editar</Button>
+                  <Button size="sm" variant="outline" className="border-[#C9A961] bg-transparent text-[#C9A961] hover:bg-[#C9A961] hover:text-[#1A2332]" onClick={() => setEditor({ id: c.id, nome: c.nome, empreendimento: c.empreendimento ?? "", texto: c.texto })}>Editar</Button>
                   <Button size="sm" disabled={ativar.isPending} className={c.ativa ? "bg-red-700 text-white hover:bg-red-800" : "bg-green-600 text-white hover:bg-green-700"}
                     onClick={() => { if (c.ativa || window.confirm("Ativar esta campanha? A ativa hoje (se houver) fica inativa.")) ativar.mutate({ id: c.id, ativa: !c.ativa }); }}>{c.ativa ? "Desativar" : "Ativar"}</Button>
                 </div>

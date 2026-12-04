@@ -114,11 +114,9 @@ export default function FAQ() {
       {/* Header */}
       <div className="bg-[#1A2332]/80 backdrop-blur-sm border-b border-[#C9A961]/20 sticky top-0 z-10">
         <div className="container mx-auto px-4 py-4">
-          <Link href="/">
-            <a className="text-[#C9A961] hover:text-[#B8935A] transition-colors">
+          <Link href="/" className="text-[#C9A961] hover:text-[#B8935A] transition-colors">
               ← Voltar para Home
-            </a>
-          </Link>
+            </Link>
         </div>
       </div>
 
