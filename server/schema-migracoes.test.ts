@@ -99,6 +99,14 @@ describe("banco limpo a partir do repositório (PGlite)", () => {
     expect(r.colunasFaltando, relatorioLegivel(r)).toEqual([]);
   });
 
+  it("o CHECK dos tipos de aviso aceita 'limite_receita' e 'nota_fiscal' (0165b corrige a ordem 0164 × 0165)", async () => {
+    const r = await pg.query<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'dolores_avisos_tipos_tipo_check'`,
+    );
+    expect(r.rows[0]?.def).toContain("limite_receita");
+    expect(r.rows[0]?.def).toContain("nota_fiscal");
+  });
+
   it("rodar de novo não aplica nada", async () => {
     expect(await aplicarPendentes(ex)).toEqual([]);
   });
