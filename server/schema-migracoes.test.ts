@@ -116,4 +116,21 @@ describe("trava de segurança da aplicação", () => {
     await expect(aplicarPendentes(executorDe(pg))).rejects.toThrow(/controle está vazio/);
     await pg.close();
   });
+
+  it("recusa também quando só a 0180 foi registrada à mão (controle com uma linha) e não executa a 0000", async () => {
+    const pg = new PGlite();
+    await pg.exec(`CREATE TABLE "users" ("id" serial PRIMARY KEY)`);
+    await pg.exec(blocoParaAplicarAMao("0180_controle_migracoes.sql"));
+    await expect(aplicarPendentes(executorDe(pg))).rejects.toThrow(/controle está vazio/);
+    await pg.close();
+  });
+
+  it("recusa aplicar em lote uma migração inserida antes de outra já registrada", async () => {
+    const pg = new PGlite();
+    const ex = executorDe(pg);
+    await aplicarPendentes(ex);
+    await pg.exec(`DELETE FROM "${TABELA_CONTROLE}" WHERE "arquivo" = '0007b_regularizacao_tabelas_base.sql'`);
+    await expect(aplicarPendentes(ex)).rejects.toThrow(/0007b_regularizacao_tabelas_base\.sql/);
+    await pg.close();
+  }, 240_000);
 });

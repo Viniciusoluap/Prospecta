@@ -217,13 +217,22 @@ export async function situacao(ex: Executor, raiz = raizDoRepositorio()): Promis
  */
 export async function aplicarPendentes(ex: Executor, raiz = raizDoRepositorio()): Promise<string[]> {
   const feitas = await registradas(ex);
-  if (feitas.size === 0 && (await existeTabela(ex, "users"))) {
+  const ordem = migracoesEmOrdem(raiz);
+  // Trava pela PRIMEIRA migração e não pelo controle vazio: aplicar só a 0180 à mão (bloco do `--sql`) deixa o
+  // controle com uma linha, e um teste de "vazio" deixaria o `--aplicar` reexecutar 0000…0179 num banco já pronto.
+  if (!feitas.has(ordem[0].arquivo) && (await existeTabela(ex, "users"))) {
     throw new Error("banco já tem tabelas e o controle está vazio: rode a conferência e registre as migrações existentes antes de aplicar");
+  }
+  // Pendente antes de uma já registrada = arquivo inserido no meio da ordem: aplicar à mão, conferindo, e não em lote.
+  const ultimaFeita = ordem.reduce((acc, m, i) => (feitas.has(m.arquivo) ? i : acc), -1);
+  const buraco = ordem.slice(0, ultimaFeita + 1).filter((m) => !feitas.has(m.arquivo)).map((m) => m.arquivo);
+  if (buraco.length > 0) {
+    throw new Error(`há migrações pendentes antes da última registrada (${buraco.join(", ")}): confira e aplique à mão com --sql`);
   }
   const controle = readFileSync(path.join(raiz, "drizzle", ARQUIVO_DO_CONTROLE), "utf8");
   await ex.executar(controle);
   const aplicadas: string[] = [];
-  for (const m of migracoesEmOrdem(raiz)) {
+  for (const m of ordem) {
     if (feitas.has(m.arquivo)) continue;
     if (temTransacaoPropria(m.sql)) {
       // 0164 e 0165 já trazem BEGIN/COMMIT: roda o arquivo como está e registra logo depois (registro idempotente).

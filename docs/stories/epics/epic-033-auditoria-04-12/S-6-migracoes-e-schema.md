@@ -140,3 +140,40 @@ são ferramentas de manutenção de uma vez só.
   reaplicar 0041–0180 na produção).
 - [AUTO-DECISION] `when` das entradas novas → data do primeiro commit do arquivo, forçada a crescer (reason: só serve
   para ordem; não é data de aplicação).
+
+## QA Results
+
+**Portão de QA (@qa, Quinn) — 04/12/2026 — Veredito: PASS** (depois da correção abaixo, feita pelo próprio QA)
+
+Conferido:
+1. **Produção/build**: nada no `vercel.json` (`buildCommand`: 2 testes + `pnpm check` + `vite build`), no `build` do
+   `package.json`, em `api/` ou em `server/_core` roda migração, lê o journal ou chama `db:push`/`drizzle-kit`
+   (`server/schema-conferencia.ts` só é importado pelos scripts e pelo teste). Não há `postinstall`/`vercel-build` nem
+   workflow do GitHub. `@electric-sql/pglite` já estava em devDependencies (lockfile intocado).
+2. **0007b**: só `CREATE TABLE IF NOT EXISTS`, sem índice/FK/UNIQUE/CHECK nomeado → no-op onde as tabelas existem.
+   Colunas, tipos, NOT NULL e defaults idênticos a `drizzle/meta/0007_snapshot.json` (17 + 8 colunas; snapshot sem
+   índices nem constraints).
+3. **Migrações antigas**: `git diff origin/main --name-status -- 'drizzle/*.sql'` → só `A 0007b…` e `A 0180…`.
+   Journal: as 61 entradas antigas mantêm o `when`; 169 entradas = 169 `.sql`.
+4. **migrar.ts**: uma transação por arquivo com o registro dentro; 0164/0165 rodam com BEGIN/COMMIT próprios e registro
+   idempotente logo depois; `--registrar-existentes` exige a 0180 e a conferência OK; a saída e os erros trazem só
+   nomes de arquivo/tabela/coluna e a mensagem do Postgres; a `DATABASE_URL` nunca é impressa.
+5. **0180**: `CREATE TABLE IF NOT EXISTS` com CHECK inline → aditiva e idempotente (o próprio `--aplicar` a roda duas vezes).
+
+Achado corrigido pelo QA (ALTA): a trava do `--aplicar` só recusava com o controle **vazio**. Aplicando a 0180 na
+produção pelo bloco do `--sql` (que já registra a 0180), o controle fica com 1 linha e o `--aplicar` começava a
+reexecutar a 0000 num banco pronto (provado no PGlite: "falhou em 0000_baseline…: relation users already exists"; só não
+fez estrago porque a 0000 falha logo). Agora `aplicarPendentes` recusa se o banco tem tabelas e a PRIMEIRA migração não
+está registrada, e também recusa pendente anterior à última registrada (arquivo inserido no meio: aplicar à mão).
+Dois testes novos cobrem os dois casos.
+
+Observação (BAIXA, sem bloqueio): `npx drizzle-kit migrate` direto (fora do `db:push`) continua perigoso na produção, como
+já era antes desta story (compara pelo `when` com a `__drizzle_migrations` parada em 13/10). A story já orienta usar só
+`db:migrar`/`db:conferir`.
+
+Testes (automáticos): `npx tsc --noEmit -p .` → 0 erros; `TZ=UTC npx vitest run server/schema-migracoes.test.ts` →
+12/12; `npx tsx scripts/conferir-schema.ts --repositorio` → journal OK, 169 migrações aplicadas sem erro, 0 tabelas e
+0 colunas faltando (saída 0); testes do build da Vercel (`auth-session`, `imports-esm`) → 8/8; `vite build` → OK;
+`npm run db:push` → só a mensagem de desativado, saída 1.
+Pendente de validação em produção (sessão principal): comparar o `information_schema` do Neon com a lista esperada
+(201 tabelas, 2417 colunas), aplicar a 0180 e só então `--registrar-existentes 0180_controle_migracoes.sql`.
