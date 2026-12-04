@@ -334,15 +334,23 @@ function DesktopNavLink({
 
 // Componente de Badge de Notificações
 function NotificationBell() {
+  // EPIC-033 S-7c (NOVO-3): enquanto falta aceitar o termo de consentimento o servidor recusa as notificações (403).
+  // Mesma consulta do modal (ConsentimentoNoLogin, cache compartilhado): só busca as notificações depois do aceite —
+  // o aceite refaz todas as consultas e libera o sino.
+  const { data: situacaoDoTermo } = trpc.consentimento.minhaSituacao.useQuery(undefined, { staleTime: Infinity, retry: false });
+  const termoEmDia = situacaoDoTermo?.pedir === false;
+
   const { data: unreadCount = 0 } = trpc.notifications.getUnreadCount.useQuery(
     undefined,
     {
+      enabled: termoEmDia,
       refetchInterval: 30000, // Atualizar a cada 30 segundos
     }
   );
 
   const { data: unreadNotifications = [] } =
     trpc.notifications.getUnread.useQuery(undefined, {
+      enabled: termoEmDia,
       refetchInterval: 30000,
     });
 
