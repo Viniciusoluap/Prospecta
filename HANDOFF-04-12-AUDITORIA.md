@@ -71,12 +71,27 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   212 `a_classificar` + 21 `erro` — conferir a queda depois dos crons.
 - S-7 (revarredura, só leitura, relatórios em scratchpad/s7/): segurança 17/19 corrigidos (2 informativos), datas 14/23
   corrigidos (3 médios novos), contrato 27/39 corrigidos (2 médios novos). Nada alto/crítico.
-- S-7a (correções da revarredura): QA PASS; PR em seguida. Depois: teste em tela por perfil e tabela final ao dono.
+- S-7a PUBLICADA: PR #368 mesclado (883eb467).
+- S-7 teste em tela por perfil feito (Postgres local + Playwright; relatório scratchpad/s7/tela.md): 15/15 TELA corrigidos;
+  termo no login OK; 2 médios novos (máscara de dinheiro → decisão do dono; chat abria no topo → S-7b) e 4 baixos (→ S-7c).
+- Fila da Dolores às 20:35Z: 208 `a_classificar`, 7 classificados, 5 para conferir, 23 `erro` (os 2 novos: a Evolution não
+  entregou o arquivo, HTTP 400 — mensagens antigas que ela já não guarda). A fila anda sozinha nos crons.
+- S-7b PUBLICADA: PR #369 mesclado (e5014e85), Codex sem achados, produção READY sem erro de execução.
+- S-7c (8 achados baixos: sino antes do termo, BPO na ficha do lead, obra alheia sem repetir, segundos na Agenda, filtro de obras,
+  "excluído em", vencimento Asaas por dia de Imperatriz, prazo inválido na tarefa): PUBLICADA — PR #370 mesclado (13c3402f),
+  Codex sem achados.
+- EPIC-033 CONCLUÍDO em 04/12. Tudo o que depende do dono está em `TABELA-FINAL.md` (coluna "Dono") e foi enviado a ele com o
+  passo a passo.
+- Tabela final item a item: `docs/stories/epics/epic-033-auditoria-04-12/TABELA-FINAL.md`.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- S-7a: PR, Codex, merge, Vercel. Conferir no Neon a queda da fila (`SELECT situacao, count(*) FROM dolores_grupo_mensagens GROUP BY 1`).
-- S-7: teste em tela por perfil (Postgres local + Playwright, como no relatório 06) e a tabela final item a item ao dono.
+- Nada do EPIC-033 a implementar sem nova decisão do dono. Ao receber as respostas dele sobre os itens "Dono" da
+  `TABELA-FINAL.md`, abrir story nova (ex.: máscara de dinheiro, CT-S1/CT-S2, template padrão, limpeza de código morto,
+  correção de dados antigos) e seguir o ritmo de sempre (QA, PR, Codex, merge, Vercel).
+- Fora do EPIC: 3 testes da Dolores que falham também na `main` (`e8-respostas-e-custo`, `c5-e1-voz`, `correcoes-e3`).
+- Conferir de vez em quando a fila da Dolores (`SELECT situacao, count(*) FROM dolores_grupo_mensagens GROUP BY 1`): deve
+  esvaziar em ~9–10 dias; o mais antigo vence a retenção em 22/12.

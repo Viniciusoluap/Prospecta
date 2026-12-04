@@ -14,6 +14,7 @@ import { rotulo } from "@shared/rotulos";
 import { mutarComProgresso } from "@/lib/envio-progresso";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useChatComAnteriores } from "@/hooks/useChatComAnteriores";
+import { useRolarChatAoFim } from "@/hooks/useRolarChatAoFim";
 import { parsePermissions } from "@shared/admin-permissions";
 
 const campo = "bg-[#1A2332] text-white placeholder:text-gray-400 border-[#C9A961]/30";
@@ -62,7 +63,7 @@ export function AdminPortalLeadPanel({ leadId, defaultEmail }: { leadId: number;
     onError: e => toast.error(e.message),
   });
   const assinatura = trpc.juridico.setStatus.useMutation({ onSuccess: async () => { toast.success("Assinatura solicitada"); await recarregar(); }, onError: e => toast.error(e.message) });
-  const send = trpc.portal.admin.sendMessage.useMutation({ onSuccess: () => { setMessage(""); overview.refetch(); }, onError: e => toast.error(e.message) });
+  const send = trpc.portal.admin.sendMessage.useMutation({ onSuccess: () => { setMessage(""); overview.refetch(); }, onError: e => { rolagemChat.cancelarFim(); toast.error(e.message); } });
 
   // EPIC-033 S-4 (C2): o chat mostra a página mais recente; "Carregar anteriores" busca as mais antigas.
   const chat = useChatComAnteriores({
@@ -70,6 +71,8 @@ export function AdminPortalLeadPanel({ leadId, defaultEmail }: { leadId: number;
     buscarAnteriores: antesDe => utils.portal.admin.messages.fetch({ leadId, antesDe }),
     chave: leadId,
   });
+  // EPIC-033 S-7b: abre na mensagem mais recente e acompanha as novas.
+  const rolagemChat = useRolarChatAoFim(chat.mensagens, leadId);
 
   const nomeCorretor = (id: number | null) => opcoes.data?.brokers.find(b => b.id === id)?.name ?? null;
 
@@ -179,7 +182,7 @@ export function AdminPortalLeadPanel({ leadId, defaultEmail }: { leadId: number;
         <input ref={arquivoRef} type="file" accept="application/pdf" className="sr-only" aria-label="Selecionar PDF do contrato" onChange={e => void anexarPdf(e.target.files?.[0])} />
       </div>
 
-      <div><Label className="text-gray-200 flex gap-2 mb-2"><MessageSquare className="h-4 w-4"/>Chat</Label><div className="max-h-48 overflow-y-auto bg-[#1A2332] rounded p-3 space-y-2">{chat.temAnteriores&&<div className="text-center"><Button type="button" size="sm" variant="outline" className={botaoClaro} disabled={chat.carregando} onClick={()=>void chat.carregarAnteriores()}>{chat.carregando?"Carregando...":"Carregar anteriores"}</Button>{chat.erro&&<p className="mt-1 text-xs text-red-300">{chat.erro}</p>}</div>}{chat.mensagens.map(m=><div key={m.id} className={`text-sm ${m.sender === "cliente" ? "text-white" : "text-[#C9A961]"}`}><b>{m.sender === "cliente" ? "Cliente" : "Equipe"}:</b> {m.text}</div>)}{overview.data?.messages.length===0&&<p className="text-xs text-gray-300">Sem mensagens.</p>}</div><form className="flex gap-2 mt-2" onSubmit={e=>{e.preventDefault();if(message.trim())send.mutate({leadId,text:message});}}><Input value={message} onChange={e=>setMessage(e.target.value)} maxLength={2000} placeholder="Responder ao cliente" className={campo}/><Button disabled={!message.trim() || send.isPending} aria-label="Enviar mensagem"><Send className="h-4 w-4"/></Button></form></div>
+      <div><Label className="text-gray-200 flex gap-2 mb-2"><MessageSquare className="h-4 w-4"/>Chat</Label><div ref={rolagemChat.ref} onScroll={rolagemChat.aoRolar} className="max-h-48 overflow-y-auto bg-[#1A2332] rounded p-3 space-y-2">{chat.temAnteriores&&<div className="text-center"><Button type="button" size="sm" variant="outline" className={botaoClaro} disabled={chat.carregando} onClick={()=>void chat.carregarAnteriores()}>{chat.carregando?"Carregando...":"Carregar anteriores"}</Button>{chat.erro&&<p className="mt-1 text-xs text-red-300">{chat.erro}</p>}</div>}{chat.mensagens.map(m=><div key={m.id} className={`text-sm ${m.sender === "cliente" ? "text-white" : "text-[#C9A961]"}`}><b>{m.sender === "cliente" ? "Cliente" : "Equipe"}:</b> {m.text}</div>)}{overview.data?.messages.length===0&&<p className="text-xs text-gray-300">Sem mensagens.</p>}</div><form className="flex gap-2 mt-2" onSubmit={e=>{e.preventDefault();if(message.trim()){rolagemChat.forcarFim();send.mutate({leadId,text:message});}}}><Input value={message} onChange={e=>setMessage(e.target.value)} maxLength={2000} placeholder="Responder ao cliente" className={campo}/><Button disabled={!message.trim() || send.isPending} aria-label="Enviar mensagem"><Send className="h-4 w-4"/></Button></form></div>
     </CardContent>
   </Card>;
 }
