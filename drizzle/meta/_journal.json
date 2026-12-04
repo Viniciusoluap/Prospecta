@@ -61,372 +61,1135 @@
     {
       "idx": 8,
       "version": "7",
+      "when": 1788799627950,
+      "tag": "0007b_regularizacao_tabelas_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
       "when": 1788807700720,
       "tag": "0008_portal_cliente",
       "breakpoints": true
     },
     {
-      "idx": 9,
+      "idx": 10,
       "version": "7",
       "when": 1788811178810,
       "tag": "0009_chilly_slapstick",
       "breakpoints": true
     },
     {
-      "idx": 10,
+      "idx": 11,
       "version": "7",
       "when": 1788812517863,
       "tag": "0010_crazy_tony_stark",
       "breakpoints": true
     },
     {
-      "idx": 11,
+      "idx": 12,
       "version": "7",
       "when": 1788813629041,
       "tag": "0011_typical_annihilus",
       "breakpoints": true
     },
     {
-      "idx": 12,
+      "idx": 13,
       "version": "7",
       "when": 1788826688667,
       "tag": "0012_eminent_wraith",
       "breakpoints": true
     },
     {
-      "idx": 13,
+      "idx": 14,
       "version": "7",
       "when": 1789083092053,
       "tag": "0013_flat_blur",
       "breakpoints": true
     },
     {
-      "idx": 14,
+      "idx": 15,
       "version": "7",
       "when": 1789086766272,
       "tag": "0014_eager_hobgoblin",
       "breakpoints": true
     },
     {
-      "idx": 15,
+      "idx": 16,
       "version": "7",
       "when": 1789281186900,
       "tag": "0015_etapa4_operacional",
       "breakpoints": true
     },
     {
-      "idx": 16,
+      "idx": 17,
       "version": "7",
       "when": 1789496600904,
       "tag": "0016_etapa1_payment_integrity",
       "breakpoints": true
     },
     {
-      "idx": 17,
+      "idx": 18,
       "version": "7",
       "when": 1789503025471,
       "tag": "0017_etapa2_session_version",
       "breakpoints": true
     },
     {
-      "idx": 18,
+      "idx": 19,
       "version": "7",
       "when": 1790390315561,
       "tag": "0018_dashboard_settings",
       "breakpoints": true
     },
     {
-      "idx": 19,
+      "idx": 20,
       "version": "7",
       "when": 1791390315561,
       "tag": "0019_lead_services",
       "breakpoints": true
     },
     {
-      "idx": 20,
+      "idx": 21,
       "version": "7",
       "when": 1791476710000,
       "tag": "0020_lead_services_obras",
       "breakpoints": true
     },
     {
-      "idx": 21,
+      "idx": 22,
       "version": "7",
       "when": 1791476720000,
       "tag": "0021_epic014_admin_notification_email",
       "breakpoints": true
     },
     {
-      "idx": 22,
+      "idx": 23,
       "version": "7",
       "when": 1791482400000,
       "tag": "0022_tax_management",
       "breakpoints": true
     },
     {
-      "idx": 23,
+      "idx": 24,
       "version": "7",
       "when": 1791511200000,
       "tag": "0023_profile_portals",
       "breakpoints": true
     },
     {
-      "idx": 24,
+      "idx": 25,
       "version": "7",
       "when": 1791597600000,
       "tag": "0024_crm_pipeline_soft_delete",
       "breakpoints": true
     },
     {
-      "idx": 25,
+      "idx": 26,
       "version": "7",
       "when": 1791684000000,
       "tag": "0025_drive_documents",
       "breakpoints": true
     },
     {
-      "idx": 26,
+      "idx": 27,
       "version": "7",
       "when": 1791770400000,
       "tag": "0026_lead_service_idempotency",
       "breakpoints": true
     },
     {
-      "idx": 27,
+      "idx": 28,
       "version": "7",
       "when": 1791856800000,
       "tag": "0027_legacy_documents_drive",
       "breakpoints": true
     },
     {
-      "idx": 28,
+      "idx": 29,
       "version": "7",
       "when": 1791857800000,
       "tag": "0028_regularizacao_document_filename",
       "breakpoints": true
     },
     {
-      "idx": 29,
+      "idx": 30,
       "version": "7",
       "when": 1791857900000,
       "tag": "0029_etapa4_chargeback_reversao",
       "breakpoints": true
     },
     {
-      "idx": 30,
+      "idx": 31,
       "version": "7",
       "when": 1791857950000,
       "tag": "0030_etapa5_primeiro_acesso",
       "breakpoints": true
     },
     {
-      "idx": 31,
+      "idx": 32,
       "version": "7",
       "when": 1791858000000,
       "tag": "0031_epic017_018_vinculos_reais",
       "breakpoints": true
     },
     {
-      "idx": 32,
+      "idx": 33,
       "version": "7",
       "when": 1791858050000,
       "tag": "0032_lead_service_unique_records",
       "breakpoints": true
     },
     {
-      "idx": 33,
+      "idx": 34,
       "version": "7",
       "when": 1791858100000,
       "tag": "0033_financiamentos_crm_only",
       "breakpoints": true
     },
     {
-      "idx": 34,
+      "idx": 35,
       "version": "7",
       "when": 1791858150000,
       "tag": "0034_lote1_crm_obras",
       "breakpoints": true
     },
     {
-      "idx": 35,
+      "idx": 36,
       "version": "7",
       "when": 1791858200000,
       "tag": "0035_lote2_motor_financeiro",
       "breakpoints": true
     },
     {
-      "idx": 36,
+      "idx": 37,
       "version": "7",
       "when": 1791858250000,
       "tag": "0036_mcmv_cef_structured",
       "breakpoints": true
     },
     {
-      "idx": 37,
+      "idx": 38,
       "version": "7",
       "when": 1791858300000,
       "tag": "0037_incorporation_formal_data",
       "breakpoints": true
     },
     {
-      "idx": 38,
+      "idx": 39,
       "version": "7",
       "when": 1791858350000,
       "tag": "0038_incorporation_versions",
       "breakpoints": true
     },
     {
-      "idx": 39,
+      "idx": 40,
       "version": "7",
       "when": 1791858400000,
       "tag": "0039_lote3_comissoes",
       "breakpoints": true
     },
     {
-      "idx": 40,
+      "idx": 41,
       "version": "7",
       "when": 1791858450000,
       "tag": "0040_lote4_progresso_fotos",
       "breakpoints": true
     },
     {
-      "idx": 41,
+      "idx": 42,
       "version": "7",
       "when": 1791858500000,
       "tag": "0041_incorporation_status",
       "breakpoints": true
     },
     {
-      "idx": 42,
+      "idx": 43,
       "version": "7",
       "when": 1791858550000,
       "tag": "0042_incorporation_registration_documents",
       "breakpoints": true
     },
     {
-      "idx": 43,
+      "idx": 44,
       "version": "7",
       "when": 1791858600000,
       "tag": "0043_incorporation_type",
       "breakpoints": true
     },
     {
-      "idx": 44,
+      "idx": 45,
       "version": "7",
       "when": 1791858650000,
       "tag": "0044_due_diligence",
       "breakpoints": true
     },
     {
-      "idx": 45,
+      "idx": 46,
       "version": "7",
       "when": 1791858700000,
       "tag": "0045_incorporation_units",
       "breakpoints": true
     },
     {
-      "idx": 46,
+      "idx": 47,
       "version": "7",
       "when": 1791900000000,
       "tag": "0046_lote6_regularizacao",
       "breakpoints": true
     },
     {
-      "idx": 47,
+      "idx": 48,
       "version": "7",
       "when": 1791900000001,
       "tag": "0047_private_portal_files",
       "breakpoints": true
     },
     {
-      "idx": 48,
+      "idx": 49,
       "version": "7",
       "when": 1791900000002,
       "tag": "0048_document_db_storage",
       "breakpoints": true
     },
     {
-      "idx": 49,
+      "idx": 50,
       "version": "7",
       "when": 1791900000003,
       "tag": "0049_project_engineer_user",
       "breakpoints": true
     },
     {
-      "idx": 50,
+      "idx": 51,
       "version": "7",
       "when": 1791900000004,
       "tag": "0050_obra_pagamento_categoria_etapa",
       "breakpoints": true
     },
     {
-      "idx": 51,
+      "idx": 52,
       "version": "7",
       "when": 1791900000005,
       "tag": "0051_exclusao_definitiva_lancamentos",
       "breakpoints": true
     },
     {
-      "idx": 52,
+      "idx": 53,
       "version": "7",
       "when": 1791900000006,
       "tag": "0052_google_drive_oauth",
       "breakpoints": true
     },
     {
-      "idx": 53,
+      "idx": 54,
       "version": "7",
       "when": 1791900000007,
       "tag": "0053_vgv_valor_aprovado",
       "breakpoints": true
     },
     {
-      "idx": 54,
+      "idx": 55,
       "version": "7",
       "when": 1791900000008,
       "tag": "0054_imovel_fotos",
       "breakpoints": true
     },
     {
-      "idx": 55,
+      "idx": 56,
       "version": "7",
       "when": 1791900000009,
       "tag": "0055_permissoes_colaborador",
       "breakpoints": true
     },
     {
-      "idx": 56,
+      "idx": 57,
       "version": "7",
       "when": 1791900000010,
       "tag": "0056_imovel_recusado_aviso",
       "breakpoints": true
     },
     {
-      "idx": 57,
+      "idx": 58,
       "version": "7",
       "when": 1791900000011,
       "tag": "0057_medicao_solicitacao_recebimento",
       "breakpoints": true
     },
     {
-      "idx": 58,
+      "idx": 59,
       "version": "7",
       "when": 1791900000012,
       "tag": "0058_medicao_caixa_pci",
       "breakpoints": true
     },
     {
-      "idx": 59,
+      "idx": 60,
       "version": "7",
       "when": 1792360800000,
       "tag": "0059_medicao_pci_versoes",
       "breakpoints": true
     },
     {
-      "idx": 60,
+      "idx": 61,
       "version": "7",
       "when": 1792432800000,
       "tag": "0060_medicao_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795374572000,
+      "tag": "0061_pci_upload_chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795374572001,
+      "tag": "0063_client_document_checklist",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795374572002,
+      "tag": "0064_document_upload_chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1795374572003,
+      "tag": "0065_lead_card_deadlines",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795374572004,
+      "tag": "0066_project_revision_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795374572005,
+      "tag": "0067_obra_imovel_localizacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1795374572006,
+      "tag": "0068_lead_duplicacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1795374572007,
+      "tag": "0069_bancos_provedores",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1795374572008,
+      "tag": "0070_whatsapp_evolution",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795374572009,
+      "tag": "0071_whatsapp_conversas",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795374572010,
+      "tag": "0072_bpo_extrato",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795374572011,
+      "tag": "0073_empreiteiro_pro_soluto",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795374572012,
+      "tag": "0074_imovel_foto_upload_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795374572013,
+      "tag": "0075_bpo_titular_clientes",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795374572014,
+      "tag": "0076_whatsapp_midia",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795374572015,
+      "tag": "0077_banco_identificador_pluggy_v2",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795374572016,
+      "tag": "0078_project_revision_priority_documents",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795374572017,
+      "tag": "0079_whatsapp_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795374572018,
+      "tag": "0080_bpo_vinculos_operacionais",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795374572019,
+      "tag": "0081_bpo_exclusao_edicao_auditavel",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1795374572020,
+      "tag": "0082_bpo_request_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1795374572021,
+      "tag": "0083_bpo_recebimentos_parciais",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1795374572022,
+      "tag": "0087_pci_gerador",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1795374572023,
+      "tag": "0088_perfil_engenheiro",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1795374572024,
+      "tag": "0089_incorporacao_sem_kml_estudos_salvos",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795374572025,
+      "tag": "0090_unidades_cenario",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1795374572026,
+      "tag": "0091_projeto_incorporacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795374572027,
+      "tag": "0092_lead_valor_negociado",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795374572028,
+      "tag": "0093_drive_organizacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1795374572029,
+      "tag": "0094_whatsapp_vinculo",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1795374572030,
+      "tag": "0095_bpo_lote3",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1795374572031,
+      "tag": "0096_pci_lote3",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1795374572032,
+      "tag": "0097_bpo_restaurar_exclusoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1795374572033,
+      "tag": "0098_engineer_profile_cpf",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1795374572034,
+      "tag": "0099_bpo_limpeza_ajustes",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1795374572035,
+      "tag": "0100_juridico_modelos_atc_execucao",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1795374572036,
+      "tag": "0101_anexos_qualquer_tipo",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1795374572037,
+      "tag": "0102_larguras_faixa_terreno",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1795374572038,
+      "tag": "0103_bpo_a_classificar",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795374572039,
+      "tag": "0104_bpo_centros_custo",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795374572040,
+      "tag": "0110_central_vendas",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1795374572041,
+      "tag": "0111_maquete_3d",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1795374572042,
+      "tag": "0112_maquete_3d_comercial",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1795374572043,
+      "tag": "0113_maquete_3d_pagamento",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1795374572044,
+      "tag": "0114_maquete_3d_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1795374572045,
+      "tag": "0115_maquete_3d_lead_arquivos",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1795374572046,
+      "tag": "0116_camadas_terreno_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1795374572047,
+      "tag": "0117_contorno_app_estudo",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795374572048,
+      "tag": "0118_pci_modelos_preenchimento",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1795374572049,
+      "tag": "0119_logotipo_empreendimento",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1795374572050,
+      "tag": "0120_proposta_terreno_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1795374572051,
+      "tag": "0121_maquete_3d_revisoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1795374572052,
+      "tag": "0122_bpo_lancamentos_expurgo",
+      "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1795374572053,
+      "tag": "0123_dolores_acoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795374572054,
+      "tag": "0124_dolores_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1795374572055,
+      "tag": "0125_dolores_fila",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1795374572056,
+      "tag": "0126_dolores_grupos",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1795374572057,
+      "tag": "0127_consentimentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1795374572058,
+      "tag": "0128_dolores_notas",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1795374572059,
+      "tag": "0129_dolores_marcacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1795374572060,
+      "tag": "0130_dolores_fila_guarda",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1795374572061,
+      "tag": "0131_dolores_operacao",
+      "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1795374572062,
+      "tag": "0132_consentimentos_retirada",
+      "breakpoints": true
+    },
+    {
+      "idx": 125,
+      "version": "7",
+      "when": 1795374572063,
+      "tag": "0133_dolores_grupos_tipo",
+      "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1795374572064,
+      "tag": "0134_dolores_precos",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1795374572065,
+      "tag": "0135_whatsapp_conexao_unica",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1795374572066,
+      "tag": "0136_whatsapp_recebimento",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1795374572067,
+      "tag": "0137_saudacao_midia",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1795374572068,
+      "tag": "0138_atendimento_modo_conversa",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1795374572069,
+      "tag": "0139_dolores_grupos_classificar_pela_tela",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795374572070,
+      "tag": "0141_ycloud",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1795374572071,
+      "tag": "0142_grupos_na_central",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1795374572072,
+      "tag": "0143_dolores_conversa",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1795374572073,
+      "tag": "0144_dolores_grupos_so_admin_classifica",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1795374572074,
+      "tag": "0145_dolores_pendencia",
+      "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1795374572075,
+      "tag": "0146_maquete_3d_itens_e_lotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1795374572076,
+      "tag": "0147_maquete_3d_lote_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1795374572077,
+      "tag": "0148_dolores_gasto_por_funcao",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1795374572078,
+      "tag": "0149_dolores_memoria_longa",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1795374572079,
+      "tag": "0150_dolores_avisos",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1795374572080,
+      "tag": "0151_dolores_mesas",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1795374572081,
+      "tag": "0152_consultas_cadastrais_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1795374572082,
+      "tag": "0153_dolores_tarefas_demoradas",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1795374572083,
+      "tag": "0154_fiscal_notas",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1795374572084,
+      "tag": "0160_dolores_avisos_reserva",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1795374572085,
+      "tag": "0161_juridico_validacao_assinaturas",
+      "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1795383856000,
+      "tag": "0162_fiscal_certificados",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1795386026000,
+      "tag": "0163_obra_notas_origem_adn",
+      "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1795432311000,
+      "tag": "0164_contas_empresa_limite_receita",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1795432311001,
+      "tag": "0165_dolores_aviso_fiscal",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1795432311002,
+      "tag": "0165b_dolores_avisos_tipos_uniao",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1795432311003,
+      "tag": "0166_obra_notas_cancelamento_e_outra_origem",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1795435642000,
+      "tag": "0167_fiscal_emissao",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1795435642001,
+      "tag": "0168_fiscal_folha_fator_r",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1795435642002,
+      "tag": "0169_dolores_cobrancas",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1795435642003,
+      "tag": "0170_obra_notas_eventos_adn_papel",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1795435642004,
+      "tag": "0171_fiscal_historico_sem_xml",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1795448961000,
+      "tag": "0172_fiscal_emissores_historico",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1795482848000,
+      "tag": "0173_obra_area_total_decimal",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1795487356000,
+      "tag": "0174_obra_custo_terreno_pci",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1795700648000,
+      "tag": "0175_projeto_documentos_nome_drive",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796147704000,
+      "tag": "0176_projeto_documentos_adotados_da_lista",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1796356953000,
+      "tag": "0177_auth_login_tentativas",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796389373000,
+      "tag": "0177_dolores_contatos_novos",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1796390109000,
+      "tag": "0178_engineer_profile_full_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796390109001,
+      "tag": "0178_obra_medicoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796400909000,
+      "tag": "0179_leads_fgts_interesse",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796400909001,
+      "tag": "0180_controle_migracoes",
       "breakpoints": true
     }
   ]
