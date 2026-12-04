@@ -989,3 +989,13 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   reconferido sob FOR UPDATE; troca fora do "pode todos" (`FORA_DO_TODOS`); 1 proposta de troca por cadastro por dia.
   Testes: tsc limpo; e13 38/38, acoes 24, c5-e2-resolve 29, e11 178, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e3-grupo-registro 18, fila-router 2.
   Próximo passo: 3ª passada do portão de segurança sobre este commit.
+- **04/12 — revisão do Codex no PR #357 (2 achados P2, corrigidos em commit novo, sem push):** (1) avisos automáticos de contato novo
+  (resumo, tetos, vínculo, identificação esgotada, reenvio pelo cron) agora conferem `podeEnviarAvisoAgora` (pendencia.ts) em `avisarDono`
+  (`server/dolores/contatos-novos.ts`): com proposta do dono aberta, o aviso espera (não chama `marcarForaDeOrdem`) e sai depois — no fim
+  do próximo aviso do WhatsApp (`server/dolores/whatsapp.ts`) ou no cron, por `reenviarResumosPendentes` (passou a cobrir identificação
+  esgotada e vínculo com `aviso_enviado` nulo; a troca aprovada nasce com `aviso_enviado` verdadeiro). Só a pergunta da proposta de troca
+  passa. (2) renda: `rendaColhidaSegura` (`shared/dolores/contatos-novos.ts`) aceita notação de dinheiro e mantém as travas; `MAX_RENDA` 60.
+  Também: teste do ramo `novo-vinculo-numero-ja-cadastrado` (LOW da conferência final de segurança).
+  Testes (a): e13 42/42, c5-e4-proatividade 28/28, c5-e5-gasto-por-funcao 23/23, c5-e2-resolve 29/29, e11-conversa-direta 178/178; tsc limpo. (b) manuais: nenhum. (c) produção: proposta aberta +
+  contato novo passado → o "pode" executa e o resumo chega em seguida.
+  Próximo passo: 3ª passada do portão de segurança sobre os dois últimos commits; nova passada do Codex no PR #357.

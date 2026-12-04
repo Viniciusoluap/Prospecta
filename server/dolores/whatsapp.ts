@@ -1365,6 +1365,9 @@ async function tratarAvisoDaInstancia(cfg: DoloresWhatsappConfig & { instancia: 
   // QA C5 (B1): os alertas de gasto registrados neste aviso (pendentes) saem só agora, DEPOIS das respostas, no tempo que sobrar do
   // prazo do aviso; com proposta aberta e confirmável na conversa do dono, esperam (B2). Nunca lança.
   await enviarAlertasPendentes({ prazoFinal, canal: "whatsapp", agora: deps.agora(), relogio: deps.ms });
+  // EPIC-025 E13 (revisão do Codex, PR #357): avisos de contato novo que esperaram a proposta do dono (ou não saíram) — mesma regra
+  // dos alertas: depois das respostas, no tempo que sobrar, e de novo esperando se ainda houver proposta aberta. Nunca lança.
+  await import("./contatos-novos.js").then(m => m.reenviarResumosPendentes({ agora: deps.agora(), prazoFinal, ms: deps.ms })).catch(() => undefined);
   return { status: 200, body: { ok: true, r: contagem, ...(Object.keys(rota).length ? { rota } : {}) } };
 }
 

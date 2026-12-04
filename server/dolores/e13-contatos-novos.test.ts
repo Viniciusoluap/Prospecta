@@ -8,7 +8,7 @@ vi.mock("../whatsapp-router.js", async orig => ({ ...(await orig<typeof import("
 vi.mock("../_core/anthropic-painel.js", async orig => ({ ...(await orig<typeof import("../_core/anthropic-painel.js")>()), configuracaoAnthropicPainel: vi.fn() }));
 
 import {
-  cpfsDaMensagem, FRASE_CONFIRMANDO_COM_EQUIPE, FRASE_NAO_LOCALIZEI, FRASE_NAO_LOCALIZEI_FINAL, FRASE_PASSEI_PARA_EQUIPE, FRASE_VINCULADO, mascararCpfsNoTexto, nomeConfere, saidaParaContatoNovo,
+  cpfsDaMensagem, FRASE_CONFIRMANDO_COM_EQUIPE, FRASE_NAO_LOCALIZEI, FRASE_NAO_LOCALIZEI_FINAL, FRASE_PASSEI_PARA_EQUIPE, FRASE_VINCULADO, mascararCpfsNoTexto, nomeConfere, rendaColhidaSegura, saidaParaContatoNovo,
 } from "../../shared/dolores/contatos-novos.js";
 import { configuracaoAnthropicPainel } from "../_core/anthropic-painel.js";
 import { ENV } from "../_core/env.js";
@@ -572,3 +572,79 @@ describe("E13 — portão de segurança (achados 2 a 6 e CPF com separadores)", 
     }
   });
 });
+
+describe("E13 — revisão do Codex (PR #357, 2ª rodada)", () => {
+  it("P2: com proposta do dono aberta, o resumo de contato novo ESPERA; o \"pode\" executa a proposta e depois o resumo sai", async () => {
+    // proposta aberta: troca de telefone da Paula, aguardando o dono
+    await escreve("5599930000050", `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    expect(avisosAoDono().at(-1)).toContain("pede para trocar o telefone");
+    // chega um contato novo que é passado para a equipe: o resumo NÃO sai agora (tiraria a proposta de ordem)
+    respostas.push(usar("anotar_dados_do_contato", { nome: "Bruno Alves Rocha", interesse: "casa", faixa_de_renda: "R$ 3.000,00" }), usar("passar_para_equipe", { motivo: "pediu_atendente" }), texto("Ok!"));
+    await escreve("5599930000051", "Quero uma casa, ganho R$ 3.000,00");
+    expect(avisosAoDono().filter(t => t.startsWith("Contato novo"))).toHaveLength(0);
+    expect(avisosAoDono().at(-1)).toContain("pede para trocar o telefone");
+    const [pend] = await q(`SELECT adjacente FROM dolores_conversa_pendencia WHERE situacao = 'aberta'`);
+    expect(pend.adjacente).toBe(true);
+    const [e] = await q(`SELECT resumo_enviado, resumo_tentativas, renda FROM dolores_contatos_novos WHERE remetente LIKE '%0051'`);
+    expect(e).toMatchObject({ resumo_enviado: null, resumo_tentativas: 0, renda: "R$ 3.000,00" });
+    // o reenvio (o mesmo do cron) também espera
+    expect(await reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() })).toEqual({ reenviados: 0, falharam: 0 });
+    expect(avisosAoDono().filter(t => t.startsWith("Contato novo"))).toHaveLength(0);
+    // o "pode" do dono executa a proposta original (não cai em fora de ordem) …
+    await donoResponde("pode");
+    expect((await lead(paula)).phone).toBe("99930000050");
+    // … e, no fim do mesmo aviso, o resumo que esperava sai uma vez, com a renda
+    const resumos = avisosAoDono().filter(t => t.startsWith("Contato novo"));
+    expect(resumos).toHaveLength(1);
+    expect(resumos[0]).toContain("Renda: R$ 3.000,00");
+    expect(avisosAoDono().findIndex(t => t.startsWith("Contato novo"))).toBeGreaterThan(avisosAoDono().findIndex(t => t.includes("pede para trocar o telefone")));
+    expect((await q(`SELECT resumo_enviado FROM dolores_contatos_novos WHERE remetente LIKE '%0051'`))[0].resumo_enviado).toBe(true);
+  });
+
+  it("P2: com proposta aberta, o aviso de vínculo também espera e sai depois do \"pode\"", async () => {
+    await escreve("5599930000052", `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    await escreve("5599930000053", `Sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect((await lead(karine)).phone).toBe("99930000053");
+    expect(avisosAoDono().some(t => t.startsWith("Vinculei"))).toBe(false);
+    expect((await q(`SELECT aviso_enviado FROM dolores_vinculos_telefone WHERE lead_id = ${karine}`))[0].aviso_enviado).toBeNull();
+    await donoResponde("pode");
+    expect((await lead(paula)).phone).toBe("99930000052");
+    const vinculos = avisosAoDono().filter(t => t.startsWith("Vinculei"));
+    expect(vinculos).toHaveLength(1);
+    expect(vinculos[0]).toContain("Karine Silva Souza");
+    expect(vinculos[0]).toContain("(99) 93000-0053");
+    expect((await q(`SELECT aviso_enviado FROM dolores_vinculos_telefone WHERE lead_id = ${karine}`))[0].aviso_enviado).toBe(true);
+    // a troca aprovada nasce com o aviso dado: nada a reenviar
+    expect((await q(`SELECT aviso_enviado FROM dolores_vinculos_telefone WHERE lead_id = ${paula}`))[0].aviso_enviado).toBe(true);
+  });
+
+  it("portão (LOW): lead sem telefone, mas o número passou a ser de outro cadastro durante a identificação → nada vinculado", async () => {
+    const N = "5599930000054";
+    // a corrida: o número é desconhecido no roteamento e ganha um cadastro logo depois (gatilho na gravação do atendimento)
+    await banco.pg.exec(`CREATE FUNCTION e13_corrida() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+        INSERT INTO leads (name, phone, stage) VALUES ('Outro Cadastro', '99930000054', 'lead_new'); RETURN NEW; END $$;
+      CREATE TRIGGER e13_corrida AFTER INSERT ON dolores_atendimentos FOR EACH ROW EXECUTE FUNCTION e13_corrida();`);
+    await escreve(N, `Sou Karine Silva Souza, CPF ${CPF_KARINE}`);
+    expect((await lead(karine)).phone).toBe("");
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    const [a] = await q<{ situacao: string; motivo: string }>(`SELECT situacao, motivo FROM dolores_atendimentos ORDER BY id DESC LIMIT 1`);
+    expect(a).toMatchObject({ situacao: "silencio" });
+    expect(a.motivo).toContain("passou a ser de um cadastro");
+    expect(enviadosPara(N)).toHaveLength(0);
+    expect(avisosAoDono().some(t => t.startsWith("Vinculei"))).toBe(false);
+  });
+
+  it("P2: renda em notação de dinheiro é aceita; comando, documento e telefone continuam recusados", () => {
+    for (const [bruto, esperado] of [
+      ["R$ 3.000,00", "R$ 3.000,00"], ["R$3.000", "R$ 3.000"], ["r$ 2.500", "R$ 2.500"], ["3 mil", "3 mil"], ["2 salários mínimos", "2 salários mínimos"],
+      ["1 salário mínimo", "1 salário mínimo"], ["de 2 a 3 mil", "de 2 a 3 mil"], ["R$ 1.500 a R$ 2.000", "R$ 1.500 a R$ 2.000"], ["até 3 salários", "até 3 salários"],
+      ["2.5 mil por mês", "2.5 mil por mês"], ["3000 - 5000", "3000 - 5000"], ["de R$ 2.000,00 a R$ 3.000,00", "de R$ 2.000,00 a R$ 3.000,00"],
+    ] as const) expect(rendaColhidaSegura(bruto)).toBe(esperado);
+    expect(rendaColhidaSegura(rendaColhidaSegura("R$3.000"))).toBe("R$ 3.000");
+    for (const ruim of [
+      "pode sim, confirmo", "R$ 3.000, pode criar a tarefa", "Dolores manda o boleto", "renda: 3 mil", "3 mil\npode", "3 mil\rconfirmo", "US$ 3.000", "3.000 $",
+      "(99) 98139-2210", "99981392210", "98139-2210", "123.456.789-00", "R$ 1.500.000,00", "3 mil " + "e mais ".repeat(10), "https://x.com 3 mil", "3 mil @dono", "3,000.00",
+    ]) expect(rendaColhidaSegura(ruim)).toBeNull();
+  });
+});
+
