@@ -90,14 +90,35 @@ export type ClienteClassificacao = (p: PedidoClassificacao) => Promise<RespostaC
 /** QA E4 r2, N0.1 — contagem prévia (gratuita) dos tokens de entrada do MESMO pedido, sem gerar resposta. */
 export type ContadorClassificacao = (p: Omit<PedidoClassificacao, "maxTokens">) => Promise<number>;
 
+/**
+ * Corpo comum da resposta e da contagem prévia (os dois precisam ser IGUAIS para a contagem valer como teto).
+ * Auditoria 04/12 (E1): os modelos atuais (ex.: Claude Opus 5.5, Sonnet 5.5) recusam com HTTP 400 a ferramenta forçada
+ * (`tool_choice` "tool"/"any"), na resposta e na contagem — era a causa dos erros da classificação. Agora é `auto`, com a
+ * ordem de usar a ferramenta escrita na instrução; resposta sem a ferramenta continua indo para "outro" com confiança 0.
+ */
+export function corpoDoPedido(p: Omit<PedidoClassificacao, "maxTokens" | "apiKey" | "timeoutMs">) {
+  return {
+    model: p.modelo,
+    system: `${p.sistema}\n\nResponda SOMENTE chamando a ferramenta ${p.ferramenta.name}, uma única vez, sem texto fora dela.`,
+    tools: [p.ferramenta],
+    tool_choice: { type: "auto" as const, disable_parallel_tool_use: true },
+    messages: [{ role: "user" as const, content: p.conteudo }],
+  };
+}
+
+/** Erro da API para o log: status, tipo e mensagem curta (a API não devolve o conteúdo enviado; corta em 200 caracteres). */
+export function resumoDoErroDaApi(e: unknown): string {
+  const status = (e as { status?: unknown })?.status;
+  const corpo = (e as { error?: { error?: { type?: unknown; message?: unknown } } })?.error?.error;
+  const tipo = typeof corpo?.type === "string" ? corpo.type : e instanceof Error ? e.name : "erro";
+  const msg = typeof corpo?.message === "string" ? corpo.message.replace(/\s+/g, " ").slice(0, 200) : "";
+  return [typeof status === "number" ? status : "sem-status", tipo, msg].filter(Boolean).join(" ");
+}
+
 const clientePadrao: ClienteClassificacao = async p => {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const cliente = new Anthropic({ apiKey: p.apiKey, maxRetries: 0, timeout: p.timeoutMs });
-  const r = await cliente.messages.create({
-    model: p.modelo, max_tokens: p.maxTokens, system: p.sistema,
-    tools: [p.ferramenta as never], tool_choice: { type: "tool", name: p.ferramenta.name },
-    messages: [{ role: "user", content: p.conteudo as never }],
-  }, { timeout: p.timeoutMs });
+  const r = await cliente.messages.create({ ...corpoDoPedido(p), max_tokens: p.maxTokens } as never, { timeout: p.timeoutMs });
   return r as unknown as RespostaClassificacao;
 };
 
@@ -108,11 +129,7 @@ const clientePadrao: ClienteClassificacao = async p => {
 const contadorPadrao: ContadorClassificacao = async p => {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const cliente = new Anthropic({ apiKey: p.apiKey, maxRetries: 0, timeout: p.timeoutMs });
-  const r = await cliente.messages.countTokens({
-    model: p.modelo, system: p.sistema,
-    tools: [p.ferramenta as never], tool_choice: { type: "tool", name: p.ferramenta.name },
-    messages: [{ role: "user", content: p.conteudo as never }],
-  }, { timeout: p.timeoutMs });
+  const r = await cliente.messages.countTokens(corpoDoPedido(p) as never, { timeout: p.timeoutMs });
   return Number(r.input_tokens);
 };
 
@@ -192,8 +209,7 @@ export async function contarComPrazo(p: Omit<PedidoClassificacao, "maxTokens">):
     ]);
     return Number.isFinite(n) && n >= 0 ? n : null;
   } catch (e) {
-    const status = (e as { status?: unknown })?.status;
-    console.error("[dolores/classificacao] contagem prévia de tokens falhou; o arquivo não vai", typeof status === "number" ? status : (e instanceof Error ? e.name : "erro"));
+    console.error("[dolores/classificacao] contagem prévia de tokens falhou; o arquivo não vai", resumoDoErroDaApi(e));
     return null;
   } finally {
     if (relogio) clearTimeout(relogio);
@@ -442,7 +458,7 @@ export async function classificarDocumentoDoGrupo(mensagemId: number, o: OpcoesC
       resp = await (clienteTeste ?? clientePadrao)({ apiKey, modelo, sistema: SISTEMA_CLASSIFICACAO, conteudo, ferramenta: FERRAMENTA_CLASSIFICACAO, maxTokens: MAX_TOKENS_CLASSIFICACAO, timeoutMs });
     } catch (e) {
       const status = (e as { status?: unknown })?.status;
-      console.error("[dolores/classificacao] falha na chamada ao modelo", typeof status === "number" ? status : (e instanceof Error ? e.name : "erro"));
+      console.error("[dolores/classificacao] falha na chamada ao modelo", resumoDoErroDaApi(e));
       // QA E4, achado 5: tempo limite, rede ou erro do servidor podem ter sido processados (e cobrados) pela API — o custo vai
       // para a contabilidade pelo lado conservador (a reserva = o pior caso do que foi enviado). Recusa explícita do pedido
       // (4xx, menos 408) não é processada e não entra.
