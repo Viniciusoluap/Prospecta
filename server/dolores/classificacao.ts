@@ -518,6 +518,10 @@ export async function classificarDocumentoDoGrupo(mensagemId: number, o: OpcoesC
 export function filtroDaFila(config: { retencaoDias: number; tetoClassificacoesGrupoDia: number }, agora: Date): SQL[] {
   const dia = diaDeImperatriz(agora);
   return [
+    // QA S-6a: "classificando" com a marca vencida (a função parou no meio, ex.: o cron cortado em 60 s) volta à fila — as funções de
+    // baixo já sabem retomá-lo; antes, só "a_classificar"/"erro" eram oferecidos e o documento ficava preso para sempre
+    or(inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]),
+      and(eq(doloresGrupoMensagens.situacao, "classificando"), or(isNull(doloresGrupoMensagens.reservaAte), lt(doloresGrupoMensagens.reservaAte, agora))))!,
     gte(doloresGrupoMensagens.criadoEm, new Date(agora.getTime() - config.retencaoDias * 86_400_000)),
     notExists(getDb().select({ um: sql`1` }).from(doloresGruposContagem).where(and(eq(doloresGruposContagem.grupoId, doloresGrupos.id),
       eq(doloresGruposContagem.dia, dia), or(gte(doloresGruposContagem.classificacoes, config.tetoClassificacoesGrupoDia), gt(doloresGruposContagem.excessoEntrada, 0))))),
@@ -545,7 +549,7 @@ export async function classificarPendentes(o: OpcoesClassificacao & { maximo: nu
   const agora = new Date();
   const pendentes = await getDb().select({ id: doloresGrupoMensagens.id, grupoId: doloresGrupoMensagens.grupoId }).from(doloresGrupoMensagens)
     .innerJoin(doloresGrupos, eq(doloresGrupos.id, doloresGrupoMensagens.grupoId))
-    .where(and(eq(doloresGrupos.ativo, true), isNull(doloresGrupos.obraId), sqlGrupoLeDocumentos(), inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]),
+    .where(and(eq(doloresGrupos.ativo, true), isNull(doloresGrupos.obraId), sqlGrupoLeDocumentos(),
       lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS), ...filtroDaFila(config, agora)))
     .orderBy(doloresGrupoMensagens.id).limit(Math.min(10, o.maximo));
   const contagem: Record<string, number> = {};

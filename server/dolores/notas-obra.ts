@@ -35,7 +35,7 @@ import {
 import { liberarReservaClassificacao, registrarConsumo, registrarConsumoDaClassificacao, reservarClassificacao } from "./consumo.js";
 import { erroParaLog } from "./erro-seguro.js";
 import { divergenciasEntreOrigens } from "../fiscal/nfse-recebida.js";
-import { grupoAtivo, lerConfigGrupos, textoDeGrupoParaGravar } from "./grupos.js";
+import { grupoAtivo, grupoLeDocumentos, lerConfigGrupos, sqlGrupoLeDocumentos, textoDeGrupoParaGravar } from "./grupos.js";
 import { bloqueioDaOperacao } from "./operacao.js";
 
 export const CONFIG_NOTAS_PADRAO: Omit<ObraNotasConfig, "atualizadoEm" | "atualizadoPor"> = {
@@ -159,9 +159,12 @@ export async function lerNotaDoGrupo(mensagemId: number, o: ContextoLeitura): Pr
   const relogio = o.relogio ?? Date.now;
   const restante = () => o.prazoFinal - relogio();
   const db = getDb();
-  const [m] = await db.select({ msg: doloresGrupoMensagens, ativo: doloresGrupos.ativo, obraId: doloresGrupos.obraId }).from(doloresGrupoMensagens)
+  const [m] = await db.select({ msg: doloresGrupoMensagens, ativo: doloresGrupos.ativo, obraId: doloresGrupos.obraId, leadId: doloresGrupos.leadId,
+    tipo: doloresGrupos.tipo, situacaoConfirmacao: doloresGrupos.situacaoConfirmacao }).from(doloresGrupoMensagens)
     .innerJoin(doloresGrupos, eq(doloresGrupos.id, doloresGrupoMensagens.grupoId)).where(eq(doloresGrupoMensagens.id, mensagemId)).limit(1);
   if (!m || !m.ativo || m.obraId === null) return "nota-nada";
+  // QA S-6a: a mesma regra da classificação (etapa 7) — grupo recusado ou aguardando o dono não vai à IA, nem sendo de obra
+  if (!grupoLeDocumentos(m)) return "nota-nada";
   const msg = m.msg;
   if (!["a_classificar", "erro", "classificando"].includes(msg.situacao) || msg.tentativas >= MAX_TENTATIVAS) return "nota-nada";
   const [configGrupos, config] = await Promise.all([lerConfigGrupos(), lerConfigNotas()]);
@@ -381,7 +384,7 @@ export async function lerNotasPendentes(o: ContextoLeitura & { maximo: number })
   const agora = new Date();
   const pendentes = await getDb().select({ id: doloresGrupoMensagens.id, grupoId: doloresGrupoMensagens.grupoId }).from(doloresGrupoMensagens)
     .innerJoin(doloresGrupos, eq(doloresGrupos.id, doloresGrupoMensagens.grupoId))
-    .where(and(eq(doloresGrupos.ativo, true), sql`${doloresGrupos.obraId} IS NOT NULL`, inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]),
+    .where(and(eq(doloresGrupos.ativo, true), sql`${doloresGrupos.obraId} IS NOT NULL`, sqlGrupoLeDocumentos(),
       lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS), ...filtroDaFila(configGrupos, agora)))
     .orderBy(doloresGrupoMensagens.id).limit(Math.min(5, o.maximo));
   const contagem: Record<string, number> = {};

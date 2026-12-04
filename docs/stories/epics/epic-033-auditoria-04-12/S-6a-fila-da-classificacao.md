@@ -65,3 +65,44 @@ de clicar dezenas de vezes. A leitura de notas de obra (`lerNotasPendentes`) tin
 - Gasto de créditos: até 30 classificações/dia (o teto e o orçamento da classificação, 20% do limite, seguem valendo).
 - Execução que já gastou mais de ~24 s no trabalho anterior não classifica nada naquela hora (fica para a próxima).
 - O teto do dia é dividido com o webhook: dia com muitos documentos novos sobra menos para a fila antiga.
+
+## QA Results
+
+**Portão de QA (@qa, Quinn) — 04/12/2026 — commit revisado `00971718` (+ correções do QA no commit seguinte)**
+
+**Veredito: PASS** (depois das 2 correções abaixo, feitas no próprio portão).
+
+### Conferido
+1. **Autenticação**: a fila só roda dentro de `if (cronAutorizado(...))` (manhã) e com `cronAutorizado(...) ? ... : undefined`
+   (tarde); `tratarCronDolores`/`tratarCronAvisos` continuam devolvendo 401 sem o segredo. Status e corpo de erro não mudaram;
+   `filaDocumentos` só entra no corpo quando o status é 200. Sem rota nova, sem cron novo (`vercel.json`: 15 crons, 60 s).
+2. **Travas**: a fila chama as mesmas `classificarDocumentoDoGrupo` / `lerNotaDoGrupo` (classificação ligada, pausa por falha,
+   retenção, credencial via `bloqueioAtual` com o modelo da função, teto do dia/grupo em transação, `reservarClassificacao` com
+   `FOR UPDATE` = uma chamada de IA por vez, global, e orçamento mensal). `filtroDaFila` só restringe a seleção. Corrida cron ×
+   webhook: a reivindicação é atômica (UPDATE condicional) e o teto é transacional — coberto por teste novo (duas execuções
+   simultâneas: no máximo 1 chamada em andamento e teto não estoura).
+3. **Prazo**: o documento só começa com ≥ 30 s (nota: 38 s) antes de 54 s; os prazos internos (download, contagem, modelo)
+   descontam o restante com 3 s de folga, então termina por volta de 51 s; 6 s de margem até os 60 s da Vercel.
+4. **Logs**: só `erroParaLog`, ids de grupo/mensagem e contagens; nada de telefone, nome, CPF ou texto.
+5. **Regressão do botão e do webhook**: mesmas funções; o botão ganha a seleção nova (pula vencidos e grupos no teto), o que é
+   o comportamento desejado.
+
+### Achados
+| # | Severidade | Onde | Achado | Situação |
+|---|---|---|---|---|
+| Q1 | MÉDIA (segurança) | `server/dolores/notas-obra.ts` (`lerNotasPendentes` e `lerNotaDoGrupo`) | A leitura de notas não conferia `situacao_confirmacao`: um grupo de OBRA recusado ou "aguardando o dono" tinha os documentos enviados à IA — e, com a S-6a, isso passaria a acontecer sozinho pelo cron (provado por teste: sem a correção, a nota do grupo recusado era lida). A classificação (etapa 4) já barrava pela regra `grupoLeDocumentos`. | **Corrigido**: `sqlGrupoLeDocumentos()` na seleção e `grupoLeDocumentos(m)` na leitura direta (webhook/tela também). |
+| Q2 | MÉDIA (fila travada) | `server/dolores/classificacao.ts` (`filtroDaFila`) | Documento que ficou `classificando` (função cortada no meio, ex.: cron no limite de 60 s) nunca voltava à seleção, que só oferecia `a_classificar`/`erro`, embora as funções de baixo saibam retomá-lo depois que a marca vence (3 min). | **Corrigido**: a seleção oferece também `classificando` com `reserva_ate` vencida ou nula; o que está em andamento continua fora. |
+| Q3 | BAIXA | `api/index.ts` | `inicio` é medido no começo do handler; a inicialização a frio não entra na conta dos 54 s. A margem de 6 s + 3 s internos cobre o caso normal; se um dia a Vercel cortar, o documento volta pela Q2 (gasta 1 das 3 tentativas). | Aceito (documentado). |
+| Q4 | BAIXA | `server/dolores/fila-documentos-cron.ts` | Alternância por hora UTC: as horas pares/ímpares dos 13 crons dão 7×6, sem prejuízo prático. | Aceito. |
+
+### Testes (TZ=UTC)
+- `npx tsc --noEmit -p .`: sem erros.
+- `server/dolores/s6a-fila-cron.test.ts`: 16/16 (13 do dev + 3 do QA: grupo recusado/aguardando, `classificando` vencido volta
+  à fila, corrida de duas execuções).
+- Suíte inteira de `server/dolores` (93 arquivos, em 12 lotes de 8, um processo por vez): **90 arquivos passando, 1.842 testes
+  passando, 3 falhando — as 3 já falham na `main` (`b3cadbd7`), conferido no mesmo ambiente**: `e8-respostas-e-custo` ("preços por
+  modelo e cotação", mês fixo 2026-11), `c5-e1-voz` (`trocar_telefone_cliente` sem rótulo de voz) e `correcoes-e3` ("achado 1",
+  uma ação a mais na tabela de contaminação) — as duas últimas vêm da E13, fora da S-6a.
+- Testes que importam/leem `api/index.ts` fora de `server/dolores` (`ycloud`, `ycloud-c72`, `imports-esm`, `fiscal/s7-qa`,
+  `fiscal/leiaute-vendor`, `fiscal/notas-recebidas-qa`, `api-rotas-producao`): 7 arquivos, 141/141.
+- Pendente em produção: conferir `filaDocumentos` na resposta do cron e a queda da contagem a cada hora.

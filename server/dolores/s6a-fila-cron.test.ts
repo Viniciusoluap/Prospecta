@@ -264,6 +264,53 @@ describe("S-6a: notas de obra pela mesma rotina", () => {
   });
 });
 
+describe("QA S-6a: grupo recusado/aguardando e corrida com o webhook", () => {
+  it("grupo de obra ou de cliente recusado/aguardando o dono: nada é lido nem classificado (nem pela seleção, nem pela leitura direta)", async () => {
+    await pendentes(3, 1);
+    await pendentes(1, 1);
+    await banco.pg.exec("UPDATE dolores_grupos SET situacao_confirmacao = 'recusado' WHERE id = 3; UPDATE dolores_grupos SET situacao_confirmacao = 'aguardando_dono' WHERE id = 1");
+    const r = await filaDeDocumentosNoCron(t + 54_000, { relogio, agora: HORA_IMPAR });
+    expect(r).toEqual({ situacao: "ok", classificacao: {}, notas: {} });
+    // a leitura direta (webhook/tela) também recusa o grupo de obra recusado
+    const { lerNotaDoGrupo } = await import("./notas-obra.js");
+    const { credencialDaLeituraDeNota } = await import("./whatsapp.js");
+    expect(await lerNotaDoGrupo(1, { prazoFinal: t + 54_000, relogio, obterCredencial: credencialDaLeituraDeNota, canal: "whatsapp" })).toBe("nota-nada");
+    expect(baixar).not.toHaveBeenCalled();
+    expect(pedidosIa).toEqual([]);
+    expect((await situacoes()).map(m => [m.situacao, m.tentativas])).toEqual([["a_classificar", 0], ["a_classificar", 0]]);
+  });
+
+  it("documento que ficou 'classificando' (função cortada no meio) volta à fila depois que a marca vence; o que está em andamento não", async () => {
+    await pendentes(1, 2);
+    await banco.pg.exec(`UPDATE dolores_grupo_mensagens SET situacao = 'classificando', tentativas = 1, reserva_ate = now() - interval '1 minute' WHERE id = 1;
+      UPDATE dolores_grupo_mensagens SET situacao = 'classificando', tentativas = 1, reserva_ate = now() + interval '10 minutes' WHERE id = 2`);
+    const r = await filaDeDocumentosNoCron(t + 54_000, { relogio, agora: HORA_PAR });
+    expect(r.classificacao).toEqual({ classificado: 1 });
+    expect((await situacoes()).map(m => [m.situacao, m.tentativas])).toEqual([["classificado", 2], ["classificando", 1]]);
+  });
+
+  it("duas execuções ao mesmo tempo (cron e webhook/tela): uma chamada à IA por vez e o teto do dia não estoura", async () => {
+    await pendentes(1, 4);
+    await pendentes(2, 4);
+    await banco.pg.exec("UPDATE dolores_grupos_config SET teto_classificacoes_dia = 3");
+    let emAndamento = 0; let maximo = 0;
+    definirDependenciasClassificacao({
+      cliente: async p => { emAndamento++; maximo = Math.max(maximo, emAndamento); await new Promise(r => setTimeout(r, 20)); emAndamento--; pedidosIa.push(p); return resposta(p, pedidosIa.length); },
+      baixar: baixar as never,
+    });
+    const prazo = t + 600_000;
+    await Promise.all([
+      filaDeDocumentosNoCron(prazo, { relogio, agora: HORA_PAR }),
+      filaDeDocumentosNoCron(prazo, { relogio, agora: HORA_PAR }),
+    ]);
+    expect(maximo).toBeLessThanOrEqual(1);
+    expect(pedidosIa.length).toBeLessThanOrEqual(3);
+    expect((await q("SELECT classificacoes FROM dolores_grupos_contagem WHERE grupo_id = 0"))[0].classificacoes).toBeLessThanOrEqual(3);
+    // nada fica preso "em processamento"
+    expect((await situacoes()).filter(m => m.situacao === "classificando")).toEqual([]);
+  });
+});
+
 describe("S-6a: ligação no cron (sem cron novo, depois do trabalho que já existia)", () => {
   const api = readFileSync(new URL("../../api/index.ts", import.meta.url), "utf8");
   it("roda só com o segredo do cron, depois do modelo padrão (manhã) e do Drive (tarde), sem rota nova no vercel.json", () => {
