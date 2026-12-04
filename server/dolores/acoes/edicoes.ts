@@ -37,7 +37,7 @@ const aspas = (s: string) => `"${s}"`;
 const lista = (nomes: readonly string[]) => (nomes.length <= 1 ? nomes.join("") : `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}`);
 
 /** Valor em gente, para a pergunta e o "Feito" (texto do SISTEMA; texto de cadastro passa por textoDeDado). */
-export function valorEmGente(entidade: EntidadeEdicao, campo: string, v: unknown): string {
+export function valorEmGente(entidade: EntidadeEdicao, campo: string, v: unknown, inteiro = false): string {
   if (["prazo", "retorno", "previsaoTermino", "inicio", "fim"].includes(campo)) return v ? dataCurta(diaFortaleza(String(v))) : campo === "prazo" ? "sem prazo" : "sem data";
   if (campo === "responsavel") return textoDeDado(String((v as { nome?: unknown } | null)?.nome ?? "ninguém"), 80);
   if (campo === "situacao") {
@@ -47,7 +47,8 @@ export function valorEmGente(entidade: EntidadeEdicao, campo: string, v: unknown
   }
   if (campo === "prioridade") return ROTULO_PRIORIDADE[String(v)] ?? String(v);
   if (campo === "temperatura") return ROTULO_TEMPERATURA[String(v)] ?? String(v);
-  return v === null || v === undefined || v === "" ? "(vazio)" : aspas(textoDeDado(String(v), 200));
+  // Codex (PR #372): o valor NOVO vai inteiro na pergunta (o texto gravado tem de estar no que o dono leu); o de hoje pode ir cortado
+  return v === null || v === undefined || v === "" ? "(vazio)" : aspas(textoDeDado(String(v), inteiro ? 5000 : 200));
 }
 
 /** Prazo novo: a data tem de estar nas palavras do dono ("segunda" = a próxima segunda em Imperatriz); vale às 18:00. */
@@ -96,7 +97,7 @@ async function itemDaEdicao(p: {
   }
   if (!mudancas.length) throw new RecusaAcao("Já está assim; não há o que mudar. Nada foi mudado.");
   const campos = p.linhas.filter(l => antesPorCampo.has(l.campo));
-  const partes = campos.map(l => `${ROTULO_CAMPO[l.campo] ?? l.campo} para ${valorEmGente(p.entidade, l.campo, l.novo)}`);
+  const partes = campos.map(l => `${ROTULO_CAMPO[l.campo] ?? l.campo} para ${valorEmGente(p.entidade, l.campo, l.novo, true)}`);
   const hoje = campos.map(l => {
     const vs = antesPorCampo.get(l.campo)!.map(v => valorEmGente(p.entidade, l.campo, v));
     return new Set(vs).size === 1 ? vs[0] : "varia";
