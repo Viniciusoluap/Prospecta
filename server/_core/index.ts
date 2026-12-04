@@ -8,6 +8,7 @@ import { appRouter } from "../routers.js";
 import { createContext } from "./context.js";
 import { serveStatic, setupVite } from "./vite.js";
 import obraFotosRouter from "../routes/obra-fotos.js";
+import { exigirTermoNasRotasRest } from "../consentimento-rest.js";
 // Pedido de 25/10 (noite): mídia das conversas do WhatsApp guardada no banco.
 import whatsappMidiaRouter from "../whatsapp-midia.js";
 import projetoDocumentosRouter from "../routes/projeto-documentos.js";
@@ -81,6 +82,8 @@ async function startServer() {
   });
 
   // Upload de fotos
+  // EPIC-033 S-5b: termo de consentimento também nas rotas REST com sessão (antes delas; webhooks e tokens próprios ficam fora).
+  app.use("/api", exigirTermoNasRotasRest);
   app.use("/api", obraFotosRouter);
   app.use("/api", whatsappMidiaRouter);
   app.use("/api", obraMedicaoCaixaRouter);

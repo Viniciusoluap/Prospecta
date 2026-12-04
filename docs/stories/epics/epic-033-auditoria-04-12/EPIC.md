@@ -13,6 +13,7 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | S-3 Datas e horas | B1–B7 + suspeitos (conversor único de data/hora de Imperatriz) | Done (#360) |
 | S-4 Telas que perdem informação | C2–C5 (chats, Central WhatsApp, FGTS/Interesse), C6–C9 | Done (#362) |
 | S-5 Segurança restante | A5–A9 (empreiteiro, imóveis, formulários públicos, termo, JWT/setup-admin, webhooks, CSP, criar obra, painel e corretores) | Done (QA CONCERNS, 04/12) |
+| S-5b Termo nas rotas REST | Termo de consentimento também nas rotas REST (Express) com sessão — achado do portão de QA da S-5 | InReview |
 | S-6 Produção e base técnica | E2–E5 e D1 (controle de migrações, maquete presa, YCloud sem saldo, tarefas sem responsável) | Pendente |
 | S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Pendente |
 
