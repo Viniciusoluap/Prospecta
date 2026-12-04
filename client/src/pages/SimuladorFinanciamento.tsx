@@ -436,7 +436,7 @@ export default function SimuladorFinanciamento() {
 
                 {/* CTA */}
                 <div className="pt-4">
-                  <Link href="/orcamentos">
+                  <Link href="/projetos-orcamentos">
                     <Button className="w-full bg-accent hover:bg-accent/90 text-secondary font-bold py-6">
                       Solicitar Orçamento Grátis
                     </Button>
