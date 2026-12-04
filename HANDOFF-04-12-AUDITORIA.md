@@ -17,17 +17,21 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   `wip-s2` (commit 67c8e525): `tool_choice` auto com uma chamada, ordem na instrução, corpo único (`corpoDoPedido`) e log
   com status/tipo/mensagem da API (`resumoDoErroDaApi`). Teste `server/dolores/classificacao-pedido-api.test.ts`.
 
+- S-1 PUBLICADA: PR #358 mesclado na `main` (78bc364d) depois de 3 rodadas do Codex (4 achados reais corrigidos, inclusive
+  o IP do limite de login só de cabeçalho escrito por proxy confiável — `VERCEL` ou `TRUST_PROXY=1`); Vercel READY
+  (dpl_6tEUaFGbTBVK4oucM6a8pKsEncAn), sem erro de execução nos 10 min seguintes.
+- S-2 na branch de trabalho (recomeçada da `main`): 0178 + lista de medições + E1 + teste PGlite das medições + story
+  `S-2-medicoes-e-classificacao.md`.
+
 ## Pendências
-- S-1: aguardar a revisão do Codex do commit 61fc55d6 ficar "Completed", ler, mesclar, conferir a Vercel.
-- S-2: levar `wip-s2` para a branch de trabalho, rodar a suíte da Dolores, portão de QA, PR, merge.
+- S-2: portão de QA (em andamento, veredito em scratchpad `qa-s2.md`), PR, revisão do Codex "Completed", merge, Vercel.
   Depois do merge: a fila parada (195 `a_classificar`, 19 `erro`) só é reprocessada COM AUTORIZAÇÃO DO DONO (gasta créditos).
 - S-3 a S-7.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
-  E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  (c) pendentes em produção: —
+  E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  (c) pendentes em produção: login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- Conferir a revisão do Codex do commit 61fc55d6 no PR #358; se "Completed" sem achado novo, mesclar e conferir a Vercel.
-  Depois: recriar a branch de trabalho a partir da `main`, aplicar os commits de `wip-s2` (0178 + lista + E1), rodar
-  `npx vitest run server/dolores` em partes, portão de QA e PR da S-2.
+- Ler o veredito do QA da S-2; corrigir achados; abrir o PR da S-2; esperar o Codex "Completed"; mesclar; conferir a Vercel.
+  Depois, pedir ao dono autorização para reprocessar a fila da classificação (gasta créditos) e seguir para a S-3 (datas).
