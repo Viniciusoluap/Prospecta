@@ -20,8 +20,9 @@ A maquete 15 (`aguardando_autorizacao`) não está presa por defeito: espera o b
 - [x] Ficha da maquete mostra o aviso com o botão que já existe a usar ("Continuar leitura", "Tentar de novo este passo",
       "Continuar sem a IA", "Ler de novo do zero"). Nenhum botão novo.
 - [x] Prazo máximo do lote (`PRAZO_MAXIMO_LOTE_MS` = 26 h; a Anthropic expira o lote em 24 h e não cobra o que não leu): ainda
-      "em andamento" depois disso, o cancelamento é pedido (melhor esforço), a confirmação e o contador são devolvidos e o passo
-      vira erro "tente de novo" — sem cobrar. Lote adotado continua com o prazo próprio de 2 h.
+      "em andamento" depois disso, o cancelamento é pedido (melhor esforço) e o passo vira erro "tente de novo". Ajuste do
+      Codex no #366: o tempo não prova que nada foi cobrado, então a tentativa conta como usada (a reserva NÃO é devolvida)
+      e tentar de novo pede confirmação nova de um administrador. Lote adotado continua com o prazo próprio de 2 h.
 - [x] Textos "pode fechar esta página" corrigidos: o resultado é buscado quando a maquete for aberta de novo.
 - [x] Cancelar/refazer: os botões existentes servem (cancelar leitura pela IA e "Ler de novo do zero" ficam liberados assim que o
       passo deixa de estar em curso); continuam do admin e do colaborador com o módulo.
@@ -61,8 +62,8 @@ e o texto cru da YCloud, em inglês; a tela agrupava pelo par código + texto.
 ## Testes
 - Automáticos (`TZ=UTC`):
   - `server/maquete-3d-situacao-leitura.test.ts` (novo, 6): situação da leitura em cada estado, sem dado pessoal.
-  - `server/maquete-3d-lote.test.ts` (+2): lote que não termina em 26 h → erro sem cobrança, cancelamento pedido, confirmação
-    devolvida, "Tentar de novo" envia outro lote; a lista mostra parada / na IA / sem retorno.
+  - `server/maquete-3d-lote.test.ts` (+2): lote que não termina em 26 h → erro, cancelamento pedido, tentativa conta como usada,
+    "Tentar de novo" pede confirmação nova (Codex #366); a lista mostra parada / na IA / sem retorno.
   - `server/ycloud/ycloud-c73.test.ts` (+2): saldo insuficiente com textos diferentes vira uma linha em português; 131026
     explicado; colaborador vê o mesmo texto; sem telefone nem nome no agrupamento.
   - `server/dolores/s6b-tarefa-responsavel.test.ts` (novo, 4): cobrança pelo id; aviso na lista; criar/editar gravam o id;
@@ -139,3 +140,6 @@ falha tardia, envio sem resposta vira "incerto" (conta), e cancelado em pausa do
 
 ## Produção (04/12, sessão principal)
 - 0181 aplicada no Neon ANTES do merge (coluna `tasks.assigned_user_id` + índice; 14 tarefas, nenhuma com id ainda). Registro em `prospecta_migracoes` logo depois do merge.
+
+## Change Log
+- 04/12: revisão do Codex no #366 — (1) aviso da tarefa sem responsável passa a descrever o desvio para o cartão do CRM; (2) lote vencido em 26 h não devolve mais a reserva (resolve também o achado BAIXO 3 do QA).

@@ -344,7 +344,7 @@ describe("EPIC-027 C1 — leitura em segundo plano (router, banco em memória, l
   });
 
   // EPIC-033 S-6b (E3): maquete presa em "lendo o projeto" (produção, maquete 14 desde 20/11).
-  it("lote que não termina em 26 h vira erro para tentar de novo, sem cobrar: cancelamento pedido e confirmação devolvida", async () => {
+  it("lote que não termina em 26 h vira erro para tentar de novo: cancelamento pedido e a tentativa conta como usada (Codex #366)", async () => {
     const id = await prontoParaIA();
     emAndamento = 1_000; // a Anthropic nunca termina
     await colaborador().avancarLeitura({ id });
@@ -354,19 +354,24 @@ describe("EPIC-027 C1 — leitura em segundo plano (router, banco em memória, l
     relogio = new Date(relogio.getTime() + 26 * 3600_000 + 60_000);
     const r = await colaborador().avancarLeitura({ id });
     expect(r.erro).toContain("não devolveu a leitura desta prancha em 26 horas");
-    expect(r.erro).toContain("nada foi cobrado e a confirmação foi devolvida");
+    expect(r.erro).toContain("esta tentativa conta como usada");
+    expect(r.erro).not.toContain("nada foi cobrado");
     expect(sim.cancelamentos).toEqual(["msgbatch_simulado_1"]);
-    expect(await contador(id)).toBe(0);
+    expect(await contador(id)).toBe(1); // o tempo não prova que nada foi cobrado: a reserva não é devolvida
     const d = await admin().detalhe({ id });
-    expect(d.ia).toMatchObject({ emCurso: false, usadas: 0, lidasNaMaquete: 0 });
+    expect(d.ia).toMatchObject({ emCurso: false });
     expect(d.passos.find(p => p.tipo === "prancha_ia")).toMatchObject({ estado: "erro", lote: null });
-    // A lista mostra a leitura parada com erro (e não "Lendo o projeto"); "Tentar de novo" envia outro lote sem pedir confirmação.
+    expect(r.erro).toContain("O cancelamento do lote foi pedido à Anthropic e aceito.");
+    // A lista mostra a leitura parada com erro (e não "Lendo o projeto"); a tentativa foi usada, então tentar de novo
+    // NÃO envia outro lote pago sem uma confirmação nova.
     const linha = (await colaborador().listar()).find(m => m.id === id)!;
     expect(linha.leituraSituacao).toMatchObject({ codigo: "erro", rotulo: "Leitura parada (erro)" });
     emAndamento = 0;
-    await colaborador().avancarLeitura({ id });
-    expect(await colaborador().avancarLeitura({ id })).toMatchObject({ erro: null, proximo: { tipo: "montagem" } });
-    expect(enviados).toHaveLength(2);
+    const depois = await colaborador().avancarLeitura({ id });
+    expect(depois.erro).toBeNull();
+    expect(enviados).toHaveLength(1);
+    expect(depois.aguardando).toMatchObject({ motivo: "confirmacao" });
+    expect(depois.proximo).toMatchObject({ loteAbandonado: { id: "msgbatch_simulado_1", cancelamento: "aceito" } });
   });
 
   it("lista: leitura com a página fechada aparece como parada (ou na IA a conferir), nunca como lendo para sempre", async () => {
