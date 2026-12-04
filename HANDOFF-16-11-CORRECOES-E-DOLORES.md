@@ -945,3 +945,107 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
 - Portão de segurança (QA): PASS em `a1b857e..e862b0a`, com uma ressalva LOW fechada em seguida no ramo de trabalho: a marca combinante só vale logo depois de uma letra e só os acentos do português (`RESPOSTA_CURTA_PERMITIDA` em `shared/dolores/ordem-direta.ts`); "pode" tachado com U+0336 e marca solta recusam nas três leituras. Teste no `e11-conversa-direta.test.ts` (178/178), `tsc` limpo.
 - Codex: "Completed" sem achados em `f156016`; nova passada pedida no commit desta correção.
 - (c) pendente em produção: o dono testar no WhatsApp "pode só o da Emily", "pode o da Emily, por favor" e "pode o da Emily 👍".
+
+## 03/12/2026 — E13: contatos novos e vínculo por nome completo + CPF (NÃO publicada)
+- **Ramo local** `feat-dolores-contatos-novos` (worktree `/home/user/Prospecta-contatos`, base `c3548f6`). Sem push. Story:
+  `docs/stories/epics/epic-025-dolores/E13-contatos-novos-e-vinculo.md`.
+- **O que mudou:** número desconhecido, com o interruptor novo `novos_ligado` (desligado por padrão), passa a ser atendido pela Dolores
+  (`server/dolores/contatos-novos.ts`, `tratarContatoNovo`): quem diz ser cliente é conferido POR CÓDIGO (nome completo + CPF contra
+  `leads`, só não excluídos, exatamente um) e o telefone é vinculado/trocado (anterior guardado em `dolores_vinculos_telefone`, aviso ao
+  dono); 3 erros em 24 h → para, conversa assumida e aviso ao dono. Contato novo: conversa curta com 3 ferramentas fechadas (anotar dados
+  do próprio contato, enviar a campanha ativa pela saudação de sempre, passar para a equipe); com os 5 dados o código cria o lead
+  ("WhatsApp (Dolores)"), manda o resumo ao dono e deixa a conversa assumida. CPF nunca vai ao modelo, log, auditoria, pergunta gravada
+  nem Central ("[CPF informado]"). Gasto na fatia de clientes (`reservarAtendimento`, modelo "dolores_cliente") + tetos próprios.
+  Tela: linha "Atender contatos novos" e dois tetos no cartão de atendimento da empresa.
+- **Migração:** `drizzle/0177_dolores_contatos_novos.sql` (aditiva, idempotente). **NÃO aplicada em banco real.** Aplicar antes/junto
+  da publicação: sem ela, `lerConfigAtendimento` cai no padrão desligado (todo o atendimento pelo número da empresa fica desligado).
+- **Testes (a) automáticos:** e13-contatos-novos 22/22, e9-conexao-unica 38, e9-qa-seg 5, e9-qa-seg-r2 9, e9-qa-seg-correcoes 17,
+  c2-recebimento 18, c3-saudacao-midia 25, e11-conversa-direta 178, c5-e5-gasto-por-funcao 23, integracoes-anthropic 31; `tsc` limpo. **(b) manuais:** nenhum.
+  **(c) produção:** pendente — com o interruptor ligado, conferir no WhatsApp: "Bom dia" de número novo; cliente sem telefone que manda
+  nome completo + CPF; contato novo da campanha.
+- **Próximo passo:** portão de QA/segurança (@qa) sobre o commit da E13; depois PR, esperar a revisão do Codex terminar, aplicar a 0177
+  no Neon e publicar; ligar o interruptor só depois do portão.
+- **03/12 — revisão do Codex no PR #357 (2 achados, corrigidos em commit novo):** P1 — o consumo da conversa com contato novo ia para
+  "documentos_e_notas" (`parada` "contato_novo"); agora "cliente_novo" → conta em "clientes", a fatia que a reserva confere. P2 — resumo
+  ao dono que falhava na passagem nunca era reenviado; agora o cron `/api/cron/dolores` (`reenviarResumosPendentes` em
+  `server/dolores/contatos-novos.ts`, chamado em `server/dolores/rondas.ts`) reenvia, com vaga atômica de 10 min e teto de 4 tentativas
+  (colunas `resumo_tentativas`/`resumo_tentado_em` acrescentadas à 0177, ainda não aplicada). Testes no commit. Próximo passo: o
+  portão de segurança (que rodava sobre `f1661ef`) precisa olhar também este commit.
+- **03/12 — portão de segurança da E13: FAIL → corrigido em commit novo.** Achado 1 (HIGH) com a decisão do dono "Troca só com o seu
+  pode": lead com outro telefone → proposta ao dono pela fila/pendência que já existe (`trocar_telefone_cliente`, só do sistema, nunca
+  ferramenta do modelo); só o "pode" escrito dele troca; recusa → conversa com a equipe; contato calado enquanto espera. Achados 2–6:
+  memória do dono só com linha fixa, campos colhidos com trava e motivo de lista fechada; lead só com nome + 2 dados e tetos diários
+  (30 leads, 60 resumos); configuração tolera a falta da 0177; nome só na mensagem do CPF ou na anterior, sem nome a mais; aviso do teto
+  global 1×/dia; CPF com separadores quaisquer detectado. A 0177 ganhou as colunas `troca_*` (continua não aplicada). Próximo passo: nova
+  passada do portão de segurança sobre este commit.
+  Testes (a) automáticos: tsc limpo; e13 34/34, e9-qa-seg 5, -r2 9, -correcoes 17, c2-qa-seguranca 19, c3-qa-seguranca 35, c6-qa-seguranca 13,
+  e8-qa-seguranca 16, grupos-qa-seg-e7 17, -r2 8, marcacao-qa-seg 6, epic027-c2-qa-seguranca 14, e10-qa 34, c5-e2-qa 25, c5-e2-qa-r2 8,
+  c5-e2-resolve 29 e acoes 24 (listas fechadas atualizadas com `trocar_telefone_cliente`), c5-e3-grupo-registro 18, e11 178, leitura-somente 4,
+  e9-conexao-unica 38, c3-saudacao-midia 25, c2-recebimento 18, c5-e5 23, operacao 23, c4-horario-relatorio 16, integracoes-anthropic 31.
+  (c) produção: o "pode" do dono para a troca no WhatsApp real.
+- **03/12 — revisão do Codex (número sem o 55 na reconferência da troca) + 2ª passada do portão (FAIL por 2 MEDIUM) → corrigido em commit
+  novo:** `numeroDoWhatsapp` em toda conferência "número já é de cadastro?" (execução da troca, vínculo automático reconfere antes de
+  gravar, criação do lead); troca só executa pela decisão no WhatsApp do dono (fila da tela recusa); telefone "de quando perguntou"
+  reconferido sob FOR UPDATE; troca fora do "pode todos" (`FORA_DO_TODOS`); 1 proposta de troca por cadastro por dia.
+  Testes: tsc limpo; e13 38/38, acoes 24, c5-e2-resolve 29, e11 178, c5-e2-qa 25, c5-e2-qa-r2 8, c5-e3-grupo-registro 18, fila-router 2.
+  Próximo passo: 3ª passada do portão de segurança sobre este commit.
+- **04/12 — revisão do Codex no PR #357 (2 achados P2, corrigidos em commit novo, sem push):** (1) avisos automáticos de contato novo
+  (resumo, tetos, vínculo, identificação esgotada, reenvio pelo cron) agora conferem `podeEnviarAvisoAgora` (pendencia.ts) em `avisarDono`
+  (`server/dolores/contatos-novos.ts`): com proposta do dono aberta, o aviso espera (não chama `marcarForaDeOrdem`) e sai depois — no fim
+  do próximo aviso do WhatsApp (`server/dolores/whatsapp.ts`) ou no cron, por `reenviarResumosPendentes` (passou a cobrir identificação
+  esgotada e vínculo com `aviso_enviado` nulo; a troca aprovada nasce com `aviso_enviado` verdadeiro). Só a pergunta da proposta de troca
+  passa. (2) renda: `rendaColhidaSegura` (`shared/dolores/contatos-novos.ts`) aceita notação de dinheiro e mantém as travas; `MAX_RENDA` 60.
+  Também: teste do ramo `novo-vinculo-numero-ja-cadastrado` (LOW da conferência final de segurança).
+  Testes (a): e13 42/42, c5-e4-proatividade 28/28, c5-e5-gasto-por-funcao 23/23, c5-e2-resolve 29/29, e11-conversa-direta 178/178; tsc limpo. (b) manuais: nenhum. (c) produção: proposta aberta +
+  contato novo passado → o "pode" executa e o resumo chega em seguida.
+  Próximo passo: 3ª passada do portão de segurança sobre os dois últimos commits; nova passada do Codex no PR #357.
+- **04/12 — revisão do Codex no PR #357, 3ª rodada (2 achados P2, corrigidos em commit novo, sem push):** (1) teto diário de resumos
+  gasto à toa: `enviarAvisoDoEstado` (`server/dolores/contatos-novos.ts`) agora reivindica a tentativa (espera de 10 min e teto de 4)
+  antes da vaga `contato-resumo:<dia>`. Com o teto do dia cheio, devolve a tentativa e o resumo sai no dia seguinte. Identificação
+  esgotada e vínculo não usam o teto diário, então não tinham o problema (há teste). (2) Devolver da Central para contato novo:
+  `conferir` (`server/dolores/modo-conversa.ts`) aceita número de nenhum cadastro quando `novos_ligado` está ligado. A tela já mostra os
+  botões quando `elegivel` vem verdadeiro, então `ConversasWhatsApp.tsx` não mudou. Só admin e colaborador com o módulo WhatsApp podem
+  usar. Com o interruptor desligado, recusa (mesmo motivo "não é de cliente cadastrado") e nada é ligado. A conversa do dono continua
+  fora (`mostrar: false`).
+  Testes (a): e13 47/47 (5 novos; 3 deles falham no código anterior), c5-e2-resolve 29, c6-assumir-devolver, c6-qa-seguranca e
+  e9-qa-seg: 110/110 nos 5 arquivos; tsc limpo. O projeto não tem script `lint`. (b) manuais: nenhum. (c) produção: contato novo passado
+  sem lead → "Devolver" na Central → a próxima mensagem dele é respondida pela Dolores.
+  Pendência observada (fora do escopo dos achados; RESOLVIDA em 04/12 pela decisão (b), abaixo): depois de devolvida, se a Dolores passar o contato de novo e criar o lead nessa 2ª
+  passagem, o resumo não sai outra vez (`resumo_enviado` já é verdadeiro desde a 1ª). Avaliar com o dono se a 2ª passagem deve mandar
+  um resumo novo.
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
+- **04/12 — portão de segurança sobre `b11bf56a`: PASS.** Um achado médio, corrigido em `878530c8`: resumo de contato novo que com
+  certeza não saiu (adiado no meio, pausa geral, conexão caída, sem tempo) devolve também a vaga do teto diário `contato-resumo:<dia>`
+  (atômico, nunca abaixo de zero), além da tentativa. Antes, com a Dolores pausada ou desconectada, cada aviso do WhatsApp gastava uma vaga
+  para o mesmo resumo e esgotava o teto.
+- **04/12 — decisão (b) do dono: "um resumo novo a cada nova passagem do contato à equipe".** Resolve a pendência acima e o achado P2
+  do Codex no PR #357 (`server/dolores/contatos-novos.ts`, passagem à equipe). Antes, depois de a Central devolver a conversa, a 2ª
+  passagem mantinha `resumo_enviado`/`resumo_tentativas`/`resumo_tentado_em` da 1ª, e `enviarAvisoDoEstado` pulava o resumo (ou
+  recusava com as tentativas esgotadas): o dono nunca recebia os dados novos nem a referência do lead criado.
+  Correção (commit novo, sem push): `houveDevolucaoDesdeAPassagem` confere, ANTES de assumir a conversa de novo, se havia passagem
+  anterior (`passado`/`bloqueado`) e a conversa está com modo "dolores" desde ela (`alterado_em >= passado_em`). Só o "Devolver" da
+  Central grava "dolores". Se sim, a passagem zera o estado de entrega do resumo, que sai de novo com os dados atuais e o lead novo.
+  Passagem repetida sem devolução no meio não zera nada. Uma mesma passagem gera no máximo um resumo, e mensagens seguidas não geram
+  outro. As travas continuam iguais: teto diário de resumos, espera por proposta aberta (`podeEnviarAvisoAgora`), espera de 10 min e
+  teto de 4 tentativas.
+  Testes (a): e13 com 3 novos (passagem → devolução → passagem com lead: sai o 2º resumo com o lead; sem devolução: não sai; tentativas
+  esgotadas → devolução → nova passagem: sai). Os 2 casos positivos falham no código anterior. Bateria: e13, c6-assumir-devolver, c6-qa-seguranca, e9-qa-seg e c5-e2-resolve, 115/115 nos 5 arquivos; tsc limpo.
+  (b) manuais: nenhum. (c) produção: contato passado sem dados → "Devolver" na Central → ele manda os dados → o dono recebe o 2º resumo
+  com "CRM #<lead>".
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
+- **04/12 — revisão do Codex no PR #357 (2 achados P2, mensagens no mesmo lote do `messages.upsert`; commit novo, sem push):**
+  (1) histórico do contato novo (`historicoDaConversa`, `server/dolores/contatos-novos.ts`): `tratarTerceiro` grava as mensagens do lote
+  na Central antes de tratá-las; o histórico excluía só o id externo atual e via as que chegaram DEPOIS (a pergunta virava a "mensagem
+  anterior" do CPF, o nome não conferia e a tentativa era gasta). Agora só contam as entradas gravadas antes da linha atual da Central
+  (`centralId` passado pela fila em `tratarPendente`, ou achado pelo id externo; sem a linha, nenhuma entrada conta). Respostas já enviadas
+  continuam no histórico. (2) reclassificação na fila (`tratarPendente`, `server/dolores/whatsapp.ts`): item "novo" e áudio de
+  desconhecido chamam `identificarRemetente` + `decidirRota` de novo antes de tratar. Vinculado a UM cliente no mesmo lote →
+  `tratarAtendimento` (todas as travas: `clienteLigado`, tetos, silêncio/assumida); continua desconhecido → contato novo; qualquer outra
+  categoria (vários cadastros, usuário, cadastro sem lead, falha) → equipe, nada automático; dono → nada. Nunca promove além do código.
+  Testes (a): e13 com 6 novos pelo webhook (lote nome+CPF+pergunta vincula sem tentativa falha; resposta anterior do lote continua no
+  histórico; identificação+pergunta → atendimento de cliente com `andamento_do_cliente`; `cliente_ligado` desligado → silêncio; conversa
+  assumida → nada sai; identificação que não confere → a pergunta segue contato novo). 4 falham no código anterior. Bateria: e13 + c6-assumir-devolver + c6-qa-seguranca + e9-qa-seg +
+  c5-e2-resolve 121/121; whatsapp, whatsapp-qa, whatsapp-regras, e9-conexao-unica, e9-qa-seg-r2, e9-qa-seg-correcoes, c2-recebimento,
+  c2-qa-seguranca, roteamento-eco-campanha, e10-qa, e10-cobrancas, epic027-c2-qa-seguranca 269/269; tsc limpo. (b) manuais: nenhum. (c) produção: cliente manda nome, CPF e pergunta em sequência rápida → vínculo e
+  resposta do atendimento de cliente.
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.

@@ -11,6 +11,7 @@ import { adminProcedure, router } from "../_core/trpc.js";
 import { getDb } from "../db.js";
 import { desligamentoDoAtendimentoPorFalha, limparPausaDoAtendimento } from "./atendimento.js";
 import { registrarAcao } from "./auditoria.js";
+import { limparPausaDosContatosNovos } from "./contatos-novos.js";
 import { lerConfigAtendimento } from "./roteamento.js";
 import { removerCredencialCloudflare, salvarCredencialCloudflare, semSegredos, statusCloudflare } from "./transcricao.js";
 import { escopoMidiaSaudacao, LIMITE_AUDIO_SAUDACAO, LIMITE_IMAGEM_SAUDACAO } from "../../shared/whatsapp/saudacao-midia.js";
@@ -75,6 +76,10 @@ export const atendimentoRouter = router({
     avisoTetoGlobalDia: z.number().int().min(1).max(500).optional(),
     avisoLigacao: textoDoAviso.optional(),
     avisoAudio: textoDoAviso.optional(),
+    // EPIC-025 E13: atender contatos novos (desligado por padrão) e os tetos próprios
+    novosLigado: z.boolean().optional(),
+    novosTetoNumeroDia: z.number().int().min(1).max(50).optional(),
+    novosTetoGlobalDia: z.number().int().min(1).max(2000).optional(),
   }).strict()).mutation(async ({ ctx, input }) => {
     if (input.avisoLigacao !== undefined) exigirTextoFixo(input.avisoLigacao, 500);
     if (input.avisoAudio !== undefined) exigirTextoFixo(input.avisoAudio, 500);
@@ -83,6 +88,7 @@ export const atendimentoRouter = router({
     if (!Object.keys(input).length) return situacao();
     await gravarConfig(input, ctx.user.id);
     if (input.clienteLigado === true) limparPausaDoAtendimento();
+    if (input.novosLigado === true) limparPausaDosContatosNovos();
     // auditoria só com o que mudou de interruptor/teto (nunca texto)
     const resumo: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(input)) if (typeof v !== "string") resumo[k] = v;

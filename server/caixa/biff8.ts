@@ -457,6 +457,34 @@ export class PastaBiff8 {
     return { aba: nomeAba, intervalo: partes.join(" "), tipo, opcoes, referencia, permiteBranco: ((flags >> 8) & 1) === 1 };
   }
 
+  /**
+   * EPIC-030 S-6: liga/desliga o bit "oculta" (fDyZero, 0x20) do registro ROW de uma linha (1 = primeira), como o
+   * `EntireRow.Hidden` das macros do modelo. Só altera o bit: altura, estilo e tamanho do registro ficam iguais (INDEX e
+   * DBCELL continuam valendo). Devolve false se a linha não tem registro ROW (aí nada muda).
+   */
+  definirLinhaOculta(nomeAba: string, linha: number, oculta: boolean): boolean {
+    let achou = false;
+    for (const { reg } of this.celulasDaAba(this.aba(nomeAba))) {
+      if (reg.tipo !== R.ROW || reg.dados.length < 16 || u16(reg.dados, 0) !== linha - 1) continue;
+      reg.dados[12] = oculta ? reg.dados[12] | 0x20 : reg.dados[12] & ~0x20;
+      achou = true;
+    }
+    return achou;
+  }
+
+  /**
+   * EPIC-030 S-6: mostra/oculta uma aba (BOUNDSHEET.hsState), como o `Sheets(...).Visible` das macros. Aba "muito oculta"
+   * (2) não é tocada. Devolve false se a aba não existe ou é muito oculta.
+   */
+  definirAbaOculta(nomeAba: string, oculta: boolean): boolean {
+    const b = this.boundsheets.find((x) => x.aba.nome === nomeAba);
+    if (!b) return false;
+    const estado = b.registro.dados[4] & 0x03;
+    if (estado === 2) return false;
+    b.registro.dados[4] = (b.registro.dados[4] & ~0x03) | (oculta ? 1 : 0);
+    return true;
+  }
+
   ehFormula(nomeAba: string, endereco: string): boolean {
     const { linha, coluna } = enderecoParaPosicao(endereco);
     for (const { reg } of this.celulasDaAba(this.aba(nomeAba))) {

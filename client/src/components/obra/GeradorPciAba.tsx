@@ -36,6 +36,8 @@ import {
   type TotalEditavelPci,
   valorExibidoComoPlanilhaPci,
   camposTrocadosPorEngenheiroPci,
+  ajustarCronogramaPci,
+  comCronogramaSugeridoPci,
   compararPreenchimentoPci,
   ORIGEM_CONFIRMADA_PCI,
   confirmarMesmaPessoaPci,
@@ -422,7 +424,8 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
   if (consulta.error || !consulta.data || !form) return <div role="alert" className="text-slate-100">{consulta.error?.message ?? "Erro ao carregar."} <button type="button" className="underline" onClick={() => consulta.refetch()}>Tentar novamente</button></div>;
   const d = consulta.data;
 
-  const setCampo = (id: string, v: string | number | null) => setForm(definirCampoPci(form, id, v));
+  // EPIC-030 S-6: prazo/pré-executado/valor do imóvel novos refazem o cronograma só se ele estava vazio ou era a sugestão.
+  const setCampo = (id: string, v: string | number | null) => setForm(ajustarCronogramaPci(form, definirCampoPci(form, id, v)));
   const prazo = Math.min(Math.max(Math.round(numeroPci(form.campos.prazoMeses) ?? 0), 0), MAX_ETAPAS_PCI);
 
   async function salvarRascunho() {
@@ -439,7 +442,9 @@ export function GeradorPciAba({ projectId }: { projectId: number }) {
     setCarregandoAuto(true);
     try {
       const s = await utils.pciGerador.sugestoesAutomaticas.fetch({ projectId, rtpEngenheiroId: form.rtpEngenheiroId, rteEngenheiroId: form.rteEngenheiroId });
-      const r = compararPreenchimentoPci(form, s.sugestoes, s.ausencias);
+      // EPIC-030 S-6: o cronograma sugerido (restante depois do pré-executado, terminando em 100%) entra depois das outras fontes.
+      const comCronograma = comCronogramaSugeridoPci(form, s.sugestoes, s.ausencias);
+      const r = compararPreenchimentoPci(form, comCronograma.sugestoes, comCronograma.ausencias);
       setForm(r.formulario);
       setPainel({ ...r, titulo: "Dados automáticos" });
       const pendentes = r.conflitos.length + r.pessoas.length;

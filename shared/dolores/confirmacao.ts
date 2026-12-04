@@ -80,6 +80,8 @@ export function nivelDoItem(funcao: string, argumentos: unknown): NivelConfirmac
     case "silenciar_aviso":
     // EPIC-029 S-3: decidir (sem nota / depois) e editar um RASCUNHO de nota fiscal é registro ("pode"); nada sai do sistema
     case "decidir_nota_fiscal": case "editar_rascunho_nota":
+    // EPIC-025 E13 (decisão do dono de 03/12: "Troca só com o seu pode"): trocar o telefone do cadastro conferido por nome + CPF
+    case "trocar_telefone_cliente":
       return "registro";
     case "classificar_grupo":
       // registro só na PRIMEIRA classificação (ou confirmação do mesmo tipo/vínculo) de um tipo simples: `troca` tem de ser

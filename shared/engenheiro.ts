@@ -111,6 +111,11 @@ export function creaAoTrocarEngenheiro(
 export type PerfilEngenheiroDados = {
   /** Ausente preserva o valor gravado; null limpa explicitamente. */
   cpf?: string | null;
+  /**
+   * EPIC-030 S-6: nome completo para RTP/RTE da PCI (o nome de login costuma ter só duas palavras).
+   * Ausente preserva o valor gravado; null limpa explicitamente.
+   */
+  nomeCompleto?: string | null;
   telefone: string | null;
   cep: string | null;
   logradouro: string | null;
@@ -140,6 +145,12 @@ export function validarPerfilEngenheiro(entrada: Record<string, unknown>): { ok:
       if (!/^[0-9.\-\s]+$/.test(bruto) || !validateCPF(bruto).valid) return { ok: false, erro: "CPF inválido. Confira os 11 dígitos." };
       cpf = formatCPF(bruto);
     } else cpf = null;
+  }
+  let nomeCompleto: string | null | undefined;
+  if (entrada.nomeCompleto !== undefined) {
+    if (entrada.nomeCompleto !== null && typeof entrada.nomeCompleto !== "string") return { ok: false, erro: "Nome completo inválido." };
+    nomeCompleto = texto(entrada.nomeCompleto, 255);
+    if (nomeCompleto && /[\x00-\x1f\x7f<>]/.test(nomeCompleto)) return { ok: false, erro: "Nome completo inválido." };
   }
   const telefone = texto(entrada.telefone, 20);
   if (telefone && !/^[0-9()+\-.\s]{8,20}$/.test(telefone)) return { ok: false, erro: "Telefone inválido." };
@@ -182,6 +193,7 @@ export function validarPerfilEngenheiro(entrada: Record<string, unknown>): { ok:
     ok: true,
     dados: {
       ...(cpf !== undefined ? { cpf } : {}),
+      ...(nomeCompleto !== undefined ? { nomeCompleto } : {}),
       telefone,
       cep,
       logradouro: texto(entrada.logradouro, 255),

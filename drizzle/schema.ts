@@ -2321,6 +2321,8 @@ export const engineerProfiles = pgTable("engineer_profiles", {
   userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   active: boolean("active").default(true).notNull(),
   cpf: varchar("cpf", { length: 14 }),
+  /** EPIC-030 S-6: nome completo para RTP/RTE da PCI (vazio = usa users.name). */
+  fullName: varchar("full_name", { length: 255 }),
   phone: varchar("phone", { length: 20 }),
   cep: varchar("cep", { length: 9 }),
   street: varchar("street", { length: 255 }),
