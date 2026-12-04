@@ -170,7 +170,10 @@ export async function coletarCobrancas(agora: Date): Promise<{ porColaborador: C
     }
     for (const a of avals) {
       if (a.leadId && !leadsAtivos.has(a.leadId)) continue;
-      porNomeOuLead(a.avaliador, a.leadId, { fonte: "avaliacao", chave: `avaliacao:${a.id}`, descricao: a.tipo, cliente: a.cliente, desde: diaFortaleza(a.prazo), dias: diasEntre(a.prazo, agora), parado: false });
+      // EPIC-033 S-3 (B6): o prazo de entrega é data só dia — a mesma conta dos serviços do CRM (no próprio dia não cobra).
+      const dia = diaDoPrazo(a.prazo);
+      if (!dia || dia >= hoje) continue;
+      porNomeOuLead(a.avaliador, a.leadId, { fonte: "avaliacao", chave: `avaliacao:${a.id}`, descricao: a.tipo, cliente: a.cliente, desde: dia, dias: diasEntre(dia, hoje), parado: false });
     }
     return { porColaborador: colabs.filter(c => porUsuario.has(c.id)).map(c => ({ colaborador: c, itens: Array.from(porUsuario.get(c.id)!.values()) })), ambiguos };
   }, { tempoLimiteMs: TEMPO_DA_COLETA_MS });

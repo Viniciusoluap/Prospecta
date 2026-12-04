@@ -2403,10 +2403,10 @@ export const appRouter = router({
           areaTerreno: input.areaTerreno?.toString(),
           valorServico: input.valorServico?.toString(),
           dataVistoria: input.dataVistoria
-            ? new Date(input.dataVistoria)
+            ? dataSemFusoParaGravar(input.dataVistoria) ?? undefined
             : undefined,
           prazoEntrega: input.prazoEntrega
-            ? new Date(input.prazoEntrega)
+            ? dataSemFusoParaGravar(input.prazoEntrega) ?? undefined
             : undefined,
         } as any);
         await linkRecordToLead("avaliacoes", lead.id, avaliacao.id);
@@ -2487,10 +2487,10 @@ export const appRouter = router({
           valorEstimado: data.valorEstimado?.toString(),
           valorServico: data.valorServico?.toString(),
           dataVistoria: data.dataVistoria
-            ? new Date(data.dataVistoria)
+            ? dataSemFusoParaGravar(data.dataVistoria) ?? undefined
             : undefined,
           prazoEntrega: data.prazoEntrega
-            ? new Date(data.prazoEntrega)
+            ? dataSemFusoParaGravar(data.prazoEntrega) ?? undefined
             : undefined,
         } as any);
         // Avaliação antiga que acabou de ganhar o lead (ou ainda sem serviço):
