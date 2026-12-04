@@ -1,6 +1,6 @@
 # S-5b — Termo de consentimento também nas rotas REST com sessão
 
-**Status:** InReview · Epic: EPIC-033 · Branch de trabalho: `wip-s5b` (worktree local; sem push)
+**Status:** Done (QA PASS) · Epic: EPIC-033 · Branch de trabalho: `wip-s5b` (worktree local; sem push)
 **Origem:** portão de QA da S-5 (CONCERNS, média): as rotas REST Express montadas em `api/index.ts` autenticavam pela
 sessão mas não exigiam o termo. **Decisão do dono aplicada:** CLAUDE.md › "EPIC-033", item 8 (termo exigido no servidor
 e ligado para quem já tem senha).
