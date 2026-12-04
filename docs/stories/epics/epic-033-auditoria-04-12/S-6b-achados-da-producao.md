@@ -71,7 +71,7 @@ e o texto cru da YCloud, em inglês; a tela agrupava pelo par código + texto.
     `admin-workflows`, `dolores/e10-cobrancas`, `dolores/e10-qa`, `dolores/datas-epic033-cobrancas`, `dolores/e11-conversa-direta`.
   - `npx tsc --noEmit -p .` sem erro.
 - Manuais: nenhum.
-- Pendentes de validação em produção: aplicar a migração 0180 ANTES do deploy (o código lê `tasks.assigned_user_id`); abrir a
+- Pendentes de validação em produção: aplicar a migração 0181 ANTES do deploy (o código lê `tasks.assigned_user_id`); abrir a
   lista da Maquete 3D e conferir que a 14 aparece como parada; abrir a campanha de 23/11 e conferir a linha "Saldo insuficiente".
 
 ## Dependem do dono (alterar dados — não feito)
@@ -103,3 +103,36 @@ e o texto cru da YCloud, em inglês; a tela agrupava pelo par código + texto.
 - `server/ycloud/ycloud-c73.test.ts`
 - `server/dolores/s6b-tarefa-responsavel.test.ts` (novo)
 - `docs/stories/epics/epic-033-auditoria-04-12/EPIC.md`
+
+## QA Results
+
+**Portão de QA (@qa, Quinn) — 04/12/2026 · Decisão: PASS com observações (CONCERNS baixos) → APPROVED**
+
+Passo 0: a S-6 (`claude/lucid-hawking-yja7ww`) foi mesclada no `wip-s6b`; a migração foi renomeada para
+`drizzle/0181_tasks_assigned_user_id.sql` e ganhou a entrada `idx 170` no `_journal.json` (when = último + 1). Conflito do
+`EPIC.md` resolvido (S-6 Done; linha da S-6b). Comentários que citavam "0180" corrigidos para 0181.
+
+**Testes (TZ=UTC):** `schema-migracoes` 13/13; `conferir-schema --repositorio` OK (nada do schema falta; controle 0/0/0);
+`tsc --noEmit -p .` sem erro; novos (`maquete-3d-situacao-leitura`, `maquete-3d-lote`, `ycloud-c73`, `s6b-tarefa-responsavel`)
+45/45; regressão `maquete-3d*` (19 arquivos) 404/404, `ycloud/*` 161/161, `admin-workflows` + `s4-c9-tarefa-vinculo` +
+`dolores/e10-*` + `datas-epic033-cobrancas` + `e11-conversa-direta` 256/256.
+
+**Conferido sem achado:** responsável só gravado por id vindo de `getAssignableUserById` (admin/colaborador ativo) na tela e na
+Dolores; a edição troca nome e id juntos (nenhum caminho muda o nome sem o id); o aviso da lista é só um booleano (nenhum nome de
+usuário novo vai à tela; `getActiveUserNames` fica no servidor). Cobrança E10: o id passa pela mesma trava `pôr` (só colaborador
+ativo), itens agrupados por `chave` (sem duplicar), sem fallback para o card quando o id é de outra pessoa. Prazo de 26 h: maior
+que as 24 h do lote da Anthropic (nenhum lote legítimo é encerrado antes da hora); lote adotado fica de fora (já tem o prazo de 2 h);
+mesmo padrão dos demais encerramentos (`passo.lote = null` + `devolverReserva` + erro), cancelamento é "melhor esforço" e não
+quebra se repetido. YCloud: "falha não conta" não reabre quem recebeu — `situacaoConvergente` mantém "entregue/lida" mesmo com
+falha tardia, envio sem resposta vira "incerto" (conta), e cancelado em pausa do admin continua contando para a equipe.
+
+**Observações (não bloqueiam):**
+1. MÉDIO (operação): o código QUEBRA se a coluna faltar — `getAllTasks`/`getTaskById` (`server/db.ts:1175`, `:1189`) fazem
+   `select()` com todas as colunas do schema e `createTask` (`:1183`) grava `assigned_user_id`; a cobrança E10 também a lê. Aplicar a
+   0181 no Neon ANTES do merge/deploy (código antigo convive com a coluna nova; é aditiva).
+2. BAIXO: `server/lead-services-router.ts:521` e `server/central-vendas/documentos.ts:134` ainda criam tarefa só com o nome (têm o id
+   à mão). Caem na regra do nome — ninguém errado é cobrado; melhoria futura.
+3. BAIXO: `server/maquete-3d/leitura.ts:562` devolve a confirmação mesmo se o cancelamento falhar. Só importa se a Anthropic não
+   encerrar o lote em 24 h (contra a documentação); risco teórico de um pedido cobrado fora do teto.
+4. BAIXO (cosmético): `shared/maquete-3d/regras.ts:214` usa `updatedAt` como última atividade; consultas "sem mudança" não gravam,
+   então a lista pode dizer "Na IA — abrir para conferir" com alguém na página há mais de 30 min.
