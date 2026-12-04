@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { parsePermissions } from "@shared/admin-permissions";
+import { podeAcessarModulo } from "@shared/perfis-acesso";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -75,8 +78,14 @@ export default function AdminLeadDetail() {
   const { data: services = [], refetch: refetchServices } = trpc.leadServices.listByLead.useQuery({ leadId }, { enabled: !!leadId });
   // EPIC-017 (stories 1.6/1.8): responsável e corretor são usuários reais.
   const { data: assignment } = trpc.leads.assignmentOptions.useQuery();
-  // Só admin acessa o BPO; para os demais a consulta é recusada e o quadro não aparece.
-  const bpoResumo = trpc.bpo.clientes.resumoPorLead.useQuery({ leadId }, { enabled: !!leadId, retry: false });
+  // Só admin ou colaborador com o módulo BPO acessa o BPO. EPIC-033 S-7c (NOVO-4): sem o módulo a consulta nem é feita
+  // (antes era feita, recusada pelo servidor e deixava erro no console); o quadro simplesmente não aparece.
+  const { user } = useAuth();
+  const podeVerBpo = !!user && podeAcessarModulo(
+    { perfil: user.role, ativo: user.active !== false, permissoes: parsePermissions(user.permissions) },
+    "bpo",
+  );
+  const bpoResumo = trpc.bpo.clientes.resumoPorLead.useQuery({ leadId }, { enabled: !!leadId && podeVerBpo, retry: false });
   const { data: deletionContext } = trpc.leads.deletionContext.useQuery({ id: leadId }, { enabled: deleteOpen && !!leadId });
 
   // Lote 23/10, etapa 6: "Duplicar lead" abre o lead novo.

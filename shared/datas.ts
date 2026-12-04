@@ -156,6 +156,14 @@ export function somarDias(dia: string, n: number): string {
   return new Date(Date.parse(`${dia}T12:00:00Z`) + n * UM_DIA).toISOString().slice(0, 10);
 }
 
+/**
+ * Vencimento "daqui a `n` dias" (AAAA-MM-DD, formato do `dueDate` do Asaas) contado do dia de HOJE em Imperatriz.
+ * EPIC-033 S-7c (N-4 / NOVO-6): a conta em UTC jogava o vencimento um dia além depois das 21h.
+ */
+export function vencimentoEmDiasImperatriz(n: number, agora: Date = new Date()): string {
+  return somarDias(hojeImperatriz(agora), n);
+}
+
 /** Valor para `<input type="datetime-local">` com o instante no relógio de Imperatriz ("AAAA-MM-DDTHH:mm"). */
 export function campoDataHoraImperatriz(v: Entrada): string {
   const d = instante(v);
