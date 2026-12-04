@@ -11,7 +11,6 @@ import {
 import {
   Choice,
   choices,
-  dateTime,
   DeleteButton,
   Editor,
   Field,
@@ -23,6 +22,8 @@ import {
   Rows,
 } from "./OperationalUI";
 import { rotulo } from "@shared/rotulos";
+// EPIC-033 S-7c (NOVO-6): coluna "Quando" em "dd/mm/aaaa HH:mm" no relógio de Imperatriz (sem segundos).
+import { formatarDataHoraImperatriz } from "@shared/datas";
 import {
   agendaDay,
   selectAgendaEntries,
@@ -298,7 +299,7 @@ export default function AdminAgenda({
             return (
               <tr key={`task-${entry.task.id}`}>
                 <td>
-                  {entry.task.dueAt ? dateTime(entry.task.dueAt) : "Sem prazo"}
+                  {entry.task.dueAt ? formatarDataHoraImperatriz(entry.task.dueAt) : "Sem prazo"}
                   <br />
                   Tarefa
                 </td>
@@ -319,7 +320,7 @@ export default function AdminAgenda({
           return (
             <tr key={v.id}>
               <td>
-                {dateTime(v.scheduledAt)}
+                {formatarDataHoraImperatriz(v.scheduledAt)}
                 <br />
                 {rotulo(v.visitType)}
               </td>

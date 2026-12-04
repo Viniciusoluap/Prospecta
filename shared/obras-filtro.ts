@@ -1,6 +1,7 @@
 // 10 implementações, item 01 — filtros combinados da lista de Obras.
 // Mesmo arquivo em Grupo-Santa-Fe/web/src/lib/obras-filtro.ts.
 // Todos os filtros valem ao mesmo tempo (E lógico); texto ignora maiúsculas e acentos.
+import { diaImperatriz } from "./datas.js";
 
 export interface ObraFiltravel {
   id: string | number;
@@ -84,7 +85,9 @@ export function filtrarObras<T extends ObraFiltravel>(obras: T[], f: FiltrosObra
       if (ate !== null && inicio > ate) return false;
       if (de !== null && (fim ?? inicio) < de) return false;
     }
-    const criado = dia(o.criadoEm);
+    // EPIC-033 S-7c (NOVO-4): criadoEm é um instante — vale o dia em Imperatriz (criada às 22h de 10/12 é de 10/12).
+    // Início e fim continuam "só dia" (sem fuso).
+    const criado = dia(diaImperatriz(o.criadoEm));
     if (criadoDe !== null && (criado === null || criado < criadoDe)) return false;
     if (criadoAte !== null && (criado === null || criado > criadoAte)) return false;
     if (f.medicao === "solicitada" && !(o.medicoesSolicitadas ?? 0)) return false;
