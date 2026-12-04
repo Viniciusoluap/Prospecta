@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { leadActivities, leads, whatsappMessages } from "../../drizzle/schema.js";
 import {
-  doloresAtendimentos, doloresContatosNovos, doloresVinculosTelefone, whatsappAtendimentoConfig, whatsappAtendimentoModo, whatsappCampanhas,
+  doloresAtendimentos, doloresContatosNovos, doloresVinculosTelefone, whatsappAtendimentoConfig, whatsappAtendimentoContagem, whatsappAtendimentoModo, whatsappCampanhas,
   type DoloresContatoNovo, type SituacaoAtendimento,
 } from "../../drizzle/schema-whatsapp-atendimento.js";
 import type { DoloresWhatsappConfig } from "../../drizzle/schema-dolores-whatsapp.js";
@@ -736,11 +736,17 @@ async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: num
   if (!(await reivindicarResumo(e.id, p.agora))) return "ocupado";
   const devolverTentativa = () => db.update(doloresContatosNovos).set({ resumoTentativas: sql`GREATEST(${doloresContatosNovos.resumoTentativas} - 1, 0)`, resumoTentadoEm: null })
     .where(eq(doloresContatosNovos.id, e.id)).catch(() => undefined);
-  if (e.situacao === "passado" && !(await vagaNoContador(`contato-resumo:${diaDeImperatriz(p.agora)}`, MAX_RESUMOS_DIA).catch(() => false))) {
+  const chaveDoDia = `contato-resumo:${diaDeImperatriz(p.agora)}`;
+  if (e.situacao === "passado" && !(await vagaNoContador(chaveDoDia, MAX_RESUMOS_DIA).catch(() => false))) {
     // teto do dia cheio (nada foi incrementado no contador): a tentativa volta, o resumo fica pendente para o dia seguinte
     await devolverTentativa();
     return "teto";
   }
+  // portão de segurança (b11bf56a): resumo que com certeza não saiu devolve também a vaga do dia (atômico, nunca abaixo de zero).
+  // Antes, com a Dolores pausada ou desconectada, cada aviso do WhatsApp gastava uma vaga para o mesmo resumo e esgotava o teto.
+  const devolverVaga = () => e.situacao !== "passado" ? Promise.resolve(undefined)
+    : db.update(whatsappAtendimentoContagem).set({ total: sql`GREATEST(${whatsappAtendimentoContagem.total} - 1, 0)` })
+      .where(eq(whatsappAtendimentoContagem.chave, chaveDoDia)).catch(() => undefined);
   const lead = !p.numero && e.leadId ? (await db.select({ phone: leads.phone }).from(leads).where(eq(leads.id, e.leadId)).limit(1))[0] : undefined;
   const numero = p.numero ?? (lead?.phone ? formatarNumero(lead.phone) : `${e.remetente ?? "(número na Central)"} (veja a conversa na Central)`);
   const reenvio = !p.numero;
@@ -755,6 +761,7 @@ async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: num
   // adiado (corrida) ou recusado antes do envio (pausa geral, desconectada, sem tempo): com certeza não saiu → devolve a tentativa
   if (aviso.adiado || !aviso.tentou) {
     await devolverTentativa();
+    await devolverVaga();
     return "adiado";
   }
   await atualizarEstado(e.id, { resumoEnviado: aviso.ok });

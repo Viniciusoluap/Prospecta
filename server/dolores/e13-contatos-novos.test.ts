@@ -743,3 +743,44 @@ describe("E13 — revisão do Codex (PR #357, 3ª rodada)", () => {
     await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: DONO, acao: "devolver" })).rejects.toThrow();
   });
 });
+
+describe("E13 — portão de segurança do commit b11bf56a", () => {
+  const vagasDoResumo = async () => Number((await q<{ total: number }>(`SELECT total FROM whatsapp_atendimento_contagem WHERE chave = 'contato-resumo:${diaDeImperatriz(AGORA)}'`))[0]?.total ?? 0);
+  const rodada = (min: number) => reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + min * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+
+  it("resumo recusado antes do envio (Dolores desconectada/pausada) devolve a vaga do teto diário: reenvios seguidos não esgotam o teto", async () => {
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    respostas.push(usar("passar_para_equipe", { motivo: "pediu_atendente" }), texto("Claro!"));
+    await escreve("5599930000070", "Quero falar com uma pessoa");
+    enviarAoDono.mockImplementation(async () => true);
+    expect(await vagasDoResumo()).toBe(1);
+    await banco.pg.exec("UPDATE dolores_whatsapp_config SET status_conexao = 'desconectado' WHERE id = 1");
+    // cada aviso do WhatsApp chama o reenvio: com a Dolores desconectada nada sai e nada do teto diário é gasto
+    for (let i = 0; i < 10; i++) expect(await rodada(15 + i)).toEqual({ reenviados: 0, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(1);
+    expect((await q(`SELECT resumo_tentativas FROM dolores_contatos_novos`))[0].resumo_tentativas).toBe(1);
+    await banco.pg.exec("UPDATE dolores_whatsapp_config SET status_conexao = 'conectado' WHERE id = 1");
+    expect(await rodada(30)).toEqual({ reenviados: 1, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(2);
+  });
+
+  it("número de cadastro em outro formato (com/sem 55, com/sem o 9) não vira contato novo: assumir/devolver segue a regra de cliente", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = true, cliente_ligado = false WHERE id = 1`);
+    const N = "5599981230071";
+    respostas.push(texto("Oi! Me conta o que você procura?"));
+    await escreve(N, "Oi");
+    for (const tel of ["(99) 8123-0071", "+55 (99) 98123-0071", "998123-0071"]) {
+      await banco.pg.exec(`DELETE FROM leads WHERE name = 'Cliente Formato'`);
+      await banco.pg.exec(`INSERT INTO leads (name, phone) VALUES ('Cliente Formato', '${tel}')`);
+      for (const n of [N, "559981230071", "99981230071", "9981230071"]) {
+        await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: n, acao: "devolver" }), `${tel} / ${n}`).rejects.toThrow(/cliente|atendimento automático/);
+        expect(await caller("admin").whatsapp.atendimentoDaConversa({ numero: n })).toMatchObject({ elegivel: false });
+      }
+    }
+    // dois cadastros com o mesmo número (formatos diferentes): continua recusado
+    await banco.pg.exec(`INSERT INTO leads (name, phone) VALUES ('Outro Formato', '99 98123 0071')`);
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET cliente_ligado = true WHERE id = 1`);
+    await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: "99981230071", acao: "devolver" })).rejects.toThrow(/mais de um cadastro/);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([]);
+  });
+});
