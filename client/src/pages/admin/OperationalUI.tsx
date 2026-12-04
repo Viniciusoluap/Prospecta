@@ -19,13 +19,8 @@ export const money = (value: string | number) =>
   Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const dateTime = (value: Date | string) =>
   new Date(value).toLocaleString("pt-BR");
-export function localDate(value: Date | string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
-}
+/** Campo datetime-local no fuso do navegador. A conta fica no conversor único `shared/datas.ts` (EPIC-033 S-3). */
+export { campoDataHoraLocal as localDate } from "@shared/datas";
 export function parseArray<T>(s: string | null | undefined): T[] {
   try {
     const v = JSON.parse(s || "[]");
