@@ -129,7 +129,8 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
 - `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
 - `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
-- `server/dolores/e13-contatos-novos.test.ts` (novo — 42 testes)
+- `server/dolores/modo-conversa.ts` (Assumir/Devolver da Central aceita contato novo sob `novos_ligado`)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 47 testes)
 
 ## Change Log
 
@@ -138,3 +139,4 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - 03/12/2026 — portão de segurança (FAIL → correções): achado 1 com a decisão nova do dono ("Troca só com o seu pode"); achados 2 a 6 e CPF com separadores. 9 testes novos.
 - 03/12/2026 — revisão do Codex (número no formato do WhatsApp na reconferência) e 2ª passada do portão (só pelo WhatsApp, FOR UPDATE, fora do "pode todos", 1 proposta/cadastro/dia). 4 testes novos.
 - 04/12/2026 — revisão do Codex (PR #357, 2 achados P2). (1) Avisos automáticos ao dono desta função (resumo, tetos, vínculo, identificação esgotada, reenvio) passam pela trava única `podeEnviarAvisoAgora` (pendencia.ts): com proposta do dono aberta e confirmável o aviso ESPERA sem gastar vaga nem tentativa e sai depois (fim do próximo aviso do WhatsApp ou cron, `reenviarResumosPendentes`, que agora cobre também identificação esgotada e vínculo com `aviso_enviado` nulo; tetos tentam de novo na próxima vez que barram). Só a pergunta da própria proposta de troca passa. (2) Renda com validador próprio (`rendaColhidaSegura`): aceita "R$ 3.000,00", "3 mil", "salários mínimos", faixas; mantém as travas (palavras de ordem, ":", quebra de linha, tamanho 60, 9+ dígitos, valor acima de 999.999). Também coberto por teste o ramo "o número passou a ser de um cadastro durante a identificação" (LOW da conferência final). 4 testes novos.
+- 04/12/2026 — revisão do Codex (PR #357, 3ª rodada, 2 achados P2). (1) `enviarAvisoDoEstado` reivindica a tentativa (espera de 10 min e teto de tentativas) ANTES de gastar a vaga do teto diário de resumos; com o teto do dia cheio, a tentativa é devolvida. Antes, cada aviso do WhatsApp gastava uma vaga para o mesmo resumo que ainda estava na espera, e um resumo com falha podia esgotar os 60 do dia. Identificação esgotada e vínculo não usam teto diário (a vaga atômica já era a primeira coisa gasta): sem o problema, coberto por teste. (2) Central: `conferir` (`server/dolores/modo-conversa.ts`) aceita contato novo (número de nenhum cadastro) com `novos_ligado`, e a equipe pode devolver à Dolores a conversa passada sem dados para lead, sem criar cadastro no CRM. Continua só para admin e colaborador com o módulo WhatsApp; com o interruptor de contatos novos desligado, recusa e nada é ligado; a conversa do dono continua fora. 5 testes novos.

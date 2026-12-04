@@ -999,3 +999,18 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   Testes (a): e13 42/42, c5-e4-proatividade 28/28, c5-e5-gasto-por-funcao 23/23, c5-e2-resolve 29/29, e11-conversa-direta 178/178; tsc limpo. (b) manuais: nenhum. (c) produção: proposta aberta +
   contato novo passado → o "pode" executa e o resumo chega em seguida.
   Próximo passo: 3ª passada do portão de segurança sobre os dois últimos commits; nova passada do Codex no PR #357.
+- **04/12 — revisão do Codex no PR #357, 3ª rodada (2 achados P2, corrigidos em commit novo, sem push):** (1) teto diário de resumos
+  gasto à toa: `enviarAvisoDoEstado` (`server/dolores/contatos-novos.ts`) agora reivindica a tentativa (espera de 10 min e teto de 4)
+  antes da vaga `contato-resumo:<dia>`. Com o teto do dia cheio, devolve a tentativa e o resumo sai no dia seguinte. Identificação
+  esgotada e vínculo não usam o teto diário, então não tinham o problema (há teste). (2) Devolver da Central para contato novo:
+  `conferir` (`server/dolores/modo-conversa.ts`) aceita número de nenhum cadastro quando `novos_ligado` está ligado. A tela já mostra os
+  botões quando `elegivel` vem verdadeiro, então `ConversasWhatsApp.tsx` não mudou. Só admin e colaborador com o módulo WhatsApp podem
+  usar. Com o interruptor desligado, recusa (mesmo motivo "não é de cliente cadastrado") e nada é ligado. A conversa do dono continua
+  fora (`mostrar: false`).
+  Testes (a): e13 47/47 (5 novos; 3 deles falham no código anterior), c5-e2-resolve 29, c6-assumir-devolver, c6-qa-seguranca e
+  e9-qa-seg: 110/110 nos 5 arquivos; tsc limpo. O projeto não tem script `lint`. (b) manuais: nenhum. (c) produção: contato novo passado
+  sem lead → "Devolver" na Central → a próxima mensagem dele é respondida pela Dolores.
+  Pendência observada (fora do escopo dos achados): depois de devolvida, se a Dolores passar o contato de novo e criar o lead nessa 2ª
+  passagem, o resumo não sai outra vez (`resumo_enviado` já é verdadeiro desde a 1ª). Avaliar com o dono se a 2ª passagem deve mandar
+  um resumo novo.
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
