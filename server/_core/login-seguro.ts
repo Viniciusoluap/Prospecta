@@ -7,7 +7,7 @@
  */
 import { createHash } from "crypto";
 import type { Request, Response } from "express";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, getUserByEmail } from "../db.js";
 import { users } from "../../drizzle/schema.js";
 import { createSessionToken, hashPassword, precisaRegravarSenha, verifyPassword } from "./auth-utils.js";
@@ -78,7 +78,9 @@ export const armazemNoBanco: ArmazemTentativas = {
           CASE WHEN bloqueado_ate > now() THEN ceil(extract(epoch FROM (bloqueado_ate - now())) / 60)::int ELSE 0 END AS minutos`);
       const linha = (resultado as unknown as { rows?: Array<{ falhas: number; minutos: number }> }).rows?.[0];
       if (!linha) continue;
-      if (Number(linha.minutos) > 0) { minutos = Math.max(minutos, Number(linha.minutos)); continue; }
+      // Revisão do PR #358: chave já bloqueada encerra aqui, sem reservar nas chaves mais largas (senão quem insiste numa
+      // dupla e-mail+IP já travada enche o contador geral do e-mail e bloqueia a conta para todos os IPs).
+      if (Number(linha.minutos) > 0) return Math.max(minutos, Number(linha.minutos));
       if (Number(linha.falhas) > limite) {
         await db.execute(sql`UPDATE auth_login_tentativas SET bloqueado_ate = now() + make_interval(mins => ${BLOQUEIO_MINUTOS})
           WHERE chave = ${chave} AND (bloqueado_ate IS NULL OR bloqueado_ate <= now())`);
@@ -106,14 +108,15 @@ type UsuarioLogin = NonNullable<Awaited<ReturnType<typeof getUserByEmail>>>;
 
 export interface DependenciasLogin {
   buscarUsuario(email: string): Promise<UsuarioLogin | undefined | null>;
-  regravarSenha(userId: number, passwordHash: string): Promise<void>;
+  /** Só regrava se o hash guardado ainda é `hashAntigo` (uma troca de senha feita ao mesmo tempo não é desfeita). */
+  regravarSenha(userId: number, passwordHash: string, hashAntigo: string): Promise<void>;
   armazem: ArmazemTentativas;
 }
 
 const dependenciasPadrao: DependenciasLogin = {
   buscarUsuario: getUserByEmail,
-  async regravarSenha(userId, passwordHash) {
-    await getDb().update(users).set({ passwordHash }).where(eq(users.id, userId));
+  async regravarSenha(userId, passwordHash, hashAntigo) {
+    await getDb().update(users).set({ passwordHash }).where(and(eq(users.id, userId), eq(users.passwordHash, hashAntigo)));
   },
   armazem: armazemNoBanco,
 };
@@ -156,7 +159,7 @@ export async function tratarLogin(req: Request, res: Response, deps: Dependencia
 
     await semDerrubar(() => deps.armazem.sucesso(chaves), undefined);
     if (precisaRegravarSenha(user.passwordHash)) {
-      await semDerrubar(() => deps.regravarSenha(user.id, hashPassword(password)), undefined);
+      await semDerrubar(() => deps.regravarSenha(user.id, hashPassword(password), user.passwordHash!), undefined);
     }
 
     // Item 02: login único — o perfil da conta decide o destino; nada a escolher.

@@ -147,7 +147,8 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
     const res = await chamada("bia@x.com", "velha", { buscarUsuario: async () => user as never, regravarSenha, armazem: armazemEmMemoria() });
     expect(res.statusCode).toBe(200);
     expect(res.body).not.toHaveProperty("passwordHash");
-    expect(regravarSenha).toHaveBeenCalledWith(8, expect.stringMatching(/^scrypt\$/));
+    // revisão do PR #358: só regrava se o hash guardado ainda é o antigo (troca de senha simultânea não é desfeita)
+    expect(regravarSenha).toHaveBeenCalledWith(8, expect.stringMatching(/^scrypt\$/), user.passwordHash);
   });
 
   it("usuário desativado não entra; e-mail inexistente responde igual à senha errada", async () => {
@@ -188,6 +189,21 @@ describe("SEG-03: limite no banco real (PGlite, migração 0177)", () => {
     await armazemNoBanco.sucesso(chaves);
     const outra = chavesDoLogin("outra@x.com", "200.1.1.2");
     expect(await armazemNoBanco.reservar(outra)).toBe(0);
+    await pg.close();
+  });
+
+  it("insistir numa dupla e-mail+IP já travada não bloqueia o e-mail nos outros IPs (revisão do PR #358)", async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { drizzle } = await import("drizzle-orm/pglite");
+    const { readFileSync } = await import("fs");
+    const pg = new PGlite();
+    await pg.exec(readFileSync(new URL("../drizzle/0177_auth_login_tentativas.sql", import.meta.url), "utf8"));
+    vi.spyOn(db, "getDb").mockReturnValue(drizzle(pg) as never);
+    const { armazemNoBanco, chavesDoLogin } = await import("./_core/login-seguro.js");
+    const atacante = chavesDoLogin("admin@x.com", "10.0.0.1");
+    for (let i = 0; i < 60; i++) await armazemNoBanco.reservar(atacante);
+    expect(await armazemNoBanco.reservar(atacante)).toBeGreaterThan(0);
+    expect(await armazemNoBanco.reservar(chavesDoLogin("admin@x.com", "177.5.5.5"))).toBe(0);
     await pg.close();
   });
 });
