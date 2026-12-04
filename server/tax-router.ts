@@ -11,6 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { adminProcedure, router } from "./_core/trpc.js";
 import { REGIMES_TRIBUTARIOS, regimeAConfirmar } from "../shared/fiscal/regimes.js";
 import { getDb } from "./db.js";
+import { anoMesImperatriz, dataSemFusoParaGravar, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
 
 let schemaInitialization: Promise<void> | undefined;
 
@@ -105,7 +106,9 @@ export function receitaRealizada(
  * Linhas da "Receita realizada" (mesma fonte do cartão da aba). EPIC-029 S-2: o relatório "Notas × receita do mês" usa
  * EXATAMENTE estas linhas, para fechar com o cartão sem número divergente.
  */
-export async function linhasDaReceitaRealizada(database: ReturnType<typeof getDb>, from: Date, to: Date) {
+export async function linhasDaReceitaRealizada(database: ReturnType<typeof getDb>, inicio: Date, fim: Date) {
+  // EPIC-033 S-3 (Codex #360): paid_at e pago_em são data só dia — filtra pelo dia, não pelo instante de Imperatriz.
+  const { de: from, ate: to } = faixaDosDiasSemFuso(inicio, fim);
   const movements = await database
     .select()
     .from(financialTransactions)
@@ -153,8 +156,10 @@ export const taxRouter = router({
     .query(async ({ input }) => {
       await ensureTaxSchema();
       const database = getDb();
-      const from = input?.from ?? new Date(new Date().getFullYear(), 0, 1);
-      const to = input?.to ?? new Date();
+      // EPIC-033 S-3 (suspeito S1): 1º de janeiro de Imperatriz, não 00:00 UTC (21h de 31/12 no fuso local).
+      const from = input?.from ?? inicioDoAnoImperatriz(anoMesImperatriz().ano);
+      // EPIC-033 S-3 (QA I-1): até o FIM de hoje em Imperatriz — o que foi quitado hoje (meio-dia UTC) já entra de manhã.
+      const to = input?.to ?? fimDeHojeImperatriz();
       const { movements, lancamentosBpo } = await linhasDaReceitaRealizada(database, from, to);
       // EPIC-029 S-2: filtro "Empresa" (multi-CNPJ) — perfil vigente daquele CNPJ; sem filtro, o ativo mais recente.
       const cnpjFiltro = input?.cnpj ? input.cnpj.toUpperCase().replace(/[^0-9A-Z]/g, "") : "";
@@ -203,7 +208,8 @@ export const taxRouter = router({
           ? "Estimativa indisponível por empresa (a receita do BPO não indica a empresa)."
           : null;
       const overdue = obligations.filter(
-        item => item.status === "pending" && new Date(item.dueDate) < new Date()
+        // EPIC-033 S-3 (B5): vencida só a partir do dia seguinte ao vencimento (dia de Imperatriz), não às 21h da véspera.
+        item => item.status === "pending" && prazoVencido(item.dueDate)
       );
       const suggestions: string[] = [];
       if (!profile)
@@ -359,6 +365,8 @@ export const taxRouter = router({
           .insert(taxObligations)
           .values({
             ...input,
+            // EPIC-033 S-3 (B5): vencimento é data só dia — meio-dia UTC (o formulário mandava meia-noite UTC).
+            dueDate: dataSemFusoParaGravar(input.dueDate) ?? input.dueDate,
             estimatedAmount: input.estimatedAmount.toString(),
             notes: input.notes || null,
           })

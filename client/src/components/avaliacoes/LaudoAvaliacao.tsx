@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { formatarDiaImperatriz, formatarDiaSemFuso } from "@shared/datas";
 
 const TIPO_LABELS: Record<string, string> = {
   mercado: "Mercado",
@@ -62,10 +63,9 @@ function formatCurrencyBR(value: string | number | null | undefined) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(num);
 }
 
-function formatDateBR(value: string | Date | null | undefined) {
-  if (!value) return "—";
-  return new Date(value).toLocaleDateString("pt-BR");
-}
+// EPIC-033 S-3 (B4): vistoria e prazo são datas só dia (lidas em UTC); a entrega é um instante (dia de Imperatriz).
+const formatDateBR = (value: string | Date | null | undefined) => formatarDiaSemFuso(value, "—");
+const formatInstanteBR = (value: string | Date | null | undefined) => formatarDiaImperatriz(value, "—");
 
 /** Renderiza o corpo completo (imprimível) do laudo de uma avaliação. Usado tanto na
  * emissão individual (/admin/avaliacoes/:id/laudo) quanto no lote (/admin/avaliacoes/laudos). */
@@ -111,7 +111,7 @@ export function LaudoAvaliacao({ avaliacao, quebrarAntes }: { avaliacao: any; qu
           <p><span className="text-gray-500">Avaliador:</span> {avaliacao.avaliador}</p>
           <p><span className="text-gray-500">Data da vistoria:</span> {formatDateBR(avaliacao.dataVistoria)}</p>
           <p><span className="text-gray-500">Prazo de entrega:</span> {formatDateBR(avaliacao.prazoEntrega)}</p>
-          <p><span className="text-gray-500">Data de entrega:</span> {formatDateBR(avaliacao.dataEntrega)}</p>
+          <p><span className="text-gray-500">Data de entrega:</span> {formatInstanteBR(avaliacao.dataEntrega)}</p>
         </div>
       </section>
 

@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { formatarDiaSemFuso } from "@shared/datas";
 import { formatarPercentual, progressoDaObra } from "@shared/financeiro/progresso";
 import { obraStatusLabel } from "@shared/obra-status";
 import { Button } from "@/components/ui/button";
@@ -171,7 +172,7 @@ export default function Obras() {
                         <p className="text-xs text-gray-400">Início</p>
                         <p className="text-sm text-white font-medium flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
-                          {new Date(project.startDate).toLocaleDateString("pt-BR")}
+                          {formatarDiaSemFuso(project.startDate)}
                         </p>
                       </div>
                     )}

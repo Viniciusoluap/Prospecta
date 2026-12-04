@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { formatarDiaSemFuso } from "@shared/datas";
 import { formatarPercentual, progressoDaObra } from "@shared/financeiro/progresso";
 import { obraStatusLabel } from "@shared/obra-status";
 import { Button } from "@/components/ui/button";
@@ -279,7 +280,7 @@ export default function ObraDetalhes({ admin: adminProp = false, empreiteiro = f
                         <div>
                           <p className="text-sm text-gray-400 mb-1">Data de Início</p>
                           <p className="text-white font-medium">
-                            {new Date(project.startDate).toLocaleDateString("pt-BR")}
+                            {formatarDiaSemFuso(project.startDate)}
                           </p>
                         </div>
                       )}
@@ -287,7 +288,7 @@ export default function ObraDetalhes({ admin: adminProp = false, empreiteiro = f
                         <div>
                           <p className="text-sm text-gray-400 mb-1">Previsão de Término</p>
                           <p className="text-white font-medium">
-                            {new Date(project.estimatedEndDate).toLocaleDateString("pt-BR")}
+                            {formatarDiaSemFuso(project.estimatedEndDate)}
                           </p>
                         </div>
                       )}

@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { dataSemFusoParaGravar } from "@shared/datas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,8 +51,8 @@ export default function NovaObra() {
       address: value("address") || undefined,
       projectType: value("projectType") || undefined,
       totalArea: totalArea ? Number(totalArea) : undefined,
-      startDate: startDate ? new Date(`${startDate}T12:00:00`) : undefined,
-      estimatedEndDate: estimatedEndDate ? new Date(`${estimatedEndDate}T12:00:00`) : undefined,
+      startDate: dataSemFusoParaGravar(startDate) ?? undefined,
+      estimatedEndDate: dataSemFusoParaGravar(estimatedEndDate) ?? undefined,
       notes: value("notes") || undefined,
     });
   }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { hojeImperatriz } from "@shared/datas";
 import { toast } from "sonner";
 import { ArrowDown, ArrowUp, ListChecks, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -281,7 +282,7 @@ function NovoRecebimento({ regularizacaoId, itens, itemInicial, onFechar, onMudo
   onFechar: () => void;
   onMudou: () => void;
 }) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeImperatriz(); // EPIC-033 S-3 (B7): depois das 21h não vira amanhã
   const [itemId, setItemId] = useState(String(itemInicial));
   const [origem, setOrigem] = useState<"manual" | "bpo">("manual");
   const [bpoId, setBpoId] = useState("");

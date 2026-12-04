@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dataSemFusoParaGravar, formatarDiaSemFuso } from "@shared/datas";
 import { trpc } from "@/lib/trpc";
 import { AvisoConsultaCadastral } from "@/components/AvisoConsultaCadastral";
 import { useAutoPreenchimentoCnpj } from "@/hooks/useAutoPreenchimentoCadastral";
@@ -456,7 +457,7 @@ export default function TaxAccountingPanel() {
                     profileId: activeProfileId,
                     name: obligation.name,
                     competency: obligation.competency,
-                    dueDate: new Date(obligation.dueDate),
+                    dueDate: dataSemFusoParaGravar(obligation.dueDate)!,
                     estimatedAmount: Number(obligation.estimatedAmount),
                     notes: obligation.notes || undefined,
                   })
@@ -700,7 +701,7 @@ export default function TaxAccountingPanel() {
                     {item.name} — {item.competency}
                   </p>
                   <p className="text-xs text-gray-400">
-                    vence {new Date(item.dueDate).toLocaleDateString("pt-BR")} •{" "}
+                    vence {formatarDiaSemFuso(item.dueDate)} •{" "}
                     {money(item.estimatedAmount)}
                   </p>
                 </div>

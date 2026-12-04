@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { hojeImperatriz } from "@shared/datas";
 import { toast } from "sonner";
 import { AlertTriangle, MoreVertical, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -288,7 +289,7 @@ function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos
 }
 
 function NovoMovimento({ projectId, natureza, rotulo, onMudou, permitirBpo = true }: { projectId: number; natureza: Natureza; rotulo: string; onMudou: () => void; permitirBpo?: boolean }) {
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = hojeImperatriz(); // EPIC-033 S-3 (B7): depois das 21h não vira amanhã
   const [aberto, setAberto] = useState(false);
   const [origem, setOrigem] = useState<"manual" | "bpo">("manual");
   const [bpoId, setBpoId] = useState<string>("");

@@ -1,5 +1,6 @@
 import { and, count, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import {
   imoveis, leads, financiamentos, financialTransactions,
   operationalCommissions, users, bpoLancamentos,
@@ -7,18 +8,17 @@ import {
 } from "../drizzle/schema.js";
 import { LEAD_PIPELINE_KEYS, LEAD_PIPELINE_STAGES } from "../shared/lead-pipeline.js";
 import {
-  chaveData, funilDeLeads, indicadoresDeObras, noPeriodo, numerosDeObra,
+  funilDeLeads, indicadoresDeObras, noPeriodo, numerosDeObra,
   rankingDeCorretores, unidadesDisponiveis, type Periodo,
 } from "../shared/financeiro/relatorios-indicadores.js";
+import { anoMesImperatriz, diaImperatriz, diaSemFuso, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoMesImperatriz, limiteDoPeriodo } from "../shared/datas.js";
 import { getDb } from "./db.js";
 import { adminProcedure, router } from "./_core/trpc.js";
 
-function monthsAgo(n: number): Date {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - n);
-  d.setHours(0, 0, 0, 0);
-  return d;
+/** 1º dia do mês, N meses atrás, à 00:00 de Imperatriz (EPIC-033 S-3, suspeito S1: o servidor roda em UTC). */
+export function monthsAgo(n: number, agora: Date = new Date()): Date {
+  const { ano, mes } = anoMesImperatriz(agora);
+  return inicioDoMesImperatriz(ano, mes - n);
 }
 
 /**
@@ -101,7 +101,7 @@ export function buildComissoesExportLegado(rows: ComissaoLegadoFullRow[]): Comis
     const valorTotal = Number(r.totalCommission);
     return {
       origem: "legado",
-      data: r.createdAt.toISOString().slice(0, 10),
+      data: diaImperatriz(r.createdAt) ?? "",
       corretor: r.brokerName,
       referencia: r.clientName,
       valorTotal,
@@ -127,7 +127,7 @@ export function buildComissoesExportNovas(rows: ComissaoNovaFullRow[]): Comissao
     const corretor = r.brokerName ?? (r.beneficiary === "empresa" ? "Empresa" : "Corretor sem cadastro");
     return {
       origem: "operacional",
-      data: (r.paidAt ?? r.dueDate).toISOString().slice(0, 10),
+      data: diaImperatriz(r.paidAt ?? r.dueDate) ?? "",
       corretor,
       referencia: r.property,
       valorTotal,
@@ -156,7 +156,8 @@ export function montarDreMensal(
     mapa.set(mes, e);
   };
   for (const t of transacoes) {
-    const mes = t.competency ?? (t.paidAt ? t.paidAt.toISOString().slice(0, 7) : "sem-competencia");
+    // Codex #360: paidAt é data só dia (meia-noite ou meio-dia UTC) — o mês sai do dia UTC, como no filtro do período.
+    const mes = t.competency ?? (t.paidAt ? (diaSemFuso(t.paidAt) ?? "").slice(0, 7) || "sem-competencia" : "sem-competencia");
     somar(mes, t.type === "income" || t.type === "commission", t.amount);
   }
   for (const l of lancamentosBpo) somar(l.competencia, l.tipo !== "despesa", l.valor);
@@ -165,15 +166,28 @@ export function montarDreMensal(
     .sort((a, b) => a.mes.localeCompare(b.mes));
 }
 
+/**
+ * EPIC-033 S-3 (QA I-1 e N-8): período do relatório. Padrão: 1º do mês de 11 meses atrás até o FIM de hoje em Imperatriz
+ * (o que foi quitado hoje fica gravado ao meio-dia UTC e já entra de manhã). Dia escolhido na tela ("AAAA-MM-DD") vale
+ * inteiro, inclusive o último.
+ */
+export function periodoDoRelatorio(input: { from?: string; to?: string }, agora: Date = new Date()): { from: Date; to: Date; periodo: Periodo } {
+  const inicio = limiteDoPeriodo(input.from, "inicio", monthsAgo(11, agora));
+  const fim = limiteDoPeriodo(input.to, "fim", fimDeHojeImperatriz(agora));
+  return { from: inicio.instante, to: fim.instante, periodo: { de: inicio.dia, ate: fim.dia } };
+}
+
 export const relatoriosRouter = router({
   overview: adminProcedure
     .input(z.object({ from: z.string().optional(), to: z.string().optional() }).optional())
     .query(async ({ input }) => {
       const database = getDb();
-      const from = input?.from ? new Date(input.from) : monthsAgo(11);
-      const to = input?.to ? new Date(input.to) : new Date();
-
-      const periodo: Periodo = { de: chaveData(from)!, ate: chaveData(to)! };
+      let limites: ReturnType<typeof periodoDoRelatorio>;
+      try { limites = periodoDoRelatorio(input ?? {}); }
+      catch { throw new TRPCError({ code: "BAD_REQUEST", message: "Período inválido" }); }
+      const { from, to, periodo } = limites;
+      // Codex #360: pagamento (paid_at / pago_em) é data só dia — compara no dia, não no instante de Imperatriz.
+      const diasPagos = faixaDosDiasSemFuso(from, to);
 
       const [
         totalImoveis,
@@ -248,14 +262,14 @@ export const relatoriosRouter = router({
         database.select().from(financialTransactions).where(
           and(
             eq(financialTransactions.status, "paid"),
-            gte(financialTransactions.paidAt, from),
-            lte(financialTransactions.paidAt, to),
+            gte(financialTransactions.paidAt, diasPagos.de),
+            lte(financialTransactions.paidAt, diasPagos.ate),
           ),
         ),
         database
           .select({ competencia: bpoLancamentos.competencia, tipo: bpoLancamentos.tipo, valor: bpoLancamentos.valor })
           .from(bpoLancamentos)
-          .where(and(isNull(bpoLancamentos.exclusaoLoteBackupId), eq(bpoLancamentos.aClassificar, false), eq(bpoLancamentos.pago, true), gte(bpoLancamentos.pagoEm, from), lte(bpoLancamentos.pagoEm, to))),
+          .where(and(isNull(bpoLancamentos.exclusaoLoteBackupId), eq(bpoLancamentos.aClassificar, false), eq(bpoLancamentos.pago, true), gte(bpoLancamentos.pagoEm, diasPagos.de), lte(bpoLancamentos.pagoEm, diasPagos.ate))),
       ]);
 
       const dreMensal = montarDreMensal(transacoesPagas, lancamentosBpoPagos);
@@ -278,7 +292,8 @@ export const relatoriosRouter = router({
 
       return {
         from: from.toISOString(),
-        to: to.toISOString(),
+        // o dia final de Imperatriz (a tela usa os 10 primeiros caracteres); o instante `to` é o fim desse dia
+        to: `${periodo.ate}T23:59:59.999-03:00`,
         totalImoveis,
         totalLeads: funil.total,
         totalFinanciamentos,

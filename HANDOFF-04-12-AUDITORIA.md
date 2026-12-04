@@ -28,14 +28,19 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 
 ## Pendências
 - Autorização do dono para reprocessar a fila da classificação da Dolores (195 `a_classificar`, 19 `erro`): gasta créditos.
-- S-3 (datas e horas): em implementação pelo @dev na branch local `wip-s3` (worktree no scratchpad, sem push).
-  Depois do merge: a fila parada (195 `a_classificar`, 19 `erro`) só é reprocessada COM AUTORIZAÇÃO DO DONO (gasta créditos).
-- S-3 a S-7.
+- S-3 (datas e horas): implementada (B1–B7, S1–S3), portão de QA CONCERNS → I-1 (relatório sem o que foi quitado de
+  manhã) e N-1/N-3/N-5/N-8 corrigidos; trazida para a branch de trabalho (merge de `wip-s3`); PR aberto, aguardando Codex.
+  Pendências registradas na story: N-2 (pago_em antigo entre 21h e 24h aparece no dia seguinte — corrigir dados é decisão
+  do dono), N-4 (vencimento Asaas "amanhã" em UTC), N-6, N-7; DH-10 foi para a S-4; S4 (cron MCMV às 05h) é horário, não fuso.
+  Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
+- S-4 (telas C2–C9 + DH-10): em implementação pelo @dev na branch local `wip-s4` (worktree no scratchpad, sem push).
+- S-5 a S-7.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
-  E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  (c) pendentes em produção: login com limite e senha forte (conferir no próximo login real); medições na tela
+  E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- Receber o relatório do @dev da S-3 (`wip-s3`), passar pelo portão de QA, trazer os commits para a branch de trabalho,
-  abrir o PR, esperar o Codex "Completed", mesclar e conferir a Vercel. Depois, S-4 (Pacote C).
+- PR da S-3: esperar o Codex "Completed", corrigir achados reais, mesclar e conferir a Vercel.
+- S-4: receber o relatório do @dev (`wip-s4`), portão de QA, merge na branch de trabalho, PR, Codex, merge, Vercel.
+  A S-4 tem migração ADITIVA (colunas FGTS/Interesse do lead): aplicar no Neon antes/junto do merge.

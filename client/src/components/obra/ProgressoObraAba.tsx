@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { diaImperatriz, hojeImperatriz } from "@shared/datas";
 import { toast } from "sonner";
 import { AlertTriangle, CheckCircle2, History, Loader2, Pencil, Save, Send, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -161,7 +162,7 @@ export function ProgressoObraAba({ projectId, onFotosMudaram }: { projectId: num
     const pp = dados.plsPadrao;
     const dadosAnteriores = h.dadosCaixa
       ? { ...h.dadosCaixa, pls: { ...h.dadosCaixa.pls, numeroContrato: h.dadosCaixa.pls.numeroContrato ?? pp.numeroContrato, valorImovel: h.dadosCaixa.pls.valorImovel ?? pp.valorImovel, dataContratacao: h.dadosCaixa.pls.dataContratacao ?? pp.dataContratacao } }
-      : dadosMedicaoPadrao(h.tipo, { ...pp, dataLevantamento: new Date(h.criadoEm).toISOString().slice(0, 10) }, dados.pci?.prazoMeses ?? null);
+      : dadosMedicaoPadrao(h.tipo, { ...pp, dataLevantamento: diaImperatriz(h.criadoEm) ?? hojeImperatriz() }, dados.pci?.prazoMeses ?? null);
     const preparada = prepararEdicaoComPci(
       mesclarComPadrao(h.itens).map(i => ({ chave: i.chave, incidencia: String(i.incidencia), execucao: String(i.execucao) })),
       dadosAnteriores,
