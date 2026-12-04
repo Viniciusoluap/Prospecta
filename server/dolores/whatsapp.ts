@@ -1069,28 +1069,42 @@ async function tratarPendente(cfg: DoloresWhatsappConfig, p: PendenteDoAviso, ct
   if (!conn || !cfg.instancia || !p.item.numero) return ["pendente-sem-conexao"];
   const numero = p.item.numero;
   const config = await lerConfigAtendimento();
+  // EPIC-025 E13 (revisão do Codex, PR #357, P2): no mesmo aviso, a identificação (nome + CPF) de um contato novo pode ter vinculado o
+  // número a um cliente ANTES deste item ser tratado — a classificação feita na chegada (tratarTerceiro) ficou velha. O remetente é
+  // identificado DE NOVO, por código (identificarRemetente + decidirRota, nunca pela IA nem pelo texto): cliente de UM cadastro → o
+  // atendimento de cliente, com todas as travas dele (clienteLigado, tetos, silêncio da equipe); continua desconhecido → contato novo;
+  // qualquer outra coisa (vários cadastros, usuário, cadastro sem lead, falha ao ler) → só a equipe, nada automático. Nunca promove além
+  // do que o código determinou e nunca vira comando (o número do dono não chega aqui; se chegasse, nada).
+  let quem = p.quem;
+  if (p.tipo === "novo" || (p.tipo === "audio" && p.quem.categoria === "desconhecido")) {
+    quem = await identificarRemetente(numero).catch(e => { console.error("[dolores/whatsapp] falha ao identificar de novo o remetente", erroCurto(e)); return { categoria: "varios" as const, leadId: null, cadastros: 0 }; });
+    const rota = decidirRota(p.item, cfg.numeroDono, quem.categoria);
+    if (rota.destino !== "central") return ["novo-reclassificado-nada"];
+    if (!(rota.dolores && quem.leadId) && quem.categoria !== "desconhecido") return [`novo-reclassificado-${quem.categoria}`];
+  }
+  const leadDoCliente = quem.categoria === "cliente" ? quem.leadId : null;
   const atender = (texto: string, origem: "texto" | "audio") => tratarAtendimento(cfg, conn, {
-    externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, leadId: p.quem.leadId!, nome: p.nome,
+    externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, leadId: leadDoCliente!, nome: p.nome,
   }, { autor: ctx.autor, prazoFinal: ctx.prazoFinal, ms: deps.ms, obterCredencial: credencialDoAtendimento });
   if (p.tipo === "cliente") return [await atender(p.item.texto, "texto")];
   // EPIC-025 E13: contato novo (número desconhecido) com "Atender contatos novos" ligado
   const novo = (texto: string, origem: "texto" | "audio") => tratarContatoNovo(cfg, conn, {
-    externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, nome: p.nome,
+    externalId: p.item.externalId, numero, enviadaEm: p.item.enviadaEm, texto, origem, nome: p.nome, centralId: p.centralId,
   }, { autor: ctx.autor, prazoFinal: ctx.prazoFinal, ms: deps.ms, obterCredencial: credencialDoAtendimento });
-  if (p.tipo === "novo") return [await novo(p.item.texto, "texto")];
+  if (p.tipo === "novo") return leadDoCliente ? ["novo-reclassificado-cliente", await atender(p.item.texto, "texto")] : [await novo(p.item.texto, "texto")];
   const t = p.item.audio
     ? await transcreverAudio({ instancia: cfg.instancia, externalId: p.item.externalId, numero, audio: p.item.audio, prazoFinal: ctx.prazoFinal, ms: deps.ms, config })
       .catch(() => ({ ok: false as const, motivo: "falha" as const }))
     : { ok: false as const, motivo: "falha" as const };
   if (!t.ok) {
-    const aviso = await enviarAviso({ tipo: "audio", cfg, conn, numero, prazoFinal: ctx.prazoFinal, autor: ctx.autor, config, leadId: p.quem.leadId })
+    const aviso = await enviarAviso({ tipo: "audio", cfg, conn, numero, prazoFinal: ctx.prazoFinal, autor: ctx.autor, config, leadId: leadDoCliente })
       .catch(e => { console.error("[dolores/whatsapp] falha no aviso de áudio", erroCurto(e)); return "aviso-audio-erro"; });
     return [`transcricao-${t.motivo}`, aviso];
   }
   // o texto transcrito é de TERCEIRO: vai à conversa da Central e, de cliente, ao mesmo atendimento (nunca comando)
   if (p.centralId) await textoDaEntrada(p.centralId, `[áudio transcrito] ${p.quem.categoria === "desconhecido" && config.novosLigado ? mascararCpfsNoTexto(t.texto) : t.texto}`);
-  if (p.quem.categoria === "cliente" && p.quem.leadId) return ["transcrito", await atender(t.texto, "audio")];
-  if (p.quem.categoria === "desconhecido" && config.novosLigado) return ["transcrito", await novo(t.texto, "audio")];
+  if (leadDoCliente) return ["transcrito", await atender(t.texto, "audio")];
+  if (quem.categoria === "desconhecido" && config.novosLigado) return ["transcrito", await novo(t.texto, "audio")];
   return ["transcrito"];
 }
 

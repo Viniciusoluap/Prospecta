@@ -1033,3 +1033,19 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   (b) manuais: nenhum. (c) produção: contato passado sem dados → "Devolver" na Central → ele manda os dados → o dono recebe o 2º resumo
   com "CRM #<lead>".
   Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
+- **04/12 — revisão do Codex no PR #357 (2 achados P2, mensagens no mesmo lote do `messages.upsert`; commit novo, sem push):**
+  (1) histórico do contato novo (`historicoDaConversa`, `server/dolores/contatos-novos.ts`): `tratarTerceiro` grava as mensagens do lote
+  na Central antes de tratá-las; o histórico excluía só o id externo atual e via as que chegaram DEPOIS (a pergunta virava a "mensagem
+  anterior" do CPF, o nome não conferia e a tentativa era gasta). Agora só contam as entradas gravadas antes da linha atual da Central
+  (`centralId` passado pela fila em `tratarPendente`, ou achado pelo id externo; sem a linha, nenhuma entrada conta). Respostas já enviadas
+  continuam no histórico. (2) reclassificação na fila (`tratarPendente`, `server/dolores/whatsapp.ts`): item "novo" e áudio de
+  desconhecido chamam `identificarRemetente` + `decidirRota` de novo antes de tratar. Vinculado a UM cliente no mesmo lote →
+  `tratarAtendimento` (todas as travas: `clienteLigado`, tetos, silêncio/assumida); continua desconhecido → contato novo; qualquer outra
+  categoria (vários cadastros, usuário, cadastro sem lead, falha) → equipe, nada automático; dono → nada. Nunca promove além do código.
+  Testes (a): e13 com 6 novos pelo webhook (lote nome+CPF+pergunta vincula sem tentativa falha; resposta anterior do lote continua no
+  histórico; identificação+pergunta → atendimento de cliente com `andamento_do_cliente`; `cliente_ligado` desligado → silêncio; conversa
+  assumida → nada sai; identificação que não confere → a pergunta segue contato novo). 4 falham no código anterior. Bateria: e13 + c6-assumir-devolver + c6-qa-seguranca + e9-qa-seg +
+  c5-e2-resolve 121/121; whatsapp, whatsapp-qa, whatsapp-regras, e9-conexao-unica, e9-qa-seg-r2, e9-qa-seg-correcoes, c2-recebimento,
+  c2-qa-seguranca, roteamento-eco-campanha, e10-qa, e10-cobrancas, epic027-c2-qa-seguranca 269/269; tsc limpo. (b) manuais: nenhum. (c) produção: cliente manda nome, CPF e pergunta em sequência rápida → vínculo e
+  resposta do atendimento de cliente.
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
