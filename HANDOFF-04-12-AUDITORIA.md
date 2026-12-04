@@ -78,7 +78,10 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   entregou o arquivo, HTTP 400 — mensagens antigas que ela já não guarda). A fila anda sozinha nos crons.
 - S-7b PUBLICADA: PR #369 mesclado (e5014e85), Codex sem achados, produção READY sem erro de execução.
 - S-7c (8 achados baixos: sino antes do termo, BPO na ficha do lead, obra alheia sem repetir, segundos na Agenda, filtro de obras,
-  "excluído em", vencimento Asaas por dia de Imperatriz, prazo inválido na tarefa): QA PASS; PR em seguida.
+  "excluído em", vencimento Asaas por dia de Imperatriz, prazo inválido na tarefa): PUBLICADA — PR #370 mesclado (13c3402f),
+  Codex sem achados.
+- EPIC-033 CONCLUÍDO em 04/12. Tudo o que depende do dono está em `TABELA-FINAL.md` (coluna "Dono") e foi enviado a ele com o
+  passo a passo.
 - Tabela final item a item: `docs/stories/epics/epic-033-auditoria-04-12/TABELA-FINAL.md`.
 
 ## Testes
@@ -86,6 +89,9 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- S-7c: PR, Codex "Completed", merge, Vercel. Depois marcar S-7 Done no EPIC e entregar ao dono a TABELA-FINAL com o passo a
-  passo das ações manuais. Pendentes em produção da S-7c: conta sem aceite sem 403 no console; colaborador sem BPO abre a ficha
-  do lead sem erro; obra alheia mostra o erro logo.
+- Nada do EPIC-033 a implementar sem nova decisão do dono. Ao receber as respostas dele sobre os itens "Dono" da
+  `TABELA-FINAL.md`, abrir story nova (ex.: máscara de dinheiro, CT-S1/CT-S2, template padrão, limpeza de código morto,
+  correção de dados antigos) e seguir o ritmo de sempre (QA, PR, Codex, merge, Vercel).
+- Fora do EPIC: 3 testes da Dolores que falham também na `main` (`e8-respostas-e-custo`, `c5-e1-voz`, `correcoes-e3`).
+- Conferir de vez em quando a fila da Dolores (`SELECT situacao, count(*) FROM dolores_grupo_mensagens GROUP BY 1`): deve
+  esvaziar em ~9–10 dias; o mais antigo vence a retenção em 22/12.
