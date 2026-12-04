@@ -1,6 +1,6 @@
 # S-4 — Telas que perdem ou escondem informação (EPIC-033)
 
-**Status:** InReview (branch local `wip-s4`, 04/12) · **Executor:** @dev (Dex)
+**Status:** Done (portão de QA PASS em 04/12; falta só aplicar a 0179 no Neon antes do deploy — AC5.4) · **Executor:** @dev (Dex)
 **Origem:** auditoria de 04/12 — Pacote C, itens C2–C9 (`PROMPT.md`); relatórios `03-contrato-tela-servidor.md` (CT-05 a CT-17)
 e `06-teste-em-tela.md` (TELA-07 a TELA-15).
 **Decisões do dono que valem aqui:** CLAUDE.md › EPIC-033 item 4 ("FGTS e Interesse viram colunas de verdade (migração
@@ -154,3 +154,43 @@ aditiva)"); 22/11 item 3 ("botão novo só se nenhum existente servir"); item 9 
 - ADAPT: `montarDadosCrmObra` (+`tipoInformado`); `tasks.update` (mesma validação de vínculo do `create`).
 - CREATE: `server/chat-paginado.ts` e `useChatComAnteriores` (nenhuma paginação de chat existia; o "Carregar mais" do fiscal
   usa infinite query de lista, não serve para janela recente que se atualiza sozinha); `shared/lead-fgts-interesse.ts`.
+
+## QA Results
+
+**Portão:** PASS — @qa (Quinn), 04/12/2026, commit revisado `d537503e` (branch `wip-s4`, com a `main` + S-3 mesclada).
+
+**Verificado no código (não só na documentação):**
+- C2/C3 — `server/chat-paginado.ts`: página das N mais recentes, cursor `(created_at, id)` lido no banco; o filtro por lead continua
+  na consulta principal (cursor de outro cliente não traz nada alheio — teste). `portal.messages` usa `clientLeadId(ctx)`; as rotas
+  do painel e do Jurídico são `adminProcedure`. `juridico.chats` agrupado no banco com não lidas por cliente; `markChatRead` ao abrir.
+- C4 — `conversas` resume TODAS as mensagens por número gravado; filtro de reservados (dono, empresa, usuários, "@lid" para não
+  admin) continua por número; agrupamento pela mesma chave (`chaveDaConversa`, equivalente a `mesmoTelefone`). `mensagensConversa`:
+  reservado → lista vazia sem marcar lida; números da conversa filtrados de reservados; checagem do corretor (lead gravado mais
+  antigo, como antes) ANTES de ler/marcar; cursor só compara datas, resultado sempre restrito à conversa. Índice
+  `whatsapp_messages_conversa_idx` cobre a consulta. Sem dado pessoal novo em log.
+- Junção com a S-3: obra continua com `dataSemFusoParaGravar(...) ?? null`; avaliação com `dataDaAvaliacao` e `null` explícito;
+  `tasks.update` com `horaDaTarefa` e `null`. Servidor aceita `null` (`nullable()`) e as colunas são anuláveis no schema.
+- C5 — 0179 estritamente aditiva e idempotente (`ADD COLUMN IF NOT EXISTS`, CHECK só sobre `interest`, aceita NULL, criado dentro de
+  `IF NOT EXISTS`); não colide com nenhuma 0179 da `main` (conferido também na `main` atual `b3cadbd7`).
+- Contratos alterados: todos os consumidores no client atualizados (Portal, painel do lead, Jurídico, Central); nenhum uso fora de
+  `client/` e `server/`.
+- C6 — `null` só vai quando o campo é apagado na edição (lead só quando havia valor; imóvel só na edição; obra/avaliação mandam o
+  formulário inteiro); sem mandar, nada muda (teste); financiamento NOT NULL não é zerado.
+
+**Testes rodados pelo QA (`TZ=UTC`):** `npx tsc --noEmit -p .` sem erros. 25 arquivos / 307 testes, todos passando: os 4 `s4-*`,
+`whatsapp-noite`, `lote1-crm-obras`, `datas-epic033`, `datas`, `juridico`, `whatsapp-lote3` e os de segurança da Central/Dolores
+que chamam as rotas alteradas (`dolores/c2-qa-seguranca`, `c2-grupos-na-central`, `c2-recebimento`, `e9-conexao-unica`,
+`e9-qa-seg*`, `e10-qa`), mais `avaliacao-endereco`, `vinculos-reais`, `admin-workflows`, `rbac-legacy-migration`,
+`codex-review-round2`, `lead-lifecycle`, `tests/construction`. `server/dolores/e8-respostas-e-custo.test.ts` ("preços por modelo e
+cotação") falha igual na `origin/main` (rodado num worktree da `main`): anterior e fora do escopo. Não há script de lint no projeto.
+
+**Achados (nenhum HIGH/CRITICAL; nada corrigido pelo QA):**
+1. MEDIUM (processo) — ordem de publicação: aplicar a 0179 no Neon ANTES do deploy (AC5.4), senão todo `select` de `leads` falha.
+2. LOW — `server/routers.ts` (`tasks.update`, vínculo): `relatedId` sem `relatedType` zera o vínculo em silêncio; a tela nunca manda
+   isso, mas o ideal é recusar (BAD_REQUEST).
+3. LOW — `server/routers.ts:203-207`: `autorDaAtividade` entrou entre o comentário JSDoc de `linhasDoResultado` e a função.
+4. LOW — `useChatComAnteriores` ordena por id e o cursor do servidor usa `(created_at, id)`; iguais na prática (id cresce com o tempo).
+   Na Central, página com exatamente 100 mostra "Carregar anteriores" que volta vazia (inofensivo).
+5. INFO — a `main` andou (`b3cadbd7`, #361): mesclar antes do PR; `git merge-tree` sem conflito.
+
+**Pendente de validação em produção:** os itens da seção "(c)" acima.
