@@ -198,6 +198,13 @@ function exigirAdminDosEmails(ctx: { user: { role: string; active?: boolean | nu
   }
 }
 
+/** Linhas de um `db.execute` em qualquer formato (Neon devolve `{ rows }`; arrays valem como estão). */
+function linhasDoResultado(resultado: unknown): any[] {
+  if (Array.isArray(resultado)) return resultado;
+  const rows = (resultado as { rows?: unknown } | null)?.rows;
+  return Array.isArray(rows) ? rows : [];
+}
+
 function ocultarSegredosDoRegistro<T extends { htmlContent: string }>(email: T): T {
   return { ...email, htmlContent: ocultarSegredosDoLog(email.htmlContent) };
 }
@@ -1955,12 +1962,14 @@ export const appRouter = router({
         const db = await import("./db.js").then(m => m.getDb());
         if (!db) return [];
         const { sql } = await import("drizzle-orm");
-        try {
+        // EPIC-033 S-2: sem `catch` silencioso (escondia a tabela ausente) e com o formato de resposta do Postgres/Neon
+        // ({ rows }); o código antigo lia o formato do MySQL e devolvia sempre lista vazia.
+        {
           const rows = await db.execute(sql`
-            SELECT * FROM obra_medicoes WHERE project_id = ${input.projectId} ORDER BY created_at ASC
+            SELECT * FROM obra_medicoes WHERE project_id = ${input.projectId} ORDER BY created_at ASC, id ASC
           `);
-          const arr = (rows as any)[0] || (Array.isArray(rows) ? rows : []);
-          return (Array.isArray(arr) ? arr : []).map((r: any) => ({
+          const arr = linhasDoResultado(rows);
+          return arr.map((r: any) => ({
             id: r.id,
             projectId: r.project_id,
             tipo: r.tipo || "pls",
@@ -1982,8 +1991,6 @@ export const appRouter = router({
               : null,
             notes: r.notes || null,
           }));
-        } catch {
-          return [];
         }
       }),
 
