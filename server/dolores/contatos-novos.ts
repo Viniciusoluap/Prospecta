@@ -673,14 +673,33 @@ async function passarParaEquipe(cfg: DoloresWhatsappConfig, e: EntradaDoContato,
         resumo: { leadId, remetente: mascararNumero(e.numero), interesse: d.interesse } });
     }
   }
+  // revisão do Codex (PR #357, P2; decisão (b) do dono em 04/12/2026: "um resumo novo a cada nova passagem do contato à equipe"):
+  // NOVA passagem depois de a Central devolver a conversa → o estado de entrega do resumo é zerado e ele sai de novo, com os dados
+  // atuais e o lead novo. Checado ANTES de assumir (assumir regrava o modo como "humano").
+  const novaPassagem = await houveDevolucaoDesdeAPassagem(chave, estado);
   await assumirPelaEquipe(cfg.instancia!, chave, leadId).catch(err => console.error("[dolores/contatos-novos] falha ao assumir a conversa", erroParaLog(err)));
-  await atualizarEstado(estado.id, { situacao: "passado", leadId, passadoEm: agoraDoRoteamento(), motivoPassagem: motivo.slice(0, 200) });
+  await atualizarEstado(estado.id, { situacao: "passado", leadId, passadoEm: agoraDoRoteamento(), motivoPassagem: motivo.slice(0, 200),
+    ...(novaPassagem ? { resumoEnviado: null, resumoTentativas: 0, resumoTentadoEm: null } : {}) });
   // a 1ª tentativa do resumo reivindica a vaga (as seguintes, se esta falhar, são do cron: `reenviarResumosPendentes`); teto diário
   // de resumos: passou, fica pendente (o cron manda no dia seguinte) e o dono é avisado uma vez
   // revisão do Codex: com proposta do dono aberta, o resumo fica pendente (sem gastar vaga nem tentativa) e o reenvio manda depois
   const r = await enviarAvisoDoEstado(estado.id, { agora: agoraDoRoteamento(), prazoFinal: o.prazoFinal, autor: o.autor, numero: formatarNumero(e.numero), campanha });
   if (r === "teto") await avisarTetoUmaVez("resumo", dia, o);
   return { leadId };
+}
+
+/**
+ * Decisão (b) do dono (04/12/2026): esta passagem é NOVA — a anterior (`passado`/`bloqueado`) foi seguida de uma devolução real pela
+ * Central? Só o "Devolver para a Dolores" grava o modo "dolores" (modo-conversa.ts); a passagem regrava "humano". Então: há passagem
+ * anterior e a conversa está devolvida desde ela (`alterado_em >= passado_em`). Passagem repetida sem devolução no meio (ex.: o
+ * assumir falhou) → falso, nada é zerado: uma mesma passagem gera no máximo um resumo.
+ */
+async function houveDevolucaoDesdeAPassagem(chave: string, estado: DoloresContatoNovo): Promise<boolean> {
+  if ((estado.situacao !== "passado" && estado.situacao !== "bloqueado") || !estado.passadoEm) return false;
+  const [m] = await getDb().select({ id: whatsappAtendimentoModo.id }).from(whatsappAtendimentoModo)
+    .where(and(eq(whatsappAtendimentoModo.chaveNumero, chave), eq(whatsappAtendimentoModo.modo, "dolores"), sql`${whatsappAtendimentoModo.alteradoEm} >= ${estado.passadoEm}`))
+    .limit(1).catch(() => []);
+  return !!m;
 }
 
 /** Tetos diários da passagem para a equipe (portão E13, achado 3). */
