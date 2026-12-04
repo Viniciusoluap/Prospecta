@@ -63,7 +63,7 @@ export async function sendEmail(
       recipientName: data.recipientName,
       subject: data.subject,
       templateType: data.templateType,
-      htmlContent: data.html,
+      htmlContent: ocultarSegredosDoLog(data.html),
       status: "pending",
       metadata: data.metadata ? JSON.stringify(data.metadata) : undefined,
     };
@@ -144,12 +144,12 @@ export function budgetConfirmationTemplate(data: {
             <h1>✅ Orçamento Recebido!</h1>
           </div>
           <div class="content">
-            <p>Olá <strong>${data.name}</strong>,</p>
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
             
             <p>Recebemos sua solicitação de orçamento e estamos muito felizes em poder ajudá-lo a realizar o sonho da casa própria!</p>
             
-            ${data.projectType ? `<p><strong>Tipo de Projeto:</strong> ${data.projectType}</p>` : ""}
-            ${data.city ? `<p><strong>Cidade:</strong> ${data.city}</p>` : ""}
+            ${data.projectType ? `<p><strong>Tipo de Projeto:</strong> ${escapeHtml(data.projectType)}</p>` : ""}
+            ${data.city ? `<p><strong>Cidade:</strong> ${escapeHtml(data.city)}</p>` : ""}
             
             <p>Nossa equipe está analisando sua solicitação e em breve entraremos em contato com uma proposta personalizada.</p>
             
@@ -213,7 +213,7 @@ export function paymentConfirmedTemplate(data: {
             <h1>🎉 Pagamento Confirmado!</h1>
           </div>
           <div class="content">
-            <p>Olá <strong>${data.name}</strong>,</p>
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
             
             <div class="success-box">
               <h2 style="margin: 0; color: #28a745;">✅ Pagamento Aprovado</h2>
@@ -254,8 +254,16 @@ export function paymentConfirmedTemplate(data: {
  */
 export const ADMIN_NOTIFICATION_EMAIL = "atendimento@prospectaconstrucoes.com";
 
+/**
+ * O histórico de e-mails (email_logs) nunca guarda o link de definir senha: quem lesse o log poderia criar a senha
+ * de outra pessoa (auditoria 04/12, SEG-02). O e-mail enviado continua com o link completo.
+ */
+export function ocultarSegredosDoLog(html: string): string {
+  return html.replace(/(\/definir-senha\/)[^"'\s<>&]+/g, "$1[oculto]");
+}
+
 /** Escapa HTML para evitar XSS ao interpolar texto de origem não confiável (formulários públicos) em templates de e-mail. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -343,11 +351,11 @@ export function primeiroAcessoTemplate(data: { name: string; link: string; novoU
         <div class="container">
           <div class="header"><h1>${data.novoUsuario ? "Bem-vindo(a)!" : "Redefinição de senha"}</h1></div>
           <div class="content">
-            <p>Olá <strong>${data.name}</strong>,</p>
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
             <p>${data.novoUsuario
               ? `Sua conta no sistema da ${IDENTIDADE_EMAIL} foi criada. Para acessar, defina sua senha pelo link abaixo:`
               : "Foi solicitada a redefinição da sua senha de acesso. Defina a nova senha pelo link abaixo:"}</p>
-            <p style="text-align: center;"><a href="${data.link}" class="button">Definir minha senha</a></p>
+            <p style="text-align: center;"><a href="${escapeHtml(data.link)}" class="button">Definir minha senha</a></p>
             <p style="font-size: 13px; color: #666;">Este link expira em 7 dias e só pode ser usado uma vez. Se você não pediu isso, ignore este email.</p>
           </div>
           <div class="footer"><p>${rodapeEmail()}</p></div>
@@ -385,10 +393,10 @@ export async function sendBudgetUpdateEmail(data: {
         <div class="container">
           <div class="header"><h1>📋 Atualização do seu Orçamento</h1></div>
           <div class="content">
-            <p>Olá <strong>${data.name}</strong>,</p>
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
             <p>Seu orçamento foi atualizado:</p>
-            <p><span class="status-badge">${data.status}</span></p>
-            ${data.notes ? `<p><strong>Observações:</strong><br>${data.notes}</p>` : ""}
+            <p><span class="status-badge">${escapeHtml(data.status)}</span></p>
+            ${data.notes ? `<p><strong>Observações:</strong><br>${escapeHtml(data.notes)}</p>` : ""}
             <p>Dúvidas? WhatsApp: (99) 98139-2210 | (94) 99304-4689</p>
           </div>
           <div class="footer"><p>${rodapeEmail()}</p></div>

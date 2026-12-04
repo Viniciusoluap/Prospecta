@@ -221,7 +221,7 @@ function Router() {
         </AdminRoute>
       </Route>
       <Route path="/admin/emails">
-        <AdminRoute allowStaffHome>
+        <AdminRoute>
           <AdminEmails />
         </AdminRoute>
       </Route>

@@ -471,3 +471,23 @@ um mapa (grafo) do código montado localmente, sem IA e sem custo.
 - Depois de alterar código, rodar `graphify update .` para manter o mapa atual.
 - Se `graphify-out/graph.json` ainda não existir (sessão recém-aberta), seguir normalmente com grep; o mapa fica pronto
   em seguida. Os hooks do graphify são só avisos: nunca bloqueiam ferramenta.
+
+## EPIC-033 — correções da auditoria de 04/12/2026 (REGRA — estabelecida pelo dono em 04/12/2026)
+
+Origem: auditoria somente leitura de 03–04/12 (`docs/stories/epics/epic-033-auditoria-04-12/`). Ordem do dono: "Execute",
+depois de responder às decisões abaixo. Handoff a cada etapa: `HANDOFF-04-12-AUDITORIA.md`.
+
+1. **Ritmo contínuo**: não parar entre etapas. Já autorizado a cada etapa: migrações ADITIVAS no Neon de produção, merge do PR
+   na `main` e conferência da Vercel. Antes de cada merge: portão de QA aprovado e revisão automática do GitHub "Completed",
+   com os achados reais corrigidos.
+2. **Admin › E-mails só para o admin**; o link de definir senha não fica gravado no histórico de e-mails.
+3. **Senhas**: hash forte, regravado sem ninguém perceber no próximo login certo; login com limite de tentativas.
+4. **Lead**: FGTS e Interesse viram colunas de verdade (migração aditiva).
+5. **Empreiteiro**: não vê investidores nem dado de outros empreiteiros; só a própria obra.
+6. **Criar obra**: só admin e colaborador com o módulo Obras.
+7. **Colaborador**: Painel gerencial só para admin ou com módulo próprio; nome/WhatsApp dos corretores só para o admin.
+8. **Termo de consentimento**: exigido também no servidor (inclusive contas criadas pelo admin no portal do cliente) e LIGADO
+   para quem já tem senha, no próximo login, mesmo com o texto ainda provisório do jurídico (decisão do dono).
+9. **Continua exigindo o dono**: apagar/alterar dados existentes (inclusive datas já gravadas erradas, tokens em e-mails antigos,
+   maquete presa, tarefas sem responsável), reprocessar a fila de classificação da Dolores (gasta créditos), remover
+   tabela/coluna, credenciais, serviço pago e mensagem a cliente/terceiro.

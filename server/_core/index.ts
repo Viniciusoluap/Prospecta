@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { tratarLogin } from "./login-seguro.js";
 import express from "express";
 import { createServer } from "http";
 import net from "net";
@@ -70,60 +71,8 @@ async function startServer() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
   // ── Auth routes ──────────────────────────────
-  app.post("/api/auth/login", async (req, res) => {
-    try {
-      const { email, password } = req.body as {
-        email?: string;
-        password?: string;
-      };
-      if (!email || !password) {
-        return res
-          .status(400)
-          .json({ error: "Email e senha são obrigatórios" });
-      }
-
-      const user = await getUserByEmail(email.toLowerCase().trim());
-      if (!user || !user.passwordHash) {
-        return res.status(401).json({ error: "Email ou senha incorretos" });
-      }
-
-      if (!user.active) {
-        return res
-          .status(403)
-          .json({ error: "Usuário desativado. Procure o administrador." });
-      }
-
-      const valid = verifyPassword(password, user.passwordHash);
-      if (!valid) {
-        return res.status(401).json({ error: "Email ou senha incorretos" });
-      }
-
-      // Item 02: login único — o perfil da conta decide o destino; nada a escolher.
-
-      const token = await createSessionToken(
-        user.id,
-        user.name,
-        user.sessionVersion
-      );
-      const cookieOpts = getSessionCookieOptions(req);
-
-      res.cookie(SESSION_COOKIE_NAME, token, {
-        ...cookieOpts,
-        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-      });
-
-      return res.json({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        permissions: user.permissions,
-      });
-    } catch (err) {
-      console.error("[auth/login]", err);
-      return res.status(500).json({ error: "Erro interno" });
-    }
-  });
+  // Login com limite de tentativas e senha regravada no formato forte (auditoria 04/12, SEG-03).
+  app.post("/api/auth/login", (req, res) => { void tratarLogin(req, res); });
 
   app.post("/api/auth/logout", (req, res) => {
     const cookieOpts = getSessionCookieOptions(req);

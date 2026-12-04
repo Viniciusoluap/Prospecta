@@ -211,9 +211,13 @@ export default function AdminEmails() {
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-[#C9A961] mb-2">Conteúdo HTML</h3>
-                <div 
-                  className="bg-white p-4 rounded-lg text-gray-900"
-                  dangerouslySetInnerHTML={{ __html: selectedEmailData.htmlContent }}
+                {/* Corpo do e-mail isolado: sandbox sem scripts — texto vindo de formulário público nunca roda na sessão do admin (auditoria 04/12, SEG-01). */}
+                <iframe
+                  title="Conteúdo do e-mail"
+                  sandbox=""
+                  referrerPolicy="no-referrer"
+                  srcDoc={selectedEmailData.htmlContent}
+                  className="w-full h-[50vh] bg-white rounded-lg border-0"
                 />
               </div>
               {selectedEmailData.metadata && (

@@ -1,3 +1,4 @@
+import { tratarLogin } from "../server/_core/login-seguro.js";
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { eq } from "drizzle-orm";
@@ -79,32 +80,8 @@ app.get("/api/health", async (_req, res) => {
 });
 
 // ── Auth ──────────────────────────────────────
-app.post("/api/auth/login", async (req, res) => {
-  try {
-    const { email, password } = req.body as { email?: string; password?: string };
-    if (!email || !password) {
-      return res.status(400).json({ error: "Email e senha são obrigatórios" });
-    }
-    const user = await getUserByEmail(email.toLowerCase().trim());
-    if (!user || !user.passwordHash) {
-      return res.status(401).json({ error: "Email ou senha incorretos" });
-    }
-    const valid = verifyPassword(password, user.passwordHash);
-    if (!valid) {
-      return res.status(401).json({ error: "Email ou senha incorretos" });
-    }
-    const token = await createSessionToken(user.id, user.name, user.sessionVersion);
-    const cookieOpts = getSessionCookieOptions(req);
-    res.cookie(SESSION_COOKIE_NAME, token, {
-      ...cookieOpts,
-      maxAge: 30 * 24 * 60 * 60 * 1000,
-    });
-    return res.json({ id: user.id, name: user.name, email: user.email, role: user.role });
-  } catch (err: any) {
-    console.error("[auth/login]", err);
-    return res.status(500).json({ error: "Erro interno", detail: err?.message });
-  }
-});
+// Login com limite de tentativas e senha regravada no formato forte (auditoria 04/12, SEG-03).
+app.post("/api/auth/login", (req, res) => { void tratarLogin(req, res); });
 
 app.post("/api/auth/logout", async (req, res) => {
   try {
