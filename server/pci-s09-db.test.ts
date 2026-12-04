@@ -36,7 +36,8 @@ beforeAll(async () => {
       (22, 'Corretor', 'cor@x.y', null, 'corretor', true, '[]'),
       (23, 'Outro Colab Obras', 'oc@x.y', null, 'colaborador', true, '["obras"]'),
       (24, 'Usuário Inativo', 'ui@x.y', null, 'colaborador', false, '[]'),
-      (25, 'Cliente Portal', 'cp@x.y', null, 'cliente', true, '[]');
+      (25, 'Cliente Portal', 'cp@x.y', null, 'cliente', true, '[]'),
+      (26, 'Bruno Lima', 'bruno@x.y', null, 'colaborador', true, '[]');
     CREATE TABLE leads (id integer primary key, name varchar, cpf varchar, email varchar, phone varchar, address text, neighborhood varchar, simulation_value numeric);
     INSERT INTO leads VALUES (5, 'Cliente Um', '${CPF_CLIENTE_1}', 'um@x.y', '(99) 98888-7777', 'Rua do Lead', 'Bairro Um', 210000),
       (6, 'Cliente Dois', '987.654.321-00', 'dois@x.y', null, null, 'Bairro Dois', null);
@@ -50,7 +51,7 @@ beforeAll(async () => {
     CREATE TABLE operational_projects (id integer primary key, name varchar, engineer_user_id integer, lead_service_id integer, status varchar);
     INSERT INTO operational_projects VALUES (1, 'Projeto Casa Lote 1', 7, 300, 'execucao'), (2, 'Projeto Cancelado', 8, 301, 'cancelado');
   `);
-  for (const n of ["0087_pci_gerador.sql", "0096_pci_lote3.sql", "0088_perfil_engenheiro.sql", "0098_engineer_profile_cpf.sql", "0118_pci_modelos_preenchimento.sql", "0174_obra_custo_terreno_pci.sql"]) {
+  for (const n of ["0087_pci_gerador.sql", "0096_pci_lote3.sql", "0088_perfil_engenheiro.sql", "0098_engineer_profile_cpf.sql", "0118_pci_modelos_preenchimento.sql", "0174_obra_custo_terreno_pci.sql", "0178_engineer_profile_full_name.sql"]) {
     await pg.exec(migracao(n));
     await pg.exec(migracao(n));
   }
@@ -62,6 +63,9 @@ beforeAll(async () => {
       (9, false, '${CPF_INATIVO}', '(99) 98000-0000', '555', 'MA'),
       (24, true, '333.444.555-06', null, '777', 'MA'),
       (25, true, '444.555.666-07', null, '888', 'MA');
+    INSERT INTO engineer_profiles (user_id, active, cpf, phone, crea_number, crea_state, full_name) VALUES
+      (26, true, '935.411.347-80', '(99) 98111-0000', '4455', 'MA', 'Bruno Lima Carvalho dos Santos');
+    UPDATE engineer_profiles SET full_name = 'Nome Completo Inativo' WHERE user_id = 9;
   `);
   vi.spyOn(banco, "getDb").mockReturnValue(drizzle(pg) as never);
 });
@@ -83,7 +87,7 @@ describe("A — CPF do engenheiro", () => {
   it("o engenheiro escolhido vem com CPF, CREA e telefone do perfil; a leitura é registrada só com ids", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      expect(await admin.engenheiro({ projectId: 20, userId: 7 })).toMatchObject({ id: "7", nome: "Rafael Claudino", cpf: CPF_RAFAEL, crea: "1122334455", creaUf: "MA", telefone: "(99) 99111-2222", perfilAtivo: true, avisos: [] });
+      expect(await admin.engenheiro({ projectId: 20, userId: 7 })).toMatchObject({ id: "7", nome: "Rafael Claudino", cpf: CPF_RAFAEL, crea: "1122334455", creaUf: "MA", telefone: "(99) 99111-2222", perfilAtivo: true, nomeCompletoCadastrado: false });
       expect(await colabObras.engenheiro({ projectId: 20, userId: 8 })).toMatchObject({ cpf: CPF_ANA, telefone: "(86) 3222-1111" });
       const linhas = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("pci.cpf_engenheiro_lido"));
       expect(linhas).toHaveLength(2);
@@ -97,6 +101,19 @@ describe("A — CPF do engenheiro", () => {
     const s = await colabObras.sugestoesAutomaticas({ projectId: 21, rtpEngenheiroId: "25" });
     expect(JSON.stringify(s)).not.toContain("444.555.666-07");
     expect(s.ausencias.find((a) => a.chave === "rtpCpf")?.motivo).toMatch(/não está na lista de engenheiros/);
+  });
+  it("S-6: nome completo do perfil vai para RTP/RTE; sem ele, vai o nome de login e o aviso lista \"nome completo\"", async () => {
+    const bruno = await admin.engenheiro({ projectId: 20, userId: 26 });
+    expect(bruno).toMatchObject({ nome: "Bruno Lima Carvalho dos Santos", nomeCompletoCadastrado: true, avisos: [] });
+    const rafael = await admin.engenheiro({ projectId: 20, userId: 7 });
+    expect(rafael.nome).toBe("Rafael Claudino");
+    expect(rafael.avisos).toEqual(["O perfil de Engenheiro de Rafael Claudino está sem nome completo: no nome do RTP/RTE foi usado o nome de login. Complete em Configurações › Usuários."]);
+    // Perfil desativado: o nome completo do perfil também não é usado (mesma regra do CPF/CREA).
+    expect((await admin.engenheiro({ projectId: 20, userId: 9 })).nome).toBe("Eng. Desativado");
+    // "Dados automáticos": o RTE escolhido leva o nome completo; o RTP sem nome completo diz na fonte.
+    const s = await admin.sugestoesAutomaticas({ projectId: 21, rtpEngenheiroId: "7", rteEngenheiroId: "26" });
+    expect(s.sugestoes.find((x) => x.chave === "rteNome")?.valor).toBe("Bruno Lima Carvalho dos Santos");
+    expect(s.sugestoes.find((x) => x.chave === "rtpNome")?.fonte).toMatch(/perfil sem nome completo: usado o nome de login/);
   });
   it("perfil desativado ou ausente: nada do perfil e aviso claro", async () => {
     const des = await admin.engenheiro({ projectId: 20, userId: 9 });

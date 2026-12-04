@@ -24,6 +24,7 @@ import {
   dadosPessoaisNoModeloPci,
   errosPci,
   extrairModeloPreenchimentoPci,
+  comCronogramaSugeridoPci,
   faltasPerfilEngenheiroPci,
   formularioPciVazio,
   normalizarFormularioPci,
@@ -301,9 +302,13 @@ export async function engenheiroDaPci(userId: number, contexto: { usuarioId: num
   else if (!e.perfilAtivo) avisos.push(`O perfil de Engenheiro de ${nome} está desativado: CPF, CREA e telefone do perfil não foram usados. Reative em Configurações › Usuários.`);
   else {
     const faltas = faltasPerfilEngenheiroPci(e);
-    if (faltas.length) avisos.push(`O perfil de Engenheiro de ${nome} está sem ${faltas.join(", ")}: esses campos ficaram em branco. Complete em Configurações › Usuários.`);
+    // EPIC-030 S-6: sem nome completo, o nome vai como o de login (não fica em branco) — o aviso diz isso.
+    const semNome = faltas.includes("nome completo");
+    const emBranco = faltas.filter((f) => f !== "nome completo");
+    const efeito = [semNome ? "no nome do RTP/RTE foi usado o nome de login" : null, emBranco.length ? `${semNome ? "os demais campos" : "esses campos"} ficaram em branco` : null].filter(Boolean).join("; ");
+    if (faltas.length) avisos.push(`O perfil de Engenheiro de ${nome} está sem ${faltas.join(", ")}: ${efeito}. Complete em Configurações › Usuários.`);
   }
-  return { id: String(e.id), nome: e.nome, email: e.email, telefone: e.telefone, crea: e.crea, creaUf: e.creaUf, cpf: e.cpf, perfilAtivo: e.perfilAtivo, temPerfil: e.temPerfil, avisos };
+  return { id: String(e.id), nome: e.nome, nomeCompletoCadastrado: e.nomeCompletoCadastrado, email: e.email, telefone: e.telefone, crea: e.crea, creaUf: e.creaUf, cpf: e.cpf, perfilAtivo: e.perfilAtivo, temPerfil: e.temPerfil, avisos };
 }
 
 type EscolhaEngenheiro = { id: string; fonte: string; escolhido: boolean } | { id: null; motivo: string };
@@ -347,7 +352,7 @@ async function engenheirosDaObra(projectId: number, leadServiceId: number | null
     const dados = oferecidos.has(Number(e.id)) ? await dadosEngenheiroParaPci(Number(e.id)) : null;
     if (!dados) { resultado.motivos[papel] = `O engenheiro indicado (usuário nº ${e.id}) não está na lista de engenheiros do gerador (inativo ou sem acesso).`; continue; }
     registrarLeituraCpf({ usuarioId, projectId, engenheiroId: dados.id, origem: origemLeitura, comCpf: !!dados.cpf });
-    resultado[papel] = { id: e.id, fonte: e.fonte, escolhido: e.escolhido, dados: { nome: dados.nome, email: dados.email, telefone: dados.telefone, crea: dados.crea, creaUf: dados.creaUf, cpf: dados.cpf, perfilAtivo: dados.perfilAtivo, temPerfil: dados.temPerfil } };
+    resultado[papel] = { id: e.id, fonte: e.fonte, escolhido: e.escolhido, dados: { nome: dados.nome, nomeCompletoCadastrado: dados.nomeCompletoCadastrado, email: dados.email, telefone: dados.telefone, crea: dados.crea, creaUf: dados.creaUf, cpf: dados.cpf, perfilAtivo: dados.perfilAtivo, temPerfil: dados.temPerfil } };
   }
   return resultado;
 }
@@ -403,7 +408,9 @@ export async function preenchimentoAutomaticoPci(projectId: number, usuarioId: n
 
 /** Abertura sem rascunho: o formulário e o relatório (fontes, escolhas de pessoa, o que faltou). */
 async function aberturaAutomaticaPci(projectId: number, usuarioId: number | null) {
-  const s = sugestoesAutomaticasPci(await fontesAutomaticasPci(projectId, {}, usuarioId));
+  const base = sugestoesAutomaticasPci(await fontesAutomaticasPci(projectId, {}, usuarioId));
+  // EPIC-030 S-6: com prazo conhecido, o cronograma abre sugerido (terminando em 100%), se a PCI vinculada não trouxer um.
+  const s = comCronogramaSugeridoPci(formularioPciVazio(), base.sugestoes, base.ausencias);
   const { formulario, ...relatorio } = compararPreenchimentoPci(formularioPciVazio(), s.sugestoes, s.ausencias);
   return { formulario, relatorio };
 }

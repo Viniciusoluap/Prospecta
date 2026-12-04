@@ -241,3 +241,23 @@ Mesmo ramo local `fix-medicao-cache`, commit novo sem push (ver story S-5, seç�
 - **(c) pendente:** o dono olhar os nomes nas pastas do Drive dos projetos 5, 7 e 14.
 - **Frentes do pedido de 30/11 (7 itens): todas publicadas** — #350, #351, #352, #353 (+ #354 docs). Sem PR aberto.
 - **Decisões do dono ainda abertas:** PDF da medição com dados faltando (vazio × "PRAZO EXTRAPOLADO"); "valor do imóvel" acompanhar o total de produção; "em todas as opções" inclui "Por m²".
+
+## 04/12 — PCI: nome completo do engenheiro, linhas que a macro esconde, cronograma com pré-executado [EPIC-030 S-6] — commits LOCAIS
+
+Story: `docs/stories/epics/epic-030-pci-correcoes-24-11/S-6-rt-esgoto-cronograma.md`. Ramo local `fix-pci-rt-esgoto-cronograma`
+(worktree `/home/user/Prospecta-pci-dez`, sobre `c3548f62`), sem push.
+
+- **Feito:** (1) campo "Nome completo" no perfil de Engenheiro (Configurações › Usuários) → RTP/RTE da PCI; vazio usa o nome de login e
+  o aviso lista "nome completo". (2) .xls sai com as linhas que a macro do modelo controla ocultas/visíveis como a macro deixaria
+  (esgoto 109–112, DATec, norma, fabricante/EPS, fôrmas, justificativa de prazo) e a aba do Selo Casa Azul só com "Sim"; o PDF omite as
+  ocultas; campo mostrado e vazio vira pendência. (3) Cronograma sugerido (restante depois do pré-executado em partes iguais, última =
+  100,00) pelo botão "Dados automáticos" e na abertura; aviso quando o pré-executado não foi descontado.
+- **Migração (aditiva, NÃO aplicada):** `drizzle/0178_engineer_profile_full_name.sql` — `ALTER TABLE engineer_profiles ADD COLUMN IF NOT
+  EXISTS full_name varchar(255);`. Aplicar no Neon ANTES do deploy (o código lê a coluna).
+- **Testes (a) automáticos:** `server/pci-s6-rt-esgoto-cronograma.test.ts` (21), `server/pci-s09-db.test.ts` (20, com a 0178 no PGlite),
+  suítes `server/pci-*`, `server/caixa/*`, `pls-fiel-pci`, `caixa-medicao`, `engenheiro` e `tsc --noEmit`. (b) manuais: nenhum.
+  (c) produção: preencher o Nome completo do engenheiro e gerar de novo a PCI da cliente; abrir o .xls no iPad (linhas 109–112 somem com
+  Rede de Esgoto); conferir o cronograma pelo "Dados automáticos".
+- **Verificações relatadas:** terreno 60k × 120k e o "ATENÇÃO" do prazo não se reproduzem com o gerador atual (AP149 = `=AR73`; Z161 pelas
+  curvas de AK74) — sinal de resultado de fórmula antigo no arquivo; detalhes na story.
+- **Próximo passo exato:** portão de QA (@qa) → PR → aplicar 0178 no Neon → merge → conferir Vercel → dono preenche o nome completo.
