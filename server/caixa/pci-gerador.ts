@@ -17,6 +17,9 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import {
   ABA_PROPOSTA_PCI,
+  ABA_SELO_CASA_AZUL_PCI,
+  LINHAS_DA_MACRO_PCI,
+  seloCasaAzulVisivelPci,
   avisoTamanhoPci,
   CAMPOS_PCI,
   COLUNA_CUSTO_PCI,
@@ -256,6 +259,7 @@ function gerarXls(modelo: Uint8Array, form: FormularioPci): ResultadoGeracaoPci 
       avisos.push(`Imagem de localização não incluída no Excel: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  aplicarVisibilidadeDaMacroPci(p, form, avisos);
   corAutomaticaVisivelNoGooglePlanilhas(p);
   // S-2 do EPIC-030 — a CAIXA recusa anexo acima de 5.120 KB: imagem que nenhuma forma usa deixa de pesar e a foto com id de forma
   // fora do grupo da aba (PCI salva pelo código antigo) é corrigida mesmo quando não há foto nova.
@@ -276,6 +280,22 @@ function gerarXls(modelo: Uint8Array, form: FormularioPci): ResultadoGeracaoPci 
   const aviso = avisoTamanhoPci(bytes.length);
   if (aviso) avisos.push(aviso);
   return { bytes, formato: "xls", avisos, cache };
+}
+
+/**
+ * EPIC-030 S-6 (relato do dono de 04/12/2026: com "Rede de Esgoto", as perguntas da NBR 17076 saíam visíveis e em branco no iPad):
+ * cada grupo de linhas que as macros do modelo mostram/ocultam (`LINHAS_DA_MACRO_PCI`) sai como a macro deixaria — só o bit
+ * "oculta" do registro ROW muda (fórmulas, valores e cache intactos). A aba do Selo Casa Azul segue a mesma regra da macro.
+ */
+export function aplicarVisibilidadeDaMacroPci(p: PastaBiff8, form: FormularioPci, avisos: string[] = []): void {
+  for (const g of LINHAS_DA_MACRO_PCI) {
+    const oculta = !g.visivel(form.campos);
+    const semRegistro: number[] = [];
+    for (let linha = g.de; linha <= g.ate; linha++) if (!p.definirLinhaOculta(ABA_PROPOSTA_PCI, linha, oculta)) semRegistro.push(linha);
+    // Linha sem registro ROW fica sempre visível no Excel: só importa quando deveria ficar oculta.
+    if (oculta && semRegistro.length) avisos.push(`Linha(s) ${semRegistro.join(", ")} (${g.nome}) não puderam ser ocultadas: o modelo não tem o registro da linha.`);
+  }
+  if (p.abas.some((a) => a.nome === ABA_SELO_CASA_AZUL_PCI)) p.definirAbaOculta(ABA_SELO_CASA_AZUL_PCI, !seloCasaAzulVisivelPci(form.campos));
 }
 
 /**
