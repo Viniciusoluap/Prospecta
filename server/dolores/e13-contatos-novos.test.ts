@@ -361,6 +361,28 @@ describe("E13 — contato novo", () => {
     expect(enviadosPara(N).filter(t => t.startsWith("Conheça"))).toHaveLength(1);
   });
 
+  it("portão (Codex PR #357): a equipe assume a conversa ENQUANTO o modelo pensa → enviar_campanha não manda o material", async () => {
+    const N = "5599930000017";
+    await banco.pg.exec(`INSERT INTO whatsapp_campanhas (nome, empreendimento, texto, ativa) VALUES ('Lançamento Jardins', 'Residencial Jardins', 'Conheça o Residencial Jardins: casas de 2 quartos.', true)`);
+    let assumiu = false;
+    definirDependenciasMarcacao({
+      agora: () => AGORA, enviar: (async () => { throw new Error("nada vai a grupo aqui"); }) as never, contador: async () => 1_000,
+      cliente: async p => {
+        pedidos.push(JSON.parse(JSON.stringify(p)));
+        // a equipe toca em "Assumir" na Central no meio da rodada do modelo
+        if (!assumiu) { assumiu = true; await assumirPelaEquipe("prospecta-dolores", chaveDoNumero(N)!, null); return usar("enviar_campanha"); }
+        return texto("Te mandei as informações! Qual o seu nome completo?");
+      },
+    });
+    await escreve(N, "Vi o anúncio do Residencial Jardins, quero saber mais");
+    expect(assumiu).toBe(true);
+    expect(enviadosPara(N)).toEqual([]); // nem o material da campanha, nem a resposta do modelo
+    expect(await q(`SELECT * FROM whatsapp_saudacoes`)).toHaveLength(0); // a vaga da campanha não foi gasta
+    const [aud] = await q<{ resultado: string; motivo: string }>(`SELECT resultado, motivo FROM dolores_acoes WHERE funcao = 'contato_novo_ferramenta' ORDER BY id DESC LIMIT 1`);
+    expect(aud).toMatchObject({ resultado: "recusada" });
+    expect(aud.motivo).toContain("enviar_campanha");
+  });
+
   it("interruptor desligado → comportamento de hoje: só a saudação, sem IA", async () => {
     await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = false;
       INSERT INTO whatsapp_campanhas (nome, texto, ativa) VALUES ('C', 'Olá! Conheça a Prospecta.', true)`);

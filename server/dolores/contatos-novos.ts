@@ -632,6 +632,12 @@ export async function executarFerramentaDoContato(nome: unknown, argumentos: unk
     if (!semArgumentos.safeParse(args).success) { await auditar("recusada", "enviar_campanha não aceita argumentos"); return { ok: false, corpo: { ok: false, erro: "Sem argumentos." } }; }
     if (!c.conversa.campanhaId) { await auditar("recusada", "enviar_campanha: sem campanha ativa"); return { ok: false, corpo: { ok: false, erro: "Não há campanha ativa. Não fale de campanha." } }; }
     if (c.conversa.campanhaEnviada) return { ok: true, corpo: { ok: true, enviada: false, aviso: "O material já foi enviado a esta pessoa antes." } };
+    // portão de segurança (revisão do Codex, PR #357): a equipe pode ter assumido/respondido a conversa ENQUANTO o modelo pensava.
+    // Confere DE NOVO, na hora do envio, a pausa, o interruptor e o silêncio/assunção — como `enviarConferido`. Falha ao ler → não envia.
+    if (!(await podeEnviarAoContatoAgora(c.cfg, c.conversa.numero))) {
+      await auditar("recusada", "enviar_campanha: conversa com a equipe, em silêncio ou atendimento desligado; nada enviado", { campanhaId: c.conversa.campanhaId });
+      return { ok: false, corpo: { ok: false, enviada: false, erro: "O material não pode ser enviado agora; a equipe segue a conversa." } };
+    }
     const r = await enviarSaudacao({ cfg: c.cfg, conn: c.conn, numero: c.conversa.numero, prazoFinal: c.prazoFinal, autor: c.autor, config: c.config }).catch(() => "saudacao-erro");
     const enviada = r === "saudacao-enviada" || r === "saudacao-enviada-parcial";
     if (enviada || r === "saudacao-ja-enviada") {
@@ -858,13 +864,20 @@ export async function reenviarResumosPendentes(p: { agora: Date; prazoFinal: num
   return saida;
 }
 
+/** Na HORA de um envio automático ao contato novo: sem pausa por falha, interruptor ligado e conversa sem silêncio/assunção da equipe. */
+async function podeEnviarAoContatoAgora(cfg: DoloresWhatsappConfig, numero: string): Promise<boolean> {
+  try {
+    const config = await lerConfigAtendimento();
+    if (pausadaPorFalha || !config.novosLigado) return false;
+    return !(await conversaEmSilencio(numero, agoraDoRoteamento(), cfg.instancia));
+  } catch { return false; }
+}
+
 /**
  * Envio ao contato: confere DE NOVO, na hora, o interruptor e o silêncio da conversa (a equipe pode ter respondido durante a IA);
  * depois, o único envio a contato (`enviarAoContato`: destino, conexão, pausa geral, filtros de saída).
  */
 async function enviarConferido(cfg: DoloresWhatsappConfig, conn: ConexaoDaEmpresa, e: EntradaDoContato, texto: string, id: number, o: Opcoes, leadId: number | null) {
-  const config = await lerConfigAtendimento();
-  if (pausadaPorFalha || !config.novosLigado) return false;
-  if (await conversaEmSilencio(e.numero, agoraDoRoteamento(), cfg.instancia)) return false;
+  if (!(await podeEnviarAoContatoAgora(cfg, e.numero))) return false;
   return enviarAoContato({ cfg, conn, numero: e.numero, texto, tipo: "resposta_contato", prazoFinal: o.prazoFinal, autor: o.autor, leadId, pedidoId: `contato:${id}`, nome: e.nome ?? null });
 }
