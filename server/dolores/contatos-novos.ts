@@ -54,7 +54,7 @@ const MAX_HISTORICO = 12;
 const JANELA_HISTORICO_MS = 24 * 60 * 60_000;
 
 type Config = Awaited<ReturnType<typeof lerConfigAtendimento>>;
-export type EntradaDoContato = { externalId: string; numero: string; enviadaEm: Date | null; texto: string; origem: "texto" | "audio"; nome?: string | null };
+export type EntradaDoContato = { externalId: string; numero: string; enviadaEm: Date | null; texto: string; origem: "texto" | "audio"; nome?: string | null; centralId?: number | null };
 type Opcoes = { autor: number | null; prazoFinal: number; ms: () => number; obterCredencial: () => Promise<CredencialGrupo> };
 
 /** O que fica gravado da mensagem do contato (pergunta, motivo): CPF fora, filtro do registro, sequências de dígitos cortadas. */
@@ -111,14 +111,32 @@ async function somarTentativa(id: number, agora: Date): Promise<number> {
   return Number(r?.tentativas ?? MAX_TENTATIVAS_IDENTIDADE);
 }
 
-/** As últimas mensagens desta conversa na Central (conexão da empresa), mais antigas primeiro, sem a mensagem atual. */
-async function historicoDaConversa(conn: ConexaoDaEmpresa, numero: string, externalId: string, agora: Date) {
+/**
+ * As últimas mensagens desta conversa na Central (conexão da empresa), mais antigas primeiro, sem a mensagem atual.
+ * Revisão do Codex (PR #357, P2): num mesmo aviso (`messages.upsert` com várias mensagens), `tratarTerceiro` grava TODAS na Central
+ * antes de os tratamentos rodarem. O histórico de uma mensagem não pode enxergar as que chegaram DEPOIS dela: as de entrada valem só
+ * se gravadas ANTES da linha atual da Central (id menor). As de saída (respostas já enviadas, inclusive a mensagens anteriores deste
+ * mesmo aviso) continuam: são passado de fato. A linha atual vem de quem chama (`centralId`) ou é achada pelo id externo; sem ela
+ * (a gravação na Central falhou), falha fechada: nenhuma mensagem de entrada conta (só as respostas já enviadas).
+ */
+async function historicoDaConversa(conn: ConexaoDaEmpresa, numero: string, e: Pick<EntradaDoContato, "externalId" | "centralId">, agora: Date) {
   const desde = new Date(agora.getTime() - JANELA_HISTORICO_MS);
-  const linhas = await getDb().select({ direcao: whatsappMessages.direcao, mensagem: whatsappMessages.mensagem, externalId: whatsappMessages.externalId, criada: whatsappMessages.createdAt })
+  const db = getDb();
+  let atual = e.centralId ?? null;
+  if (!atual) {
+    const [l] = await db.select({ id: whatsappMessages.id }).from(whatsappMessages)
+      .where(and(eq(whatsappMessages.connectionId, conn.id), eq(whatsappMessages.externalId, e.externalId), eq(whatsappMessages.direcao, "entrada")))
+      .orderBy(desc(whatsappMessages.id)).limit(1);
+    atual = l?.id ?? null;
+  }
+  const soAnteriores = atual
+    ? sql`${whatsappMessages.id} <> ${atual} AND (${whatsappMessages.direcao} <> 'entrada' OR ${whatsappMessages.id} < ${atual})`
+    : sql`${whatsappMessages.direcao} <> 'entrada'`;
+  const linhas = await db.select({ direcao: whatsappMessages.direcao, mensagem: whatsappMessages.mensagem, externalId: whatsappMessages.externalId, criada: whatsappMessages.createdAt })
     .from(whatsappMessages)
-    .where(and(eq(whatsappMessages.connectionId, conn.id), eq(whatsappMessages.destinatario, numero.replace(/\D/g, "")), sql`${whatsappMessages.createdAt} > ${desde}`))
+    .where(and(eq(whatsappMessages.connectionId, conn.id), eq(whatsappMessages.destinatario, numero.replace(/\D/g, "")), sql`${whatsappMessages.createdAt} > ${desde}`, soAnteriores))
     .orderBy(desc(whatsappMessages.id)).limit(MAX_HISTORICO + 1);
-  return linhas.filter(l => l.externalId !== externalId).slice(0, MAX_HISTORICO).reverse();
+  return linhas.filter(l => l.externalId !== e.externalId).slice(0, MAX_HISTORICO).reverse();
 }
 
 /** Passa a conversa para a equipe: "assumida" (sem prazo), como o botão "Assumir (humano)" da Central — sem autor humano. */
@@ -272,7 +290,7 @@ async function atenderContato(cfg: DoloresWhatsappConfig, conn: ConexaoDaEmpresa
     return "novo-sem-tempo";
   }
   const campanha = await campanhaAtiva().catch(() => null);
-  const historico = await historicoDaConversa(conn, e.numero, e.externalId, agora).catch(() => []);
+  const historico = await historicoDaConversa(conn, e.numero, e, agora).catch(() => []);
   const ctx: ContextoDaConversa = { estadoId: estado.id, numero: e.numero, chave, campanhaId: campanha?.id ?? null, passar: null, campanhaEnviada: estado.campanhaId !== null && estado.campanhaId === (campanha?.id ?? -1) };
   const escopo: EscopoDoGrupo = {
     tipo: "cliente", ferramentas: ferramentasDoContatoNovo, prompt: promptDoContatoNovo(campanha ? { nome: campanha.nome, empreendimento: campanha.empreendimento } : null),
@@ -326,7 +344,7 @@ async function identificar(cfg: DoloresWhatsappConfig, conn: ConexaoDaEmpresa, e
     const comCpf = await db.select({ id: leads.id, name: leads.name, phone: leads.phone }).from(leads)
       .where(and(isNull(leads.deletedAt), sql`regexp_replace(coalesce(${leads.cpf}, ''), '[^0-9]', '', 'g') IN (${sql.join(validos.slice(0, 3).map(v => sql`${v}`), sql`, `)})`)).limit(20);
     if (comCpf.length) {
-      const historico = await historicoDaConversa(conn, e.numero, e.externalId, agora).catch(() => []);
+      const historico = await historicoDaConversa(conn, e.numero, e, agora).catch(() => []);
       // portão E13 (achado 5): o nome vale só na MESMA mensagem do CPF ou na imediatamente anterior da pessoa
       const anterior = historico.filter(h => h.direcao === "entrada").at(-1)?.mensagem;
       const textos = anterior ? [e.texto, anterior] : [e.texto];

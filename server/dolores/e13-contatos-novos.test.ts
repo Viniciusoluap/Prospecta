@@ -17,8 +17,8 @@ import { appRouter } from "../routers.js";
 import { limparPausaDoAtendimento } from "./atendimento.js";
 import { definirClienteModelo } from "./cerebro.js";
 import { definirDependenciasClassificacao } from "./classificacao.js";
-import { FERRAMENTAS_DO_CONTATO_NOVO, limparPausaDosContatosNovos, MAX_LEADS_DIA, MAX_TENTATIVAS_RESUMO, perguntaRestante, reenviarResumosPendentes } from "./contatos-novos.js";
-import { lerConfigAtendimento } from "./roteamento.js";
+import { assumirPelaEquipe, FERRAMENTAS_DO_CONTATO_NOVO, limparPausaDosContatosNovos, MAX_LEADS_DIA, MAX_TENTATIVAS_RESUMO, perguntaRestante, reenviarResumosPendentes } from "./contatos-novos.js";
+import { chaveDoNumero, lerConfigAtendimento } from "./roteamento.js";
 import { diaDeImperatriz } from "../../shared/dolores/grupos.js";
 import { funcaoDaChamada, type FuncaoDoConsumo } from "../../shared/dolores/custo.js";
 import { definirRelogioCron, tratarCronDolores } from "./rondas.js";
@@ -847,5 +847,77 @@ describe("E13 — revisão do Codex (PR #357, P2): um resumo novo a cada nova pa
     expect(novos).toHaveLength(1);
     expect(novos[0]).toContain(`#${novo.id}`);
     expect((await q(`SELECT resumo_enviado, resumo_tentativas FROM dolores_contatos_novos`))[0]).toMatchObject({ resumo_enviado: true, resumo_tentativas: 1 });
+  });
+});
+
+describe("E13 — revisão do Codex (PR #357, P2): várias mensagens no MESMO aviso (messages.upsert em lote)", () => {
+  it("achado 1: nome, CPF e pergunta no mesmo lote → o histórico do CPF só vê o que chegou ANTES (o nome) e vincula; nada de tentativa falha", async () => {
+    const N = "5599930000061";
+    respostas.push(texto("Pode me passar o CPF?"), texto("Sua obra está em andamento."));
+    await chamar(aviso(direta({ de: N, texto: "Sou Karine Silva Souza" }), direta({ de: N, texto: `CPF ${CPF_KARINE}` }), direta({ de: N, texto: "Qual o prazo da minha obra?" })));
+    expect(await q(`SELECT lead_id FROM dolores_vinculos_telefone`)).toEqual([{ lead_id: karine }]);
+    expect((await lead(karine)).phone).toBe("99930000061");
+    expect(enviadosPara(N)).not.toContain(FRASE_NAO_LOCALIZEI);
+    expect(enviadosPara(N)).toContain(FRASE_VINCULADO);
+    expect((await q<{ tentativas: number }>(`SELECT tentativas FROM dolores_contatos_novos`))[0].tentativas).toBe(0);
+    expect(await q(`SELECT * FROM dolores_acoes WHERE funcao = 'contato_identidade' AND resultado = 'recusada'`)).toHaveLength(0);
+    // a primeira mensagem (o nome) não enxergou as que chegaram depois dela no mesmo lote
+    expect(JSON.stringify(pedidos[0])).not.toContain("Qual o prazo");
+    expect(JSON.stringify(pedidos[0])).not.toContain("[CPF informado]");
+    expect(JSON.stringify(pedidos)).not.toContain(CPF_KARINE);
+  });
+
+  it("achado 1: a resposta já enviada a uma mensagem anterior do lote continua no histórico (é passado de fato)", async () => {
+    const N = "5599930000062";
+    respostas.push(texto("Pode me passar o seu nome completo?"), texto("Obrigada! E a sua cidade?"));
+    await chamar(aviso(direta({ de: N, texto: "Oi, quero comprar uma casa" }), direta({ de: N, texto: "Moro em Imperatriz" })));
+    expect(pedidos).toHaveLength(2);
+    const segundo = JSON.stringify(pedidos[1]);
+    expect(segundo).toContain("Oi, quero comprar uma casa");
+    expect(segundo).toContain("Pode me passar o seu nome completo?");
+    expect(JSON.stringify(pedidos[0])).not.toContain("Moro em Imperatriz");
+  });
+
+  it("achado 2: identificação completa e depois uma pergunta no mesmo lote → a pergunta vai ao atendimento de CLIENTE (com as leituras dele)", async () => {
+    const N = "5599930000063";
+    respostas.push(texto("Sua obra está em andamento."));
+    const r = await chamar(aviso(direta({ de: N, texto: `Sou Karine Silva Souza, CPF ${CPF_KARINE}` }), direta({ de: N, texto: "Como está minha obra?" })));
+    expect(enviadosPara(N)).toEqual([FRASE_VINCULADO, "Sua obra está em andamento."]);
+    expect(pedidos).toHaveLength(1);
+    expect(JSON.stringify(pedidos[0].ferramentas)).toContain("andamento_do_cliente");
+    expect((r.body as { rota?: Record<string, number> }).rota?.["novo-reclassificado-cliente"]).toBe(1);
+    const atendimentos = await q<{ lead_id: number | null; situacao: string }>(`SELECT lead_id, situacao FROM dolores_atendimentos ORDER BY id`);
+    expect(atendimentos.at(-1)).toMatchObject({ lead_id: karine, situacao: "respondida" });
+  });
+
+  it("achado 2 (segurança): reclassificado como cliente, mas \"Atender clientes\" desligado → silêncio (as travas do atendimento de cliente valem)", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET cliente_ligado = false WHERE id = 1`);
+    const N = "5599930000064";
+    respostas.push(texto("não deveria sair"));
+    const r = await chamar(aviso(direta({ de: N, texto: `Sou Karine Silva Souza, CPF ${CPF_KARINE}` }), direta({ de: N, texto: "Como está minha obra?" })));
+    expect(enviadosPara(N)).toEqual([FRASE_VINCULADO]);
+    expect(pedidos).toHaveLength(0);
+    expect((r.body as { rota?: Record<string, number> }).rota?.["cliente-desligado"]).toBe(1);
+  });
+
+  it("achado 2 (segurança): reclassificado como cliente com a conversa assumida pela equipe → calada", async () => {
+    const N = "5599930000065";
+    await assumirPelaEquipe("prospecta-dolores", chaveDoNumero(N)!, null);
+    const r = await chamar(aviso(direta({ de: N, texto: `Sou Karine Silva Souza, CPF ${CPF_KARINE}` }), direta({ de: N, texto: "Como está minha obra?" })));
+    // assumida: nem a identificação nem a pergunta recebem resposta automática
+    expect(enviadosPara(N)).toEqual([]);
+    expect(pedidos).toHaveLength(0);
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect((r.body as { rota?: Record<string, number> }).rota?.["novo-assumida"]).toBe(2);
+  });
+
+  it("achado 2: identificação que NÃO confere → a pergunta seguinte continua contato novo (sem as leituras de cliente)", async () => {
+    const N = "5599930000066";
+    respostas.push(texto("Posso te ajudar com outra coisa?"));
+    await chamar(aviso(direta({ de: N, texto: `Sou Karine Souza Lima, CPF ${CPF_KARINE}` }), direta({ de: N, texto: "Como está minha obra?" })));
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect(enviadosPara(N)[0]).toBe(FRASE_NAO_LOCALIZEI);
+    expect(pedidos).toHaveLength(1);
+    expect(JSON.stringify(pedidos[0].ferramentas)).not.toContain("andamento_do_cliente");
   });
 });
