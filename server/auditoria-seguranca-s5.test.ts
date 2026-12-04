@@ -337,6 +337,10 @@ describe("A9: webhook da Meta, cron, /api/health e detalhes de erro", () => {
     const geral = cfg.headers.find((h: any) => h.source === "/(.*)");
     const valor = (k: string) => geral.headers.find((h: any) => h.key === k)?.value as string;
     expect(valor("Content-Security-Policy")).toMatch(/frame-ancestors 'self'/);
+    // QA S-5: object-src 'none' APLICADO herda para os PDFs em blob: (prévia da proposta em iframe, "abrir em nova aba") e o
+    // leitor de PDF do Chrome é bloqueado como plugin. Fica só no Report-Only até conferir o console em produção.
+    expect(valor("Content-Security-Policy")).not.toMatch(/object-src/);
+    expect(valor("Content-Security-Policy-Report-Only")).toMatch(/object-src 'none'/);
     expect(valor("X-Frame-Options")).toBe("SAMEORIGIN");
     expect(valor("X-Content-Type-Options")).toBe("nosniff");
     expect(valor("Content-Security-Policy-Report-Only")).toMatch(/default-src 'self'/);

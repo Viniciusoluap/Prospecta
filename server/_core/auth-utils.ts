@@ -11,9 +11,10 @@ import { COOKIE_NAME } from "../../shared/const.js";
  * A produção usa JWT_SECRET hoje: o cofre das chaves (secret-vault.ts), o aviso da Dolores e os webhooks dependem dela.
  */
 export function segredoDaSessao(ambiente: NodeJS.ProcessEnv = process.env): string {
-  const segredo = ambiente.JWT_SECRET?.trim();
-  if (segredo) {
-    if (segredo.length < 32) console.warn("[auth] JWT_SECRET com menos de 32 caracteres: troque por um segredo longo.");
+  const segredo = ambiente.JWT_SECRET;
+  if (segredo?.trim()) {
+    if (segredo.trim().length < 32) console.warn("[auth] JWT_SECRET com menos de 32 caracteres: troque por um segredo longo.");
+    // QA S-5: o valor é usado como está (sem trim), igual a antes e a ENV.cookieSecret — as sessões abertas continuam valendo.
     return segredo;
   }
   const producao = ambiente.VERCEL ? ambiente.VERCEL_ENV === "production" : ambiente.NODE_ENV === "production";

@@ -1,6 +1,6 @@
 # S-5 — Segurança restante (A5–A9)
 
-**Status:** InReview · Epic: EPIC-033 · Branch de trabalho: `wip-s5` (worktree local; sem push)
+**Status:** Done · Epic: EPIC-033 · Branch de trabalho: `wip-s5` (worktree local; sem push)
 **Decisões do dono aplicadas:** CLAUDE.md › "EPIC-033", itens 5 (empreiteiro), 6 (criar obra), 7 (painel e corretores) e 8 (termo).
 **Achados da auditoria:** `relatorios/04-seguranca-permissoes.md` — SEG-05 a SEG-17.
 
@@ -49,7 +49,8 @@
 - [x] Cron `/api/cron/mcmv-reminder`: usa `cronAutorizado` (sem `CRON_SECRET` recusa sempre; tempo constante).
 - [x] `/api/health` responde "Banco indisponível" (detalhe só no log); nenhuma resposta de `api/index.ts` leva `detail`.
 - [x] Cabeçalhos em `vercel.json` (todas as rotas), em modo compatível:
-      - aplicado: `Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'`,
+      - aplicado: `Content-Security-Policy: frame-ancestors 'self'; base-uri 'self'` (`object-src 'none'` foi para o
+        Report-Only no portão de QA: aplicado, bloqueava o leitor de PDF do Chrome nas prévias em `blob:`),
         `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`;
       - só observação (`Content-Security-Policy-Report-Only`, não bloqueia nada): `default-src 'self'`; scripts do próprio
         site + inline/eval + blob (three.js/maplibre) + vercel.live; estilos inline + Google Fonts; fontes Google Fonts/data;
@@ -96,7 +97,7 @@ server/auditoria-seguranca-s5.test.ts (novo), server/auth-session.test.ts, teste
    `vitest server/auth-session.test.ts`, que importa `auth-utils.ts`: sem a variável no ambiente de produção, o build falha
    antes de publicar (melhor que publicar quebrado).
 3. **CSP**: o que bloqueia de fato é só `frame-ancestors 'self'` (o site não pode ser embutido em outro domínio, inclusive a
-   maquete pública) e `object-src 'none'`/`base-uri 'self'`. A política completa está em Report-Only: conferir o console do
+   maquete pública) e `base-uri 'self'`. A política completa está em Report-Only: conferir o console do
    navegador em produção (site, painel, maquete, mapas, e-mails) antes de passar a aplicá-la.
 4. **Webhook da Meta**: se `WHATSAPP_WEBHOOK_SECRET` não estiver na Vercel, avisos de entrega/leitura nesse endereço passam a ser
    recusados (a Central usa a Evolution em `/api/whatsapp/evolution-webhook`, que não muda).
@@ -129,3 +130,64 @@ server/auditoria-seguranca-s5.test.ts (novo), server/auth-session.test.ts, teste
 - (b) Manuais: nenhum em navegador nesta etapa.
 - (c) Pendentes em produção: login de conta antiga mostra o termo e só libera depois do aceite; formulário do site com 6 envios
   seguidos; `/api/health`; cabeçalhos em `curl -I https://prospectaconstrucoes.com/`; painel por colaborador sem o módulo.
+
+## QA Results
+
+**Portão de QA — @qa (Quinn), 04/12/2026 — Decisão: CONCERNS (aprovado para publicar) → Done**
+
+Revisado o diff `origin/main...HEAD` (commit 2130f4a4) item por item contra SEG-05 a SEG-17 e as decisões 5–8 do dono. Nada
+ficou pela metade depois do reinício: os 26 arquivos batem com a lista da story; o commit "wip" só trouxe story, EPIC e testes.
+
+**Corrigido no portão (commit do QA):**
+1. ALTO — `vercel.json`: `object-src 'none'` APLICADO vale para a página do painel e é herdado pelos PDFs em `blob:` (prévia
+   da proposta do terreno em iframe e "Abrir em nova aba"); o leitor de PDF do Chrome é um plugin e seria recusado
+   ("Refused to load plugin data … object-src 'none'"). Também chegaria às respostas de PDF de `/api` mostradas em iframe na
+   Central. Saiu do cabeçalho aplicado e ficou só no Report-Only (o aplicado agora é `frame-ancestors 'self'; base-uri 'self'`
+   + `X-Frame-Options: SAMEORIGIN`). Teste em `auditoria-seguranca-s5.test.ts` trava isso.
+2. ALTO (testes vermelhos) — `server/admin-permissions.test.ts` não acompanhou o módulo novo nem a decisão 7 (2 falhas).
+   Expectativas atualizadas: lista com `painelGerencial`; colaborador sem o módulo NÃO abre `analytics.*`, com o módulo abre.
+3. BAIXO — `auth-utils.ts`: o `JWT_SECRET` era usado com `trim()`, diferente de antes e de `ENV.cookieSecret`; se o valor da
+   Vercel tiver espaço/quebra no fim, todas as sessões cairiam. Agora o valor é usado como está (o `trim` só decide se existe).
+
+**Conferido (sem defeito):**
+- Termo no servidor: `requireUser` e `adminProcedure` chamam `exigirTermoNoServidor`; livres só `auth.me`, `auth.logout`
+  (os dois são públicos de qualquer forma), `consentimento.minhaSituacao/aceitar/meuConsentimento`. O aceite e o "Sair" do
+  modal funcionam (rota livre + `/api/auth/logout` Express). Falha de banco → INTERNAL (não libera); cache só do "já aceitou",
+  limpo no aceite e nas duas retiradas. Modal montado em todas as áreas logadas (admin, portal, corretor, empreiteiro). Nenhum
+  `createCaller` em produção. Atalho de teste só com `VITEST` + `PROSPECTA_TESTE_TERMO_ACEITO=1` (vitest.config).
+- JWT: produção (Vercel `VERCEL_ENV=production`; fora, `NODE_ENV=production`) sem a variável lança no carregamento; preview e
+  local usam segredo aleatório só quando a variável falta (na Vercel ela existe nos três ambientes). Nenhum outro ponto usa o
+  texto fixo antigo.
+- Webhook `/api/whatsapp/webhook`: porte do Santa Fé (PR #308 já dizia "avaliar se deve ir para produção"). A Evolution usa
+  `/api/whatsapp/evolution-webhook` (`URL_WEBHOOK_EVOLUTION`) e a YCloud `/api/ycloud/webhook`; nada do sistema registra esse
+  endereço. Recusar tudo sem o segredo não afeta função ativa.
+- Formulários/setup: chaves `form-ip:`/`form-dest:`/`setup-ip:` são SHA-256 (sem dado pessoal), `form-equipe`/`setup-geral`
+  fixas; IP por `ipDaRequisicao` (só `VERCEL` ou `TRUST_PROXY=1` confiam em cabeçalho); sem migração nova; `userId` do público
+  ignorado. Setup: token em tempo constante, 409 sem `confirmarPromocao`, `sessionVersion + 1` na promoção, resposta sem e-mail.
+- Empreiteiro: `listarInvestidores` vazio, `listarEmpreiteiros` só ele, `resumo` com investidores anônimos (percentuais e lucro
+  mantidos → Base/Lucro do Empreiteiro iguais); ele não alcança `salvarInvestidores`/`salvarValores` (`PROCEDIMENTOS_DO_EMPREITEIRO`).
+- Imóveis: `getById`/`getBySlug` devolvem não publicado só a quem tem o módulo; as telas que usam são `/admin/imoveis/*`
+  (módulo Imóveis) e a pública por slug.
+- Criar obra (`requireModule obras`), painel (`painelGerencial` em `analytics.*`, rota `/admin/dashboard`; o módulo aparece nos
+  checkboxes de Usuários e acesso, que listam `ADMIN_MODULES`) e `conexoesCorretores` só admin (servidor + tela).
+
+**Preocupações registradas (não bloqueiam):**
+- MÉDIO — Rotas REST com sessão (`api/index.ts`: fotos de obra, mídia do WhatsApp, documentos de usuário/projeto, PCI, logotipo,
+  central de vendas) não exigem o termo; quem não aceitou e já sabe um endereço ainda lê/envia por elas. Já está nas pendências;
+  recomendo uma story curta com um middleware Express único. A ponte da Dolores e os webhooks não usam sessão (não precisam).
+- BAIXO — O contador `setup-geral` (20/h) conta antes do token: alguém de fora pode deixar a rota de emergência ocupada por até
+  1 hora. Aceitável para rota que só existe com `ADMIN_SETUP_TOKEN`.
+- NOTA — `frame-ancestors 'self'` impede embutir a maquete pública em site de terceiro; não há uso disso no código nem nas stories.
+
+**Testes do portão:** `npx tsc --noEmit -p .` OK. Com `TZ=UTC`: auditoria-seguranca-s5 + consentimento + auth-session +
+admin-permissions + perfis-acesso + rbac + rbac-legacy-migration + obra-financeiro-router + imoveis-obra-reconciliacao +
+whatsapp-* (16 arquivos, 195 testes; 2 falhas do admin-permissions corrigidas, depois 43/43 nos três arquivos tocados);
+portal-empreiteiro + auditoria-seguranca-s1 (26/26); admin-workflows, api-rotas-producao, imports-esm, relatorios,
+tests/construction, integracoes-*, ycloud/, fiscal (307/308 — a falha é tempo limite de 5 s ao importar o schema; com tempo
+maior 7/7, também falha sem as mudanças); 25 suítes da Dolores que citam as rotas tocadas (492/493 — a falha é a anterior
+`e8-respostas-e-custo` "preços por modelo e cotação", mês fixo 2026-11, fora do escopo). A suíte inteira não fechou em
+28 min nesta máquina (memória); os arquivos tocados e os que citam as rotas mudadas foram rodados.
+
+**Para o dono depois de publicar (passo a passo na seção "O que depende do dono"):** conferir o console do navegador na
+prévia de PDF da proposta e na Central (Report-Only só avisa); colaboradores que usavam o Painel gerencial precisam do módulo
+marcado; no próximo acesso todos (inclusive o admin) aceitam o termo uma vez.
