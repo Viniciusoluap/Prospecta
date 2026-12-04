@@ -36,6 +36,7 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
 - S-3 na Vercel: READY (dpl_GfMbzAL9PE2AmSeYSokQ7EXKAcQn), sem erro de execução nas 2 h seguintes.
 - S-4 (telas C2–C9 + DH-10): implementada pelo @dev em `wip-s4` (worktree no scratchpad); `main` mesclada (d537503e, conflitos de datas resolvidos mantendo o conversor da S-3 e o `null` da S-4; tsc 0 erros); portão de QA em andamento.
+  Decisões do dono (04/12): SLA da tarefa EDITÁVEL (fazer na S-4 depois do QA, em criar e Editar); tipo de projeto continua do CRM; UF da incorporação continua obrigatória.
   Migração aditiva `drizzle/0179_leads_fgts_interesse.sql` deve ser aplicada no Neon ANTES do deploy (as consultas de leads passam a ler as colunas novas).
 - S-5 (A5–A9): em implementação pelo @dev em `wip-s5`.
 - S-5 a S-7.
