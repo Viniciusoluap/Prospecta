@@ -91,7 +91,7 @@ export async function criarTarefa(args: z.infer<typeof entradaCriarTarefa>, ctx:
   }
   const descricao = [descricaoDoDono, `— Criada por ${MARCA_DOLORES} a pedido do dono.`].filter(Boolean).join("\n\n");
   const criada = await createTask({
-    title: titulo, description: descricao, assignedTo: responsavel.name || `Usuário #${responsavel.id}`,
+    title: titulo, description: descricao, assignedTo: responsavel.name || `Usuário #${responsavel.id}`, assignedUserId: responsavel.id,
     relatedType, relatedId, priority: PRIORIDADE[args.prioridade], status: "pending", dueAt,
   }, tx);
   const prazoTexto = dueAt ? diaFortaleza(dueAt)!.split("-").reverse().join("/") : "sem prazo";

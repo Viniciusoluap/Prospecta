@@ -12,7 +12,7 @@ import {
   type ModeloMaquete, type OrigemMedida, type Pavimento, type TipoMaquete,
 } from "../../shared/maquete-3d/modelo.js";
 import {
-  MAX_BYTES_DOCUMENTOS, PODE_LER, TIPOS_PRANCHA, documentoSchema, leituraVazia, lerEstadoLeitura, motorEfetivo, type ConfigMaquete, type DocumentoMaquete,
+  MAX_BYTES_DOCUMENTOS, PODE_LER, PRAZO_MAXIMO_LOTE_MS, TIPOS_PRANCHA, documentoSchema, leituraVazia, lerEstadoLeitura, motorEfetivo, type ConfigMaquete, type DocumentoMaquete,
   type EstadoLeitura, type MotorLeitura, type PassoLeitura, type StatusMaquete,
 } from "../../shared/maquete-3d/regras.js";
 import { MAX_PAGINAS } from "./pdf-vetorial.js";
@@ -438,6 +438,8 @@ export const mensagemSemChave = (motivo: string | null | undefined) => motivo ==
 
 /** Consultas seguidas que falharam (rede, API fora do ar) antes de o passo virar erro claro. */
 export const MAX_FALHAS_CONSULTA = 30;
+/** EPIC-033 S-6b (E3): lote que passou do prazo máximo sem terminar (ver `PRAZO_MAXIMO_LOTE_MS`). */
+export const MENSAGEM_LOTE_VENCIDO = "A IA não devolveu a leitura desta prancha em 26 horas (o lote da Anthropic expira em 24 h e o que não foi lido não é cobrado): a tentativa foi encerrada, nada foi cobrado e a confirmação foi devolvida. Tente de novo este passo ou siga sem a IA.";
 
 /** Mensagens de quando o lote termina sem resultado (pela documentação da Anthropic, nada é cobrado nesses casos). */
 export const MENSAGENS_LOTE_SEM_RESULTADO = {
@@ -553,6 +555,16 @@ async function consultarPranchaIA(estado: EstadoLeitura, passo: PassoLeitura, co
     return "mudou";
   }
   if (situacao.andamento !== "terminado") {
+    // EPIC-033 S-6b (E3): o lote da Anthropic expira em 24 h (o que não foi lido não é cobrado). Ainda "em andamento" depois do
+    // prazo máximo, é dado como vencido: pede o cancelamento (melhor esforço), devolve a confirmação e o passo vira erro para
+    // tentar de novo. Sem isto, uma consulta que nunca termina deixava a maquete "lendo o projeto" para sempre.
+    const enviado = Date.parse(lote.enviadoEm);
+    if (!lote.adotado && Number.isFinite(enviado) && agora().getTime() - enviado > PRAZO_MAXIMO_LOTE_MS) {
+      await dependencias().lote.cancelar(lote.id, credencial!, Math.min(8_000, prazoDaIA(x))).catch(() => undefined);
+      passo.lote = null;
+      devolverReserva(x, estado);
+      throw new LeituraIndisponivel(MENSAGEM_LOTE_VENCIDO);
+    }
     if (lote.situacao === situacao.andamento && !lote.falhasDeConsulta) return "sem_mudanca";
     Object.assign(lote, { situacao: situacao.andamento, falhasDeConsulta: 0 });
     return "mudou";

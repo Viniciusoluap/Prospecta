@@ -1096,6 +1096,8 @@ export const tasks = pgTable("tasks", {
   title: varchar("title", { length: 255 }).notNull(),
   description: text("description"),
   assignedTo: varchar("assigned_to", { length: 100 }).notNull(),
+  /** EPIC-033 S-6b (E5, migração 0180): id do responsável, gravado junto com o nome nas tarefas novas (as antigas ficam NULL). */
+  assignedUserId: integer("assigned_user_id").references(() => users.id, { onDelete: "set null" }),
   relatedType: taskRelatedTypeEnum("related_type"),
   relatedId: integer("related_id"),
   priority: taskPriorityEnum("priority").default("medium").notNull(),
