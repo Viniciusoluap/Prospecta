@@ -11,7 +11,7 @@ import {
   funilDeLeads, indicadoresDeObras, noPeriodo, numerosDeObra,
   rankingDeCorretores, unidadesDisponiveis, type Periodo,
 } from "../shared/financeiro/relatorios-indicadores.js";
-import { anoMesImperatriz, diaImperatriz, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoMesImperatriz, limiteDoPeriodo } from "../shared/datas.js";
+import { anoMesImperatriz, diaImperatriz, diaSemFuso, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoMesImperatriz, limiteDoPeriodo } from "../shared/datas.js";
 import { getDb } from "./db.js";
 import { adminProcedure, router } from "./_core/trpc.js";
 
@@ -156,7 +156,8 @@ export function montarDreMensal(
     mapa.set(mes, e);
   };
   for (const t of transacoes) {
-    const mes = t.competency ?? (t.paidAt ? (diaImperatriz(t.paidAt) ?? "").slice(0, 7) || "sem-competencia" : "sem-competencia");
+    // Codex #360: paidAt é data só dia (meia-noite ou meio-dia UTC) — o mês sai do dia UTC, como no filtro do período.
+    const mes = t.competency ?? (t.paidAt ? (diaSemFuso(t.paidAt) ?? "").slice(0, 7) || "sem-competencia" : "sem-competencia");
     somar(mes, t.type === "income" || t.type === "commission", t.amount);
   }
   for (const l of lancamentosBpo) somar(l.competencia, l.tipo !== "despesa", l.valor);

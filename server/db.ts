@@ -1242,7 +1242,7 @@ export async function createFinancialTransaction(data: InsertFinancialTransactio
 export async function updateFinancialTransactionStatus(id: number, status: "pending" | "paid" | "cancelled"): Promise<void> {
   const db = getDb();
   await db.update(financialTransactions)
-    .set({ status, paidAt: status === "paid" ? new Date() : null, updatedAt: new Date() })
+    .set({ status, paidAt: status === "paid" ? dataSemFusoParaGravar(hojeImperatriz()) : null, updatedAt: new Date() })
     .where(eq(financialTransactions.id, id));
 }
 

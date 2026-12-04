@@ -2169,8 +2169,9 @@ export const appRouter = router({
           return db.createFinancialTransaction({
             ...input,
             amount: input.amount.toString(),
-            paidAt: input.paidAt ? new Date(input.paidAt) : undefined,
-            dueDate: input.dueDate ? new Date(input.dueDate) : undefined,
+            // EPIC-033 S-3 (Codex #360): pagamento e vencimento da transação são data só dia (meio-dia UTC).
+            paidAt: input.paidAt ? dataSemFusoParaGravar(input.paidAt) ?? undefined : undefined,
+            dueDate: input.dueDate ? dataSemFusoParaGravar(input.dueDate) ?? undefined : undefined,
           } as any);
         }
         return { success: true };

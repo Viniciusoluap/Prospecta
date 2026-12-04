@@ -112,7 +112,10 @@ describe("suspeito S1 — início do mês dos relatórios em Imperatriz", async 
     const pagaNoite = new Date("2026-12-01T01:00:00Z");
     const [linha] = buildComissoesExportNovas([{ brokerName: "Corretor Fictício", beneficiary: "corretor", property: "Lote 1", amount: "100", status: "paga", dueDate: pagaNoite, paidAt: pagaNoite }]);
     expect(linha.data).toBe("2026-11-30");
-    expect(montarDreMensal([{ competency: null, paidAt: pagaNoite, type: "income", amount: "100" }])[0].mes).toBe("2026-11");
+  });
+  it("Codex #360: transação paga é data só dia — 01/11 (meia-noite ou meio-dia UTC) cai em novembro no DRE", () => {
+    expect(montarDreMensal([{ competency: null, paidAt: new Date("2026-11-01T00:00:00Z"), type: "income", amount: "100" }])[0].mes).toBe("2026-11");
+    expect(montarDreMensal([{ competency: null, paidAt: new Date("2026-11-30T12:00:00Z"), type: "income", amount: "100" }])[0].mes).toBe("2026-11");
   });
 });
 
