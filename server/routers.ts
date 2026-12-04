@@ -1906,13 +1906,23 @@ export const appRouter = router({
           priority: z.enum(["low", "medium", "high", "critical"]).optional(),
           escalatedToVinicius: z.number().optional(),
           dueAt: z.string().nullable().optional(),
+          // EPIC-033 S-4 (C9): corrigir o vínculo da tarefa (lead/obra) sem apagar e criar de novo; null = tarefa avulsa.
+          relatedType: z.enum(["lead", "obra"]).nullable().optional(),
+          relatedId: z.number().int().positive().nullable().optional(),
         })
       )
       .mutation(async ({ input, ctx }) => {
         requireModule(ctx, "agenda");
-        const { id, assignedTo, ...data } = input;
+        const { id, assignedTo, relatedType, relatedId, ...data } = input;
         if (!(await db.getTaskById(id))) {
           throw new TRPCError({ code: "NOT_FOUND", message: "Tarefa não encontrada" });
+        }
+        let vinculo: { relatedType: "lead" | "obra" | null; relatedId: number | null } | undefined;
+        if (relatedType !== undefined || relatedId !== undefined) {
+          if (relatedType && !relatedId) throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione um vínculo completo" });
+          if (relatedType === "lead" && !(await db.getAssignableLeadById(relatedId!))) throw new TRPCError({ code: "NOT_FOUND", message: "Lead não encontrado" });
+          if (relatedType === "obra" && !(await db.getProjectById(relatedId!))) throw new TRPCError({ code: "NOT_FOUND", message: "Obra não encontrada" });
+          vinculo = relatedType ? { relatedType, relatedId: relatedId! } : { relatedType: null, relatedId: null };
         }
         let resolvedAssignedTo: string | undefined;
         if (assignedTo !== undefined) {
@@ -1928,6 +1938,7 @@ export const appRouter = router({
         await db.updateTask(id, {
           ...data,
           ...(resolvedAssignedTo !== undefined ? { assignedTo: resolvedAssignedTo } : {}),
+          ...(vinculo ?? {}),
           dueAt: data.dueAt === null ? null : data.dueAt ? new Date(data.dueAt) : undefined,
           completedAt: data.status === "done" ? new Date() : data.status ? null : undefined,
         } as any);

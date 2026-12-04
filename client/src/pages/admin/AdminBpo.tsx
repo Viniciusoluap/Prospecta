@@ -178,6 +178,11 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
     onError: e => toast.error(e.message),
   });
 
+  const mudarStatusCliente = trpc.bpo.clientes.updateStatus.useMutation({
+    onSuccess: () => { toast.success("Situação do cliente atualizada."); utils.bpo.clientes.list.invalidate(); },
+    onError: e => toast.error(e.message),
+  });
+
   const importarClientes = trpc.bpo.clientes.importarCrm.useMutation({
     onSuccess: r => {
       toast.success(`CRM sincronizado: ${r.inseridos} novo(s), ${r.atualizados} atualizado(s), ${r.inalterados} sem alteração.`);
@@ -719,6 +724,15 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
                       </button>
                       {clienteAberto === c.id && (
                         <div className="mt-2 border-t border-white/10 pt-2 space-y-1">
+                          {/* EPIC-033 S-4 (C9): a situação do cliente muda aqui, ao abrir o cartão (o filtro "Situação" já existia). */}
+                          <label className="flex items-center gap-2 pb-1 text-xs text-gray-300">
+                            Situação do cliente
+                            <select value={c.status} disabled={mudarStatusCliente.isPending}
+                              onChange={e => mudarStatusCliente.mutate({ id: c.id, status: e.target.value as "ativo" | "pausado" | "encerrado" })}
+                              className="h-8 rounded-md border border-[#C9A961]/30 bg-[#1A2332] px-2 text-white">
+                              {(["ativo", "pausado", "encerrado"] as const).map(st => <option key={st} value={st}>{rotulo(st)}</option>)}
+                            </select>
+                          </label>
                           {lancamentos.filter(l => l.clienteId === c.id).length === 0
                             ? <p className="text-xs text-gray-400">Nenhum lançamento deste cliente.</p>
                             : lancamentos.filter(l => l.clienteId === c.id).map(l => (
