@@ -1968,11 +1968,14 @@ export function comCronogramaSugeridoPci(form: FormularioPci, sugestoes: Sugesta
 export function ajustarCronogramaPci(antes: FormularioPci, depois: FormularioPci): FormularioPci {
   const mudou = ["prazoMeses", "preExecutado", "valorImovel"].some((k) => numeroPci(antes.campos[k]) !== numeroPci(depois.campos[k]));
   if (!mudou) return depois;
-  const prazoAntes = Math.min(MAX_ETAPAS_PCI, Math.max(0, Math.round(numeroPci(antes.campos.prazoMeses) ?? 0)));
-  const atual = antes.cronograma.slice(0, prazoAntes);
-  const vazioAntes = atual.every((v) => v === null || v === undefined);
+  // Portão de QA S-6: olha o cronograma INTEIRO, não só as etapas do prazo anterior. Com o prazo apagado (0 etapas) e digitado de
+  // novo, o corte vazio parecia "cronograma vazio" e o digitado à mão era trocado pela sugestão (e encurtado) sem confirmação.
+  const vaziaPos = (v: number | null | undefined) => v === null || v === undefined;
+  const vazioAntes = antes.cronograma.every(vaziaPos);
   const sugestaoAntes = cronogramaSugeridoPci(antes) ?? [];
-  const eraSugestao = atual.length === sugestaoAntes.length && atual.every((v, i) => v !== null && Math.abs(v - sugestaoAntes[i]) < 1e-9);
+  const eraSugestao = sugestaoAntes.length > 0
+    && sugestaoAntes.every((s, i) => { const v = antes.cronograma[i]; return v !== null && v !== undefined && Math.abs(v - s) < 1e-9; })
+    && antes.cronograma.slice(sugestaoAntes.length).every(vaziaPos);
   if (!vazioAntes && !eraSugestao) return depois;
   const nova = cronogramaSugeridoPci(depois);
   return nova ? { ...depois, cronograma: nova } : depois;

@@ -224,4 +224,16 @@ describe("3 — cronograma com obra pré-executada termina em 100% com o restant
     const outro = form({ prazoMeses: 6, preExecutado: 8 });
     expect(ajustarCronogramaPci(outro, definirCampoPci(outro, "bairro", "CENTRO")).cronograma).toEqual([]);
   });
+
+  it("portão de QA: apagar o prazo e digitar de novo não troca o cronograma digitado (nem o encurta)", () => {
+    let f = form({ prazoMeses: 6, preExecutado: 8 }, [25, 42, 59, 76, 93, 100]);
+    for (const v of [null, 1, 12] as const) f = ajustarCronogramaPci(f, definirCampoPci(f, "prazoMeses", v));
+    expect(f.cronograma).toEqual([25, 42, 59, 76, 93, 100]);
+    // Sugestão com prazo maior e etapas além do prazo vazias continua sendo refeita.
+    let s = form({ prazoMeses: 4 });
+    s = ajustarCronogramaPci(s, definirCampoPci(s, "preExecutado", 20));
+    expect(s.cronograma).toEqual([40, 60, 80, 100]);
+    s = ajustarCronogramaPci(s, definirCampoPci(s, "prazoMeses", 5));
+    expect(s.cronograma).toEqual([36, 52, 68, 84, 100]);
+  });
 });

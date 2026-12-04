@@ -53,3 +53,21 @@ atingindo na última medição 100 por cento por conta de um pré executado, pre
 ## Change Log
 
 - 04/12/2026 — @dev (Dex): implementação dos 3 itens + testes; migração 0178 escrita (NÃO aplicada).
+
+## QA Results
+
+**04/12/2026 — @qa (Quinn), portão sobre `a0784601` + `17ea17d7`: CONCERNS → PASS depois da correção abaixo.**
+
+- **ALTO (corrigido no portão):** `ajustarCronogramaPci` olhava só as etapas do prazo ANTERIOR. Apagar o prazo e digitar de novo
+  (prazo vazio = 0 etapas → corte vazio, tratado como "cronograma vazio") trocava o cronograma digitado à mão pela sugestão e o
+  encurtava (ex.: 6 etapas digitadas → `[100]` com prazo 1 → sugestão de 12), sem confirmação. Agora vale o cronograma inteiro:
+  só refaz se tudo estiver vazio ou se ele for exatamente a sugestão anterior (com as etapas seguintes vazias). Teste novo em
+  `server/pci-s6-rt-esgoto-cronograma.test.ts`.
+- **Verificado sem achado:** nome completo só sai por `dadosEngenheiroParaPci` (mesma regra/perfil ativo do CPF/CREA) e pelo
+  `perfil` (mesmo `acessar` do CPF); `z.string().max(255)` + `validarPerfilEngenheiro` (controle e `<>` recusados); nada novo em log.
+  Bit ROW: só o byte 12 (0x20) muda, tamanho igual; linha sem ROW devolve false e vira aviso. Cronograma: N=1, P=0, P=0,01,
+  P=33,33, P=99,99 e P=100 testados — sem avanço negativo, última etapa exatamente 100; limite por etapa continua como aviso.
+- **BAIXO (registro):** pendência nova "campo que a macro mostra e ficou vazio" também aparece com o esgoto ainda não escolhido
+  (a macro mostra as linhas nesse caso — coerente, só mais avisos). O PDF simples (`gerarPdfPci`) ainda mostra campo oculto que
+  tem valor; o PDF fiel segue as linhas ocultas.
+- Testes: `tsc` limpo; `server/pci-*.test.ts` + `server/caixa/*` = 16 arquivos / 262 testes passando.
