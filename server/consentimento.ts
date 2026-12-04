@@ -14,9 +14,15 @@
 // titular (botão em Meu perfil). Só contam os aceites DEPOIS da última retirada: quem retirou volta a ver o termo ao
 // entrar (modal), e um aceite novo volta a valer normalmente.
 //
-// Opção "pedir o aceite uma vez no próximo login" (para TODOS): DESLIGADA por padrão. Para ligar, defina na Vercel a variável
-// CONSENTIMENTO_PEDIR_NO_LOGIN=1 e publique de novo. Ligada, quem entrar sem aceite da versão vigente vê o termo uma vez
-// (componente client/src/components/consentimento/ConsentimentoNoLogin.tsx) e o aceite fica com canal "login".
+// Opção "pedir o aceite uma vez no próximo login" (para TODOS): LIGADA por padrão desde a EPIC-033 S-5 (decisão 8 do dono,
+// 04/12/2026: ligar mesmo com o texto ainda provisório do jurídico). Quem entrar sem aceite da versão vigente vê o termo uma
+// vez (componente client/src/components/consentimento/ConsentimentoNoLogin.tsx) e o aceite fica com canal "login".
+// Desligar só em emergência: CONSENTIMENTO_PEDIR_NO_LOGIN=0 na Vercel (volta a pedir só a conta nova e a quem retirou).
+//
+// Exigência NO SERVIDOR (EPIC-033 S-5, SEG-08): `exigirTermoNoServidor` roda em toda rota logada do tRPC (protectedProcedure
+// e adminProcedure, em server/_core/trpc.ts). Quem precisa aceitar (regra de `precisaDoTermo`) recebe FORBIDDEN em tudo,
+// menos nas rotas de ROTAS_LIVRES_DO_TERMO (quem sou eu, sair, situação e aceite do termo). Vale também para a conta criada
+// pelo admin já com senha (portal.admin.provisionAccess e /api/auth/setup-admin): ela só usa o sistema depois de aceitar.
 import { TRPCError } from "@trpc/server";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -111,9 +117,9 @@ export async function semConfundirFalhaDoBanco<T>(rota: string, fn: () => Promis
   }
 }
 
-/** Opção do item 4 (pedir o aceite no próximo login). Desligada, salvo CONSENTIMENTO_PEDIR_NO_LOGIN=1. */
+/** Opção do item 4 (pedir o aceite no próximo login). LIGADA (decisão 8 do dono, EPIC-033), salvo CONSENTIMENTO_PEDIR_NO_LOGIN=0. */
 export function pedirAceiteNoLogin(env: Record<string, string | undefined> = process.env): boolean {
-  return env.CONSENTIMENTO_PEDIR_NO_LOGIN === "1";
+  return env.CONSENTIMENTO_PEDIR_NO_LOGIN?.trim() !== "0";
 }
 
 /** Resumo técnico mínimo: só a categoria do aparelho; o user-agent em si não é guardado. */
@@ -258,6 +264,66 @@ export function resumoPorUsuario(linhas: readonly LinhaDoResumo[]) {
   });
 }
 
+type UsuarioDoTermo = { id: number; createdAt: Date | string | null };
+
+/**
+ * Esta conta precisa aceitar o termo agora? Mesma regra do modal (minhaSituacao): quem retirou, sempre; com a opção do
+ * item 4 ligada (padrão), quem não aceitou a versão vigente; desligada, só a conta nova sem nenhum aceite.
+ */
+export async function precisaDoTermo(db: DrizzleDb, user: UsuarioDoTermo, todos = pedirAceiteNoLogin()): Promise<boolean> {
+  if (!todos && classificarConta(user.createdAt) === "antiga") {
+    // Conta antiga com a opção desligada: só quem retirou o consentimento.
+    return (await aceitesDoUsuario(db, user.id)).retirado;
+  }
+  const aceites = await aceitesDoUsuario(db, user.id);
+  if (aceites.retirado) return true;
+  if (!todos && !(await contaCriadaNoTermo(db, user))) return false;
+  return precisaAceitarNoLogin(aceites, todos);
+}
+
+/** Rotas logadas que continuam abertas a quem ainda não aceitou: saber quem é, sair e ver/aceitar o termo. */
+export const ROTAS_LIVRES_DO_TERMO: ReadonlySet<string> = new Set([
+  "auth.me", "auth.logout", "consentimento.minhaSituacao", "consentimento.aceitar", "consentimento.meuConsentimento",
+]);
+
+export const MENSAGEM_TERMO_PENDENTE = "Para continuar, leia e aceite o termo de consentimento.";
+
+/**
+ * Cache curto só do "já aceitou" (por instância): evita uma consulta a cada chamada. Retirada e aceite limpam o cache desta
+ * instância; em outra instância da Vercel a retirada vale em até CACHE_DO_TERMO_MS.
+ */
+export const CACHE_DO_TERMO_MS = 60_000;
+const termoEmDia = new Map<number, number>();
+export function esquecerTermoEmCache(userId?: number) {
+  if (userId === undefined) termoEmDia.clear();
+  else termoEmDia.delete(userId);
+}
+
+/**
+ * Exigência do termo no servidor (EPIC-033 S-5). Falha do banco ao conferir → recusa (INTERNAL), nunca libera: a rota
+ * chamada usaria o mesmo banco de qualquer forma.
+ */
+export async function exigirTermoNoServidor(user: UsuarioDoTermo, path: string, db: () => DrizzleDb = getDb, agora = Date.now()): Promise<void> {
+  if (ROTAS_LIVRES_DO_TERMO.has(path)) return;
+  // Só nos testes automáticos (o vitest define VITEST): as suítes que não montam a tabela do termo rodam com ele dado como
+  // aceito (vitest.config.ts → PROSPECTA_TESTE_TERMO_ACEITO=1); os testes do termo apagam a variável. Em produção VITEST não existe.
+  if (process.env.VITEST && process.env.PROSPECTA_TESTE_TERMO_ACEITO === "1") return;
+  const valido = termoEmDia.get(user.id);
+  if (valido && valido > agora) return;
+  let precisa: boolean;
+  try {
+    precisa = await precisaDoTermo(db(), user);
+  } catch (erro) {
+    console.error("[consentimento] falha ao conferir o termo:", erro instanceof Error ? erro.message : "erro");
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: MENSAGEM_FALHA_AO_VERIFICAR });
+  }
+  if (precisa) {
+    termoEmDia.delete(user.id);
+    throw new TRPCError({ code: "FORBIDDEN", message: MENSAGEM_TERMO_PENDENTE });
+  }
+  termoEmDia.set(user.id, agora + CACHE_DO_TERMO_MS);
+}
+
 /** adminProcedure confere o módulo; a consulta dos aceites vale pelo PAPEL: só admin. */
 const soAdmin = adminProcedure.use(({ ctx, next }) => {
   if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN", message: "Só o administrador consulta os aceites do termo." });
@@ -270,23 +336,17 @@ export const consentimentoRouter = router({
    *   - conta criada a partir de INICIO_DO_TERMO que ainda não tem NENHUM aceite (QA S-12, achado 1: contas que o admin
    *     cria já com senha — `portal.admin.provisionAccess` e `/api/auth/setup-admin` — não passam pela tela de criar
    *     senha, então aceitam aqui, no primeiro login). Vale com a opção do item 4 desligada;
-   *   - com a opção do item 4 ligada (CONSENTIMENTO_PEDIR_NO_LOGIN=1), também quem não aceitou a versão vigente.
-   * Conta antiga com a opção desligada: `pedir: false` decidido em memória (sem consultar o banco); ver FUSO acima.
+   *   - com a opção do item 4 ligada (padrão desde a EPIC-033 S-5), também quem não aceitou a versão vigente.
+   * Conta antiga com a opção desligada: só pede a quem retirou o consentimento; ver FUSO acima.
    * Pública de propósito: o cliente redireciona ao login em qualquer UNAUTHORIZED, e esta consulta roda nas áreas
    * logadas sem esperar o auth.me.
-   * LIMITAÇÃO (documentada na story): o servidor não bloqueia as demais rotas de quem ainda não aceitou; quem impede o
-   * uso da área logada é o modal no cliente.
+   * Desde a EPIC-033 S-5 o servidor também bloqueia as demais rotas de quem ainda não aceitou (exigirTermoNoServidor).
    */
   minhaSituacao: publicProcedure.query(async ({ ctx }) => {
     if (!ctx.user) return { pedir: false, versao: VERSAO_DO_TERMO };
-    const todos = pedirAceiteNoLogin();
-    const db = getDb();
-    const aceites = await aceitesDoUsuario(db, ctx.user.id);
     // Quem retirou o consentimento volta a ver o termo (aceitar de novo ou sair), seja a conta nova ou antiga.
-    if (aceites.retirado) return { pedir: true, versao: VERSAO_DO_TERMO };
-    if (!todos && classificarConta(ctx.user.createdAt) === "antiga") return { pedir: false, versao: VERSAO_DO_TERMO };
-    if (!todos && !(await contaCriadaNoTermo(db, ctx.user))) return { pedir: false, versao: VERSAO_DO_TERMO };
-    return { pedir: precisaAceitarNoLogin(aceites, todos), versao: VERSAO_DO_TERMO };
+    // A mesma regra (precisaDoTermo) trava as demais rotas no servidor (EPIC-033 S-5).
+    return { pedir: await precisaDoTermo(getDb(), ctx.user), versao: VERSAO_DO_TERMO };
   }),
 
   /** Para a página Meu perfil: se há consentimento ativo (e então o botão de retirar aparece). */
@@ -299,6 +359,7 @@ export const consentimentoRouter = router({
   retirar: protectedProcedure.input(z.object({ confirmar: z.literal(true) })).mutation(async ({ ctx }) => {
     const ua = (ctx.req as { headers?: Record<string, string | undefined> } | undefined)?.headers?.["user-agent"];
     await registrarRetirada(getDb(), { userId: ctx.user.id, registradoPor: ctx.user.id, canal: "conta", aparelho: aparelhoDoUserAgent(ua) });
+    esquecerTermoEmCache(ctx.user.id);
     return { ok: true as const };
   }),
 
@@ -315,6 +376,7 @@ export const consentimentoRouter = router({
       conferirAceite("obrigatorio", input.aceitouTermo, input.versaoDoTermo);
       const ua = (ctx.req as { headers?: Record<string, string | undefined> } | undefined)?.headers?.["user-agent"];
       await registrarAceite(db, ctx.user.id, "login", aparelhoDoUserAgent(ua), false);
+      esquecerTermoEmCache(ctx.user.id);
       return { ok: true as const, jaAceito: false };
     }),
 
@@ -344,6 +406,7 @@ export const consentimentoRouter = router({
       const [conta] = await db.select({ id: users.id }).from(users).where(eq(users.id, input.userId)).limit(1);
       if (!conta) throw new TRPCError({ code: "NOT_FOUND", message: "Usuário não encontrado." });
       await registrarRetirada(db, { userId: input.userId, registradoPor: ctx.user.id, canal: "admin" });
+      esquecerTermoEmCache(input.userId);
       return { ok: true as const };
     }),
   }),
