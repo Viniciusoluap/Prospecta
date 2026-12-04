@@ -648,3 +648,98 @@ describe("E13 — revisão do Codex (PR #357, 2ª rodada)", () => {
   });
 });
 
+
+describe("E13 — revisão do Codex (PR #357, 3ª rodada)", () => {
+  const passarSemDados = async (N: string, falhaResumo = false) => {
+    if (falhaResumo) enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    respostas.push(usar("passar_para_equipe", { motivo: "pediu_atendente" }), texto("Claro!"));
+    await escreve(N, "Quero falar com uma pessoa");
+    if (falhaResumo) enviarAoDono.mockImplementation(async () => true);
+  };
+  const vagasDoResumo = async () => Number((await q<{ total: number }>(`SELECT total FROM whatsapp_atendimento_contagem WHERE chave = 'contato-resumo:${diaDeImperatriz(AGORA)}'`))[0]?.total ?? 0);
+  const rodada = (min: number) => reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + min * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+
+  it("P2 (achado 1): resumo com falha + reenvios dentro dos 10 min não gastam vaga do teto diário de resumos", async () => {
+    await passarSemDados("5599930000060", true);
+    expect(await vagasDoResumo()).toBe(1); // a 1ª tentativa (a da passagem)
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    // cada aviso do WhatsApp chama o reenvio: dez chamadas dentro da espera de 10 min → "ocupado", nada gasto
+    for (let i = 0; i < 10; i++) expect(await rodada(i / 2)).toEqual({ reenviados: 0, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(1);
+    expect((await q(`SELECT resumo_tentativas FROM dolores_contatos_novos`))[0].resumo_tentativas).toBe(1);
+    // passada a espera: uma tentativa nova, uma vaga nova
+    enviarAoDono.mockImplementation(async () => true);
+    expect(await rodada(15)).toEqual({ reenviados: 1, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(2);
+    // pelo webhook também: avisos seguidos depois do envio não gastam mais nada
+    for (let i = 0; i < 5; i++) await chamar(aviso(direta({ de: "5599930000099", fromMe: true, texto: `eco ${i}` })));
+    expect(await vagasDoResumo()).toBe(2);
+  });
+
+  it("P2 (achado 1): teto diário cheio → a tentativa volta (nada gasto) e o resumo sai no dia seguinte", async () => {
+    await passarSemDados("5599930000061", true);
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_contagem SET total = ${60} WHERE chave = 'contato-resumo:${diaDeImperatriz(AGORA)}'`);
+    expect(await rodada(15)).toEqual({ reenviados: 0, falharam: 0 });
+    const [e] = await q(`SELECT resumo_tentativas, resumo_tentado_em, resumo_enviado FROM dolores_contatos_novos`);
+    expect(e).toMatchObject({ resumo_tentativas: 1, resumo_tentado_em: null, resumo_enviado: false });
+    expect(await vagasDoResumo()).toBe(60);
+    // dia seguinte: outra chave do contador, sai
+    expect(await rodada(24 * 60 + 15)).toEqual({ reenviados: 1, falharam: 0 });
+  });
+
+  it("P2 (achado 1): identificação esgotada e vínculo não usam o teto diário — reenvio dentro da espera não gasta nada", async () => {
+    const N = "5599930000062";
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).includes("tentou se identificar"));
+    for (let i = 0; i < 3; i++) await escreve(N, `Sou Fulana de Tal, CPF ${fmt(CPF_INEXISTENTE)}`);
+    expect((await q(`SELECT situacao, resumo_tentativas FROM dolores_contatos_novos`))[0]).toMatchObject({ situacao: "bloqueado", resumo_tentativas: 1 });
+    for (let i = 0; i < 5; i++) await rodada(i);
+    expect((await q(`SELECT resumo_tentativas FROM dolores_contatos_novos`))[0].resumo_tentativas).toBe(1);
+    expect(await vagasDoResumo()).toBe(0);
+  });
+
+  it("P2 (achado 2): contato novo passado sem dados para lead → a Central mostra os controles e o Devolver volta a conversa para a Dolores", async () => {
+    const N = "5599930000063";
+    await passarSemDados(N);
+    expect(await q(`SELECT id FROM leads WHERE phone = '99930000063'`)).toHaveLength(0);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    expect(await caller("admin").whatsapp.atendimentoDaConversa({ numero: N })).toMatchObject({ mostrar: true, elegivel: true, motivo: null, estado: "assumida" });
+    // calada enquanto assumida
+    const chamadas = pedidos.length;
+    await escreve(N, "Alguém aí?");
+    expect(pedidos).toHaveLength(chamadas);
+    // corretor e colaborador sem o módulo: não
+    await expect(caller("corretor", 2).whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "devolver" })).rejects.toThrow();
+    await expect(appRouter.createCaller({ user: { id: 2, role: "colaborador", active: true, permissions: JSON.stringify([]) }, req: {}, res: {} } as never)
+      .whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "devolver" })).rejects.toThrow();
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    // colaborador com o módulo devolve: sem lead no CRM, sem IA e sem mensagem na hora
+    const enviadosAntes = enviadosPara(N).length;
+    expect(await caller("colaborador", 2).whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "devolver" })).toMatchObject({ elegivel: true, estado: "dolores" });
+    expect(await q(`SELECT modo, lead_id, alterado_por FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "dolores", lead_id: null, alterado_por: 2 }]);
+    expect(pedidos).toHaveLength(chamadas);
+    expect(enviadosPara(N)).toHaveLength(enviadosAntes);
+    expect(await q(`SELECT id FROM leads WHERE phone = '99930000063'`)).toHaveLength(0);
+    // a próxima mensagem já é atendida pela Dolores (contato novo)
+    respostas.push(texto("Oi! Me conta o que você procura?"));
+    await escreve(N, "Voltei, quero saber de casas");
+    expect(pedidos.length).toBe(chamadas + 1);
+    expect(enviadosPara(N).at(-1)).toBe("Oi! Me conta o que você procura?");
+    // e pode ser assumida de novo pela Central
+    expect(await caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "assumir" })).toMatchObject({ estado: "assumida" });
+  });
+
+  it("P2 (achado 2): interruptor de contatos novos desligado → sem controles; devolver recusa e nada liga a Dolores para o número", async () => {
+    const N = "5599930000064";
+    await passarSemDados(N);
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = false WHERE id = 1`);
+    expect(await caller("admin").whatsapp.atendimentoDaConversa({ numero: N })).toMatchObject({ mostrar: true, elegivel: false });
+    await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "devolver" })).rejects.toThrow(/cliente cadastrado/);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    expect(await q(`SELECT novos_ligado FROM whatsapp_atendimento_config`)).toEqual([{ novos_ligado: false }]);
+    // conversa do dono continua fora da Central, com o interruptor ligado ou não
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = true WHERE id = 1`);
+    await donoResponde("oi");
+    expect(await caller("admin").whatsapp.atendimentoDaConversa({ numero: DONO })).toEqual({ mostrar: false });
+    await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: DONO, acao: "devolver" })).rejects.toThrow();
+  });
+});

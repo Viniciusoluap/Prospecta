@@ -719,17 +719,28 @@ type EnvioDoAviso = "ok" | "falhou" | "adiado" | "teto" | "ocupado";
 /**
  * O aviso ao dono de um contato que saiu da Dolores: resumo da passagem para a equipe (`passado`) ou identificação esgotada
  * (`bloqueado`). Montado pelo CÓDIGO só com o que está gravado (nunca CPF). Ordem: proposta do dono aberta → `adiado` (nada gasto:
- * nem vaga do dia, nem tentativa); teto diário de resumos (só `passado`) → `teto`; vaga atômica da tentativa → envio. Adiado no meio
- * (corrida) devolve a tentativa. `numero`/`campanha` vêm de quem acabou de atender; sem eles (reenvio), o número sai do lead criado
- * ou mascarado (a conversa está na Central).
+ * nem vaga do dia, nem tentativa); vaga atômica da tentativa (intervalo de 10 min e teto de tentativas) → `ocupado` sem gastar nada;
+ * teto diário de resumos (só `passado`) → `teto`, devolvendo a tentativa; envio. Adiado no meio (corrida) devolve a tentativa.
+ * `numero`/`campanha` vêm de quem acabou de atender; sem eles (reenvio), o número sai do lead criado ou mascarado (a conversa está
+ * na Central). O aviso de vínculo (`enviarAvisoDeVinculo`) e o de identificação esgotada (`bloqueado`) não usam o teto diário: a
+ * vaga atômica já é a primeira coisa gasta, então tentativa recusada não consome nada.
  */
 async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: number; autor: number | null; numero?: string; campanha?: string | null; pedidoId?: string }): Promise<EnvioDoAviso> {
   const db = getDb();
   const [e] = await db.select().from(doloresContatosNovos).where(eq(doloresContatosNovos.id, id)).limit(1);
   if (!e || (e.situacao !== "passado" && e.situacao !== "bloqueado") || e.resumoEnviado === true) return "ocupado";
   if (await propostaEsperando(p.agora)) return "adiado";
-  if (e.situacao === "passado" && !(await vagaNoContador(`contato-resumo:${diaDeImperatriz(p.agora)}`, MAX_RESUMOS_DIA).catch(() => false))) return "teto";
+  // revisão do Codex (PR #357, 3ª rodada, P2): a tentativa é reivindicada ANTES de gastar a vaga do teto diário. Antes, o reenvio
+  // chamado em cada aviso do WhatsApp gastava uma vaga de `contato-resumo:<dia>` para o mesmo resumo ainda dentro dos 10 min de
+  // espera (a reivindicação recusava e a vaga não voltava): um único resumo com falha esgotava o teto de 60 do dia.
   if (!(await reivindicarResumo(e.id, p.agora))) return "ocupado";
+  const devolverTentativa = () => db.update(doloresContatosNovos).set({ resumoTentativas: sql`GREATEST(${doloresContatosNovos.resumoTentativas} - 1, 0)`, resumoTentadoEm: null })
+    .where(eq(doloresContatosNovos.id, e.id)).catch(() => undefined);
+  if (e.situacao === "passado" && !(await vagaNoContador(`contato-resumo:${diaDeImperatriz(p.agora)}`, MAX_RESUMOS_DIA).catch(() => false))) {
+    // teto do dia cheio (nada foi incrementado no contador): a tentativa volta, o resumo fica pendente para o dia seguinte
+    await devolverTentativa();
+    return "teto";
+  }
   const lead = !p.numero && e.leadId ? (await db.select({ phone: leads.phone }).from(leads).where(eq(leads.id, e.leadId)).limit(1))[0] : undefined;
   const numero = p.numero ?? (lead?.phone ? formatarNumero(lead.phone) : `${e.remetente ?? "(número na Central)"} (veja a conversa na Central)`);
   const reenvio = !p.numero;
@@ -743,7 +754,7 @@ async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: num
         textoNaMemoria: linhaDoResumoNaMemoria(e.leadId) });
   // adiado (corrida) ou recusado antes do envio (pausa geral, desconectada, sem tempo): com certeza não saiu → devolve a tentativa
   if (aviso.adiado || !aviso.tentou) {
-    await db.update(doloresContatosNovos).set({ resumoTentativas: sql`GREATEST(${doloresContatosNovos.resumoTentativas} - 1, 0)`, resumoTentadoEm: null }).where(eq(doloresContatosNovos.id, e.id)).catch(() => undefined);
+    await devolverTentativa();
     return "adiado";
   }
   await atualizarEstado(e.id, { resumoEnviado: aviso.ok });
