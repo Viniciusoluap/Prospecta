@@ -35,7 +35,7 @@ export function AndamentoLeitura({ passos, trabalhando, usadas, teto, aoCancelar
       {naIA ? (
         <>
           <p className="text-amber-200">{a.situacao}{Number.isFinite(desde) ? ` · há ${tempoDecorrido(agora - desde)}` : ""}</p>
-          <p className="text-xs text-gray-300">A leitura pela IA pode levar alguns minutos (em geral menos de uma hora). Você pode fechar esta página: a leitura continua na Anthropic e esta tela retoma quando você voltar.</p>
+          <p className="text-xs text-gray-300">A leitura pela IA pode levar alguns minutos (em geral menos de uma hora). Você pode fechar esta página: a leitura continua na Anthropic, mas o resultado só é buscado quando esta maquete for aberta de novo — volte a ela para concluir.</p>
           <p className="text-xs text-gray-400">Esta maquete já usou {usadas} de {teto ?? "—"} prancha(s) pela IA (a que está em andamento já conta; se a IA não entregar resultado, ela é devolvida).</p>
           {aoCancelar && a.atual.lote && a.atual.lote.situacao !== "cancelando" && (
             <Button size="sm" variant="outline" className="border-red-400/50 bg-transparent text-red-300" disabled={cancelando}

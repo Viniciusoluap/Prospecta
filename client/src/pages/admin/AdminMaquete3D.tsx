@@ -21,7 +21,7 @@ import { ROTULOS_TIPO, TIPOS_MAQUETE, publicadoSemMuro, type ModeloMaquete, type
 import { LIMITES_CASA, LIMITES_M2_POR_VAGA, LIMITES_PREDIO, M2_DA_VAGA, M2_POR_VAGA, contaDoEstacionamento, ehPadrao, type ContaDoEstacionamento } from "@shared/maquete-3d/padrao";
 import {
   ESFORCOS_IA, FAIXAS_PRECO, MAX_DOCUMENTOS, MOTORES_LEITURA, ROTULOS_FAIXA, ROTULOS_MOTOR, ROTULOS_STATUS, escopoEnvioMaquete, type DocumentoMaquete, type FaixaPreco,
-  type MotorLeitura, type OrigemMaquete, type StatusMaquete,
+  type MotorLeitura, type OrigemMaquete, type SituacaoLeitura, type StatusMaquete,
 } from "@shared/maquete-3d/regras";
 
 const cardCls = "bg-[#2C3E50] border-[#C9A961]/20 text-white";
@@ -37,7 +37,12 @@ const COR_STATUS: Record<StatusMaquete, string> = {
   liberada: "bg-sky-500/20 text-sky-300", em_leitura: "bg-sky-500/20 text-sky-300", em_revisao: "bg-violet-500/20 text-violet-300",
   validada: "bg-emerald-500/20 text-emerald-300", publicada: "bg-emerald-500/20 text-emerald-300", recusada: "bg-red-500/20 text-red-300",
 };
-const Selo = ({ status }: { status: StatusMaquete }) => <span className={`rounded-full px-2 py-0.5 text-xs ${COR_STATUS[status]}`}>{ROTULOS_STATUS[status]}</span>;
+/** EPIC-033 S-6b (E3): em leitura, o selo diz a situação real (parada, com erro, esperando alguém), e não só "Lendo o projeto". */
+const Selo = ({ status, leitura }: { status: StatusMaquete; leitura?: SituacaoLeitura | null }) => {
+  const parada = status === "em_leitura" && leitura && leitura.codigo !== "lendo" && !(leitura.codigo === "na_ia" && !leitura.aviso);
+  return <span className={`rounded-full px-2 py-0.5 text-xs ${parada ? "bg-amber-500/20 text-amber-300" : COR_STATUS[status]}`} title={leitura?.aviso ?? undefined}>
+    {status === "em_leitura" && leitura ? leitura.rotulo : ROTULOS_STATUS[status]}</span>;
+};
 
 /** Prévia em 3D para a equipe (a mesma tela do cliente), com a planta salva. */
 function Previa3D({ id }: { id: number }) {
@@ -137,7 +142,7 @@ function Lista() {
                       <td className="pr-3">{m.origem === "incorporacao" ? "Incorporação" : m.porCliente ? "Cliente do CRM" : "Projeto"}<span className="block text-xs text-gray-400">{m.alvo}{m.cliente ? ` · ${m.cliente}` : ""}</span></td>
                       <td className="pr-3">{ROTULOS_TIPO[m.tipo as TipoMaquete]}</td>
                       <td className="pr-3">{reais(m.preco)}</td>
-                      <td className="pr-3"><Selo status={m.status} /></td>
+                      <td className="pr-3"><Selo status={m.status} leitura={m.leituraSituacao} /></td>
                       <td className="whitespace-nowrap pr-3 text-gray-300">{dataHora(m.createdAt)}</td>
                       {admin && <td className="whitespace-nowrap text-right">
                         <Button size="icon" variant="ghost" aria-label={`Excluir ${m.titulo}`} title={m.status === "publicada" ? "Despublique a maquete antes de excluir" : "Excluir pedido"} disabled={m.status === "publicada"}
@@ -603,7 +608,7 @@ function Detalhe({ id }: { id: number }) {
   return (
     <>
       <Card className={cardCls}>
-        <CardHeader><CardTitle className="flex flex-wrap items-center gap-3 text-lg">{d.titulo}<Selo status={d.status} /></CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex flex-wrap items-center gap-3 text-lg">{d.titulo}<Selo status={d.status} leitura={lendo ? null : d.leituraSituacao} /></CardTitle></CardHeader>
         <CardContent className="space-y-4 text-sm">
           <div className="grid gap-2 sm:grid-cols-4">
             <p><span className="block text-xs text-gray-400">Origem</span>{d.origem === "incorporacao" ? "Incorporação" : d.leadId ? "Cliente do CRM" : "Projeto de cliente"}</p>
@@ -704,6 +709,7 @@ function Detalhe({ id }: { id: number }) {
                 </ul>
               </>
             )}
+            {d.status === "em_leitura" && !lendo && d.leituraSituacao?.aviso && <p className="rounded-lg border border-amber-400/30 p-3 text-amber-200">{d.leituraSituacao.aviso}</p>}
             {d.status === "em_leitura" && <AndamentoLeitura passos={d.passos} trabalhando={lendo} usadas={d.ia.lidasNaMaquete} teto={d.ia.teto}
               aoCancelar={chave => cancelarIA.mutate({ id, chave })} cancelando={cancelarIA.isPending} />}
             {d.status === "em_leitura" && d.progresso.proximo?.estado === "erro" && d.progresso.proximo.tipo === "prancha_ia" && (

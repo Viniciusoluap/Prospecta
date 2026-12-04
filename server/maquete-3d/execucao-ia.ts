@@ -245,7 +245,7 @@ export async function gravarSobreOAtual(x: Execucao, meu: EstadoLeitura, reler: 
 }
 export const MENSAGEM_EM_CURSO = "Este passo já está sendo lido pela IA em outra aba ou janela. Aguarde alguns segundos e continue.";
 /** EPIC-027 C1: a prancha está no lote da Anthropic; a tela consulta de tempos em tempos (pode fechar a página). */
-export const MENSAGEM_LOTE = "A prancha está sendo lida pela IA em segundo plano. Pode levar alguns minutos; você pode fechar esta página (a leitura continua e a tela retoma quando você voltar).";
+export const MENSAGEM_LOTE = "A prancha está sendo lida pela IA em segundo plano. Pode levar alguns minutos; você pode fechar esta página (a leitura continua na Anthropic; o resultado é buscado quando esta maquete for aberta de novo).";
 
 /** Modelo que vale AGORA para a leitura por IA (o mesmo que bloqueioDaIA e a chamada usam): gravado na confirmação. */
 export async function modeloParaConfirmar(config: ConfigMaquete): Promise<string> {

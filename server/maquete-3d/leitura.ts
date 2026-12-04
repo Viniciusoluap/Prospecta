@@ -12,7 +12,7 @@ import {
   type ModeloMaquete, type OrigemMedida, type Pavimento, type TipoMaquete,
 } from "../../shared/maquete-3d/modelo.js";
 import {
-  MAX_BYTES_DOCUMENTOS, PODE_LER, TIPOS_PRANCHA, documentoSchema, leituraVazia, lerEstadoLeitura, motorEfetivo, type ConfigMaquete, type DocumentoMaquete,
+  MAX_BYTES_DOCUMENTOS, PODE_LER, PRAZO_MAXIMO_LOTE_MS, TIPOS_PRANCHA, documentoSchema, leituraVazia, lerEstadoLeitura, motorEfetivo, type ConfigMaquete, type DocumentoMaquete,
   type EstadoLeitura, type MotorLeitura, type PassoLeitura, type StatusMaquete,
 } from "../../shared/maquete-3d/regras.js";
 import { MAX_PAGINAS } from "./pdf-vetorial.js";
@@ -438,6 +438,8 @@ export const mensagemSemChave = (motivo: string | null | undefined) => motivo ==
 
 /** Consultas seguidas que falharam (rede, API fora do ar) antes de o passo virar erro claro. */
 export const MAX_FALHAS_CONSULTA = 30;
+/** EPIC-033 S-6b (E3): lote que passou do prazo máximo sem terminar (ver `PRAZO_MAXIMO_LOTE_MS`). */
+export const MENSAGEM_LOTE_VENCIDO = "A IA não devolveu a leitura desta prancha em 26 horas e a tentativa foi encerrada. Pela regra da Anthropic, o lote expira em 24 h e o que não foi lido não é cobrado, mas não dá para confirmar o resultado daqui: esta tentativa conta como usada.";
 
 /** Mensagens de quando o lote termina sem resultado (pela documentação da Anthropic, nada é cobrado nesses casos). */
 export const MENSAGENS_LOTE_SEM_RESULTADO = {
@@ -553,6 +555,17 @@ async function consultarPranchaIA(estado: EstadoLeitura, passo: PassoLeitura, co
     return "mudou";
   }
   if (situacao.andamento !== "terminado") {
+    // EPIC-033 S-6b (E3): ainda "em andamento" depois do prazo máximo, o lote é deixado de lado: pede o cancelamento (melhor
+    // esforço) e o passo vira erro para tentar de novo. Sem isto, uma consulta que nunca termina deixava a maquete "lendo o
+    // projeto" para sempre. Codex #366: o tempo passado não prova que nada foi cobrado (só o resultado final prova), então a
+    // reserva NÃO é devolvida — a tentativa conta como usada, como no abandono por falhas de consulta.
+    const enviado = Date.parse(lote.enviadoEm);
+    if (!lote.adotado && Number.isFinite(enviado) && agora().getTime() - enviado > PRAZO_MAXIMO_LOTE_MS) {
+      const aceito = await dependencias().lote.cancelar(lote.id, credencial!, Math.min(8_000, prazoDaIA(x))).then(() => true, () => false);
+      passo.loteAbandonado = { id: lote.id, cancelamento: aceito ? "aceito" : "recusado" };
+      passo.lote = null;
+      throw new LeituraIndisponivel(`${MENSAGEM_LOTE_VENCIDO}${aceito ? " O cancelamento do lote foi pedido à Anthropic e aceito." : " O cancelamento do lote foi pedido à Anthropic, mas não foi aceito agora."} Tente de novo este passo ou siga sem a IA.`);
+    }
     if (lote.situacao === situacao.andamento && !lote.falhasDeConsulta) return "sem_mudanca";
     Object.assign(lote, { situacao: situacao.andamento, falhasDeConsulta: 0 });
     return "mudou";

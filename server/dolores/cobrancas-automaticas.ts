@@ -103,7 +103,7 @@ export async function coletarCobrancas(agora: Date): Promise<{ porColaborador: C
     const ambiguos: ItemAmbiguo[] = [];
     const hoje = diaFortaleza(agora)!;
     const [tarefas, regs, obras, fins, cards, servicos, avals] = await Promise.all([
-      db.select({ id: tasks.id, title: tasks.title, status: tasks.status, assignedTo: tasks.assignedTo, dueAt: tasks.dueAt, relatedType: tasks.relatedType, relatedId: tasks.relatedId })
+      db.select({ id: tasks.id, title: tasks.title, status: tasks.status, assignedTo: tasks.assignedTo, assignedUserId: tasks.assignedUserId, dueAt: tasks.dueAt, relatedType: tasks.relatedType, relatedId: tasks.relatedId })
         .from(tasks).where(and(inArray(tasks.status, ["pending", "in_progress"]), isNotNull(tasks.dueAt), lt(tasks.dueAt, agora))).limit(2000),
       carregarProcessos(null, agora, "ponte", DIAS_PARADO_PADRAO),
       carregarObras(agora, DIAS_PARADO_PADRAO),
@@ -143,7 +143,11 @@ export async function coletarCobrancas(agora: Date): Promise<{ porColaborador: C
     for (const t of tarefas) {
       if (!tarefaAtrasada(t, agora)) continue;
       const cliente = t.relatedType === "lead" && t.relatedId ? leadsAtivos.get(t.relatedId)?.name ?? null : null;
-      porNomeOuLead(t.assignedTo, t.relatedType === "lead" ? t.relatedId : null, { fonte: "tarefa", chave: `tarefa:${t.id}`, descricao: t.title, cliente, desde: diaFortaleza(t.dueAt), dias: diasEntre(t.dueAt, agora), parado: false });
+      const item: ItemCobranca = { fonte: "tarefa", chave: `tarefa:${t.id}`, descricao: t.title, cliente, desde: diaFortaleza(t.dueAt), dias: diasEntre(t.dueAt, agora), parado: false };
+      // EPIC-033 S-6b (E5): com o id do responsável gravado (tarefas novas), vale o id — renomear o usuário não tira a tarefa dele.
+      // Usuário que não é colaborador ativo → é dessa pessoa: ninguém é cobrado (mesma regra do nome).
+      if (t.assignedUserId) { pôr(t.assignedUserId, item); continue; }
+      porNomeOuLead(t.assignedTo, t.relatedType === "lead" ? t.relatedId : null, item);
     }
     for (const p of regs) {
       if (p.encerrado || p.clienteExcluidoDoCrm || !(p.atrasado || p.parado)) continue;

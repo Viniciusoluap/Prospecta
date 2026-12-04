@@ -122,7 +122,9 @@ export default function AdminTarefas({
     // O responsável é persistido pelo nome; localizamos o usuário ativo correspondente
     // para pré-selecionar o combo (pode ficar em branco se o nome não bater mais
     // com nenhum admin/colaborador ativo — a UI então pede uma nova seleção real).
-    const currentAssignee = assignableUsers.find(u => u.name === task.assignedTo);
+    // EPIC-033 S-6b (E5): tarefa nova guarda também o id do responsável — ele vale primeiro (renomear não perde o vínculo).
+    const currentAssignee = (task.assignedUserId ? assignableUsers.find(u => u.id === task.assignedUserId) : undefined)
+      ?? assignableUsers.find(u => u.name === task.assignedTo);
     setForm({
       title: task.title, description: task.description || "",
       assignedTo: currentAssignee ? String(currentAssignee.id) : "",
@@ -424,6 +426,11 @@ export default function AdminTarefas({
                           <span className="flex items-center gap-1">
                             <User className="h-3 w-3" /> {task.assignedTo}
                           </span>
+                          {task.responsavelSemUsuario && (
+                            <span className="text-amber-300" title="O responsável desta tarefa não corresponde a nenhum usuário ativo: a cobrança automática não chega a essa pessoa. Se a tarefa estiver ligada a um cliente do CRM, a cobrança vai para o responsável do cartão desse cliente. Clique em Editar e escolha o responsável.">
+                              Responsável sem usuário ativo — edite e escolha
+                            </span>
+                          )}
                           {task.dueAt && (
                             <span className="flex items-center gap-1">
                               <Clock className="h-3 w-3" /> Prazo:{" "}
