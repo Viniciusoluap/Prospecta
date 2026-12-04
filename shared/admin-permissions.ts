@@ -7,6 +7,9 @@ export const ADMIN_MODULES = [
   "crm", "obras", "agenda", "regularizacao", "comissoes", "projetos",
   "mapa", "avaliacoes", "imoveis", "incorporacao", "whatsapp", "bpo",
   "financiamentos", "juridico", "maquete3d", "sorteios",
+  // EPIC-033 S-5 (decisão 7 do dono, 04/12/2026): Painel gerencial só para o admin ou o colaborador com este módulo.
+  // Nome próprio ("painelGerencial") para não reativar a chave antiga "painel" que ficou gravada antes de 17/10.
+  "painelGerencial",
 ] as const;
 
 export type AdminModule = (typeof ADMIN_MODULES)[number];
@@ -28,6 +31,7 @@ export const ADMIN_MODULE_LABELS: Record<AdminModule, string> = {
   juridico: "Jurídico",
   maquete3d: "Maquete 3D",
   sorteios: "Ecossistema de Sorteio",
+  painelGerencial: "Painel gerencial",
 };
 
 /**

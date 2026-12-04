@@ -226,6 +226,19 @@ function dataDaAvaliacao(v: string): Date {
   return d;
 }
 
+/**
+ * EPIC-033 S-5 (A6): imóvel aberto ao público só quando publicado no site; quem tem o módulo Imóveis vê qualquer um
+ * (como antes). Responde "não encontrado" (undefined) em vez de "proibido", para não confirmar que o id existe.
+ */
+export function imovelVisivel<T extends { publicadoSite: boolean }>(
+  imovel: T | undefined,
+  user: { role: string; permissions?: string | null; active?: boolean | null } | null | undefined,
+): T | undefined {
+  if (!imovel) return undefined;
+  if (imovel.publicadoSite) return imovel;
+  return user && podeUsarModulo(user, "imoveis") ? imovel : undefined;
+}
+
 export const appRouter = router({
   system: systemRouter,
   paymentSettings: paymentSettingsRouter,
@@ -943,6 +956,8 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
+        // EPIC-033 S-5 (A9/SEG-15, decisão 6 do dono): criar obra só admin e colaborador com o módulo Obras.
+        requireModule(ctx, "obras", "Só o administrador ou quem tem o módulo Obras cria obra.");
         const project = await db.createProject({
           ...input,
           userId: ctx.user.id,
@@ -1108,9 +1123,14 @@ export const appRouter = router({
           message: z.string().optional(),
         })
       )
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        // EPIC-033 S-5 (A7/SEG-07): freio por IP; o `userId` enviado pelo público é ignorado (vale só a sessão).
+        const { limitarFormularioPublico, podeAvisarEquipe, podeEnviarConfirmacao } = await import("./_core/limite-publico.js");
+        await limitarFormularioPublico(ctx.req);
+        const { userId: _ignorado, ...dados } = input;
         const request = await db.createBudgetRequest({
-          ...input,
+          ...dados,
+          userId: ctx.user?.id,
           status: "pending",
         });
 
@@ -1125,7 +1145,8 @@ export const appRouter = router({
 
         // Notificar admin por e-mail também - a notificação interna acima não chega
         // na caixa de entrada, só o e-mail de verdade garante que a mensagem é vista.
-        await notifyAdminByEmail({
+        // S-5: com teto por hora (acima dele o pedido fica só em Orçamentos).
+        if (await podeAvisarEquipe()) await notifyAdminByEmail({
           titulo: "Novo orçamento recebido pelo site",
           linhas: [
             { label: "Nome", valor: input.name },
@@ -1148,13 +1169,14 @@ export const appRouter = router({
           ],
         });
 
-        // Enviar email de confirmação para o cliente
+        // Enviar email de confirmação para o cliente. S-5: no máximo 2 por endereço por dia (o SMTP da empresa
+        // não serve para encher a caixa de terceiros); acima disso o pedido fica gravado e a equipe já foi avisada.
         const template = budgetConfirmationTemplate({
           name: input.name,
           projectType: input.projectType,
           city: input.city,
         });
-        await sendEmail({
+        if (await podeEnviarConfirmacao(input.email)) await sendEmail({
           to: input.email,
           subject: template.subject,
           html: template.html,
@@ -1259,22 +1281,24 @@ export const appRouter = router({
   }),
 
   // Analytics Router
+  // EPIC-033 S-5 (A9/SEG-17, decisão 7 do dono): Painel gerencial só para o admin ou o colaborador com o módulo próprio
+  // "Painel gerencial" (marcado em Usuários e acesso). Antes era aberto a qualquer colaborador ativo.
   analytics: router({
     // Obter estatísticas gerais (apenas admin)
     getStats: protectedProcedure.query(async ({ ctx }) => {
-      requireModule(ctx, []);
+      requireModule(ctx, "painelGerencial");
       return db.getAnalyticsStats();
     }),
 
     // Obter orçamentos por status (apenas admin)
     getBudgetRequestsByStatus: protectedProcedure.query(async ({ ctx }) => {
-      requireModule(ctx, []);
+      requireModule(ctx, "painelGerencial");
       return db.getBudgetRequestsByStatus();
     }),
 
     // Obter obras por status (apenas admin)
     getProjectsByStatus: protectedProcedure.query(async ({ ctx }) => {
-      requireModule(ctx, []);
+      requireModule(ctx, "painelGerencial");
       return db.getProjectsByStatus();
     }),
 
@@ -1282,19 +1306,19 @@ export const appRouter = router({
     getRecentBudgetRequests: protectedProcedure
       .input(z.object({ limit: z.number().optional() }))
       .query(async ({ input, ctx }) => {
-        requireModule(ctx, []);
+        requireModule(ctx, "painelGerencial");
         return db.getRecentBudgetRequests(input.limit);
       }),
 
     getManagementDashboard: protectedProcedure.query(async ({ ctx }) => {
-      requireModule(ctx, []);
+      requireModule(ctx, "painelGerencial");
       return db.getManagementDashboardData();
     }),
 
     saveMonthlyGoal: protectedProcedure
       .input(z.object({ value: z.number().min(0).max(1_000_000_000) }))
       .mutation(async ({ ctx, input }) => {
-        requireModule(ctx, []);
+        requireModule(ctx, "painelGerencial");
         await db.saveDashboardSetting(
           "monthly_sales_goal",
           String(input.value)
@@ -1575,7 +1599,10 @@ export const appRouter = router({
           notes: z.string().optional(),
         })
       )
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        // EPIC-033 S-5 (A7/SEG-07): freio por IP antes de gravar e de avisar a equipe.
+        const { limitarFormularioPublico, podeAvisarEquipe } = await import("./_core/limite-publico.js");
+        await limitarFormularioPublico(ctx.req);
         // Pedido de 25/10 (noite): sem responsável legado ('sarah') por padrão.
         const lead = await db.createLead({
           name: input.name,
@@ -1599,7 +1626,7 @@ export const appRouter = router({
         // Antes deste formulário não notificava ninguém - a mensagem só aparecia
         // no CRM se alguém entrasse pra conferir.
         const { notifyAdminByEmail } = await import("./_core/email-smtp.js");
-        await notifyAdminByEmail({
+        if (await podeAvisarEquipe()) await notifyAdminByEmail({
           titulo: "Nova mensagem recebida pelo site (Contato)",
           linhas: [
             { label: "Nome", valor: input.name },
@@ -2233,16 +2260,18 @@ export const appRouter = router({
         });
       }),
 
+    // EPIC-033 S-5 (A6/SEG-05): sem login (ou sem o módulo Imóveis), só o imóvel publicado no site — o mesmo critério
+    // de `imoveis.list`. Imóvel gerado da obra de um cliente (publicadoSite=false) não é lido pelo público.
     getById: publicProcedure
       .input(z.object({ id: z.number() }))
-      .query(async ({ input }) => {
-        return db.getImovelById(input.id);
+      .query(async ({ input, ctx }) => {
+        return imovelVisivel(await db.getImovelById(input.id), ctx.user);
       }),
 
     getBySlug: publicProcedure
       .input(z.object({ slug: z.string() }))
-      .query(async ({ input }) => {
-        return db.getImovelBySlug(input.slug);
+      .query(async ({ input, ctx }) => {
+        return imovelVisivel(await db.getImovelBySlug(input.slug), ctx.user);
       }),
 
     create: protectedProcedure
