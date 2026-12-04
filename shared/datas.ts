@@ -137,6 +137,19 @@ export function fimDeHojeImperatriz(agora: Date = new Date()): Date {
   return fimDoDiaImperatriz(hojeImperatriz(agora));
 }
 
+/**
+ * EPIC-033 S-3 (revisão do Codex no #360): faixa para filtrar colunas de DATA SÓ DIA guardadas como timestamp
+ * (pagamento de `financial_transactions.paid_at`, `bpo_lancamentos.pago_em`). O período chega como instantes de Imperatriz;
+ * aqui vira o dia de Imperatriz de cada ponta, e a coluna é comparada no dia UTC (00:00Z..23:59:59.999Z) — assim o valor
+ * gravado à meia-noite UTC (legado) e ao meio-dia UTC (novo) caem no mesmo dia, sem puxar o dia seguinte nem perder o 1º.
+ */
+export function faixaDosDiasSemFuso(de: Date, ate: Date): { de: Date; ate: Date } {
+  const d1 = diaImperatriz(de);
+  const d2 = diaImperatriz(ate);
+  if (!d1 || !d2) throw new Error("Período inválido");
+  return { de: new Date(`${d1}T00:00:00.000Z`), ate: new Date(`${d2}T23:59:59.999Z`) };
+}
+
 /** Soma `n` dias corridos a um dia AAAA-MM-DD (n pode ser negativo). */
 export function somarDias(dia: string, n: number): string {
   if (!diaValido(dia)) throw new Error("Dia inválido");

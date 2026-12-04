@@ -274,3 +274,20 @@ describe("EPIC-033 S-3 I-1 — quitado de manhã entra na receita realizada do p
     expect(ov.revenueBpo).toBe(100);
   });
 });
+
+// EPIC-033 S-3 (revisão do Codex no #360) — pagamento é DATA SÓ DIA: o 1º do período entra mesmo gravado à meia-noite UTC
+// (legado) e o dia seguinte ao fim não entra, ainda que a meia-noite UTC dele caia antes do fim do dia em Imperatriz.
+describe("EPIC-033 S-3 — Codex #360: receita realizada filtra o pagamento pelo dia", () => {
+  it("relatório de novembro: 01/11 00:00Z entra, 01/12 00:00Z não", async () => {
+    vi.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+    await pg.exec(`INSERT INTO bpo_lancamentos (tipo, descricao, valor, vencimento, pago, pago_em, competencia, a_classificar) VALUES
+      ('receita', 'Primeiro dia (legado)', '100.00', '2026-11-01 00:00', true, '2026-11-01 00:00', '2026-11', false),
+      ('receita', 'Último dia (novo)', '10.00', '2026-11-30 12:00', true, '2026-11-30 12:00', '2026-11', false),
+      ('receita', 'Dia seguinte (legado)', '50.00', '2026-12-01 00:00', true, '2026-12-01 00:00', '2026-12', false)`);
+    const { linhasDaReceitaRealizada } = await import("../tax-router.js");
+    const { periodoDaCompetencia } = await import("./relatorio-mensal.js");
+    const { de, ate } = periodoDaCompetencia("2026-11");
+    const { lancamentosBpo } = await linhasDaReceitaRealizada(getDb(), de, ate);
+    expect(lancamentosBpo.map(l => l.descricao).sort()).toEqual(["Primeiro dia (legado)", "Último dia (novo)"]);
+  });
+});

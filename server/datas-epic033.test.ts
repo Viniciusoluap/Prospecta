@@ -151,3 +151,12 @@ describe("QA N-5 — data inválida de avaliação é recusada", () => {
     expect((update.mock.calls[0][1] as { prazoEntrega: Date }).prazoEntrega.toISOString()).toBe("2026-11-30T12:00:00.000Z");
   });
 });
+
+describe("EPIC-033 S-3 — Codex #360: faixaDosDiasSemFuso", () => {
+  it("instantes de Imperatriz viram o dia UTC inteiro de cada ponta", async () => {
+    const { faixaDosDiasSemFuso, inicioDoDiaImperatriz, fimDoDiaImperatriz } = await import("../shared/datas.js");
+    const f = faixaDosDiasSemFuso(inicioDoDiaImperatriz("2026-11-01"), fimDoDiaImperatriz("2026-11-30"));
+    expect(f.de.toISOString()).toBe("2026-11-01T00:00:00.000Z");
+    expect(f.ate.toISOString()).toBe("2026-11-30T23:59:59.999Z");
+  });
+});

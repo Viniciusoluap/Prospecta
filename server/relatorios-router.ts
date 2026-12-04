@@ -11,7 +11,7 @@ import {
   funilDeLeads, indicadoresDeObras, noPeriodo, numerosDeObra,
   rankingDeCorretores, unidadesDisponiveis, type Periodo,
 } from "../shared/financeiro/relatorios-indicadores.js";
-import { anoMesImperatriz, diaImperatriz, fimDeHojeImperatriz, inicioDoMesImperatriz, limiteDoPeriodo } from "../shared/datas.js";
+import { anoMesImperatriz, diaImperatriz, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoMesImperatriz, limiteDoPeriodo } from "../shared/datas.js";
 import { getDb } from "./db.js";
 import { adminProcedure, router } from "./_core/trpc.js";
 
@@ -185,6 +185,8 @@ export const relatoriosRouter = router({
       try { limites = periodoDoRelatorio(input ?? {}); }
       catch { throw new TRPCError({ code: "BAD_REQUEST", message: "Período inválido" }); }
       const { from, to, periodo } = limites;
+      // Codex #360: pagamento (paid_at / pago_em) é data só dia — compara no dia, não no instante de Imperatriz.
+      const diasPagos = faixaDosDiasSemFuso(from, to);
 
       const [
         totalImoveis,
@@ -259,14 +261,14 @@ export const relatoriosRouter = router({
         database.select().from(financialTransactions).where(
           and(
             eq(financialTransactions.status, "paid"),
-            gte(financialTransactions.paidAt, from),
-            lte(financialTransactions.paidAt, to),
+            gte(financialTransactions.paidAt, diasPagos.de),
+            lte(financialTransactions.paidAt, diasPagos.ate),
           ),
         ),
         database
           .select({ competencia: bpoLancamentos.competencia, tipo: bpoLancamentos.tipo, valor: bpoLancamentos.valor })
           .from(bpoLancamentos)
-          .where(and(isNull(bpoLancamentos.exclusaoLoteBackupId), eq(bpoLancamentos.aClassificar, false), eq(bpoLancamentos.pago, true), gte(bpoLancamentos.pagoEm, from), lte(bpoLancamentos.pagoEm, to))),
+          .where(and(isNull(bpoLancamentos.exclusaoLoteBackupId), eq(bpoLancamentos.aClassificar, false), eq(bpoLancamentos.pago, true), gte(bpoLancamentos.pagoEm, diasPagos.de), lte(bpoLancamentos.pagoEm, diasPagos.ate))),
       ]);
 
       const dreMensal = montarDreMensal(transacoesPagas, lancamentosBpoPagos);

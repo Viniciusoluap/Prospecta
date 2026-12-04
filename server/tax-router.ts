@@ -11,7 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { adminProcedure, router } from "./_core/trpc.js";
 import { REGIMES_TRIBUTARIOS, regimeAConfirmar } from "../shared/fiscal/regimes.js";
 import { getDb } from "./db.js";
-import { anoMesImperatriz, dataSemFusoParaGravar, fimDeHojeImperatriz, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
+import { anoMesImperatriz, dataSemFusoParaGravar, faixaDosDiasSemFuso, fimDeHojeImperatriz, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
 
 let schemaInitialization: Promise<void> | undefined;
 
@@ -106,7 +106,9 @@ export function receitaRealizada(
  * Linhas da "Receita realizada" (mesma fonte do cartão da aba). EPIC-029 S-2: o relatório "Notas × receita do mês" usa
  * EXATAMENTE estas linhas, para fechar com o cartão sem número divergente.
  */
-export async function linhasDaReceitaRealizada(database: ReturnType<typeof getDb>, from: Date, to: Date) {
+export async function linhasDaReceitaRealizada(database: ReturnType<typeof getDb>, inicio: Date, fim: Date) {
+  // EPIC-033 S-3 (Codex #360): paid_at e pago_em são data só dia — filtra pelo dia, não pelo instante de Imperatriz.
+  const { de: from, ate: to } = faixaDosDiasSemFuso(inicio, fim);
   const movements = await database
     .select()
     .from(financialTransactions)
