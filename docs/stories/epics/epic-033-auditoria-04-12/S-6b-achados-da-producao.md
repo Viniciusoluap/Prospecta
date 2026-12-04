@@ -1,6 +1,6 @@
 # S-6b — Achados da produção (E3, E4, E5)
 
-**Status:** InReview · Epic: EPIC-033 · Branch de trabalho: `wip-s6b` (worktree local; sem push)
+**Status:** Done (QA PASS) · Epic: EPIC-033 · Branch de trabalho: `wip-s6b` (worktree local; sem push)
 **Origem:** `PROMPT.md` › Pacote E (leitura da produção de 04/12) e `relatorios/05-producao-erros-dados.md` (PRD-04 a PRD-08).
 **Regra:** só código. Corrigir os registros presos ou errados (maquete 14, tarefas 2, 3 e 14) é ALTERAR DADO → depende do dono
 (CLAUDE.md › EPIC-033, item 9).
@@ -136,3 +136,6 @@ falha tardia, envio sem resposta vira "incerto" (conta), e cancelado em pausa do
    encerrar o lote em 24 h (contra a documentação); risco teórico de um pedido cobrado fora do teto.
 4. BAIXO (cosmético): `shared/maquete-3d/regras.ts:214` usa `updatedAt` como última atividade; consultas "sem mudança" não gravam,
    então a lista pode dizer "Na IA — abrir para conferir" com alguém na página há mais de 30 min.
+
+## Produção (04/12, sessão principal)
+- 0181 aplicada no Neon ANTES do merge (coluna `tasks.assigned_user_id` + índice; 14 tarefas, nenhuma com id ainda). Registro em `prospecta_migracoes` logo depois do merge.

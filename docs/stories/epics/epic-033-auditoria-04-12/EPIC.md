@@ -15,7 +15,7 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | S-5 Segurança restante | A5–A9 (empreiteiro, imóveis, formulários públicos, termo, JWT/setup-admin, webhooks, CSP, criar obra, painel e corretores) | Done (QA CONCERNS, 04/12) |
 | S-5b Termo nas rotas REST | Termo de consentimento também nas rotas REST (Express) com sessão — achado do portão de QA da S-5 | Done (QA PASS, 04/12) |
 | S-6 Migrações e schema | E2, D1 (banco recriável só com o repositório, conferência automática do schema, controle `prospecta_migracoes`; lista de procedimentos tRPC sem uso) | Done (QA PASS, 04/12) |
-| S-6b Achados da produção (E3–E5) | E3 (maquete presa em leitura), E4 (motivo da falha da campanha YCloud), E5 (responsável da tarefa por id + aviso; escalonamento sem nome fixo) | InReview |
+| S-6b Achados da produção (E3–E5) | E3 (maquete presa em leitura), E4 (motivo da falha da campanha YCloud), E5 (responsável da tarefa por id + aviso; escalonamento sem nome fixo) | Done (QA PASS, 04/12) |
 | S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Pendente |
 
 Itens detalhados (arquivo:linha, reprodução, correção) estão no `PROMPT.md` e nos relatórios.
