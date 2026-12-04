@@ -8,7 +8,7 @@ import { budgetConfirmationTemplate, ocultarSegredosDoLog, primeiroAcessoTemplat
 import { emailTemplates } from "./_core/email.js";
 import { hashPassword, precisaRegravarSenha, verifyPassword } from "./_core/auth-utils.js";
 import { createHmac } from "crypto";
-import { tratarLogin, type ArmazemTentativas, type DependenciasLogin } from "./_core/login-seguro.js";
+import { ipDaRequisicao, tratarLogin, type ArmazemTentativas, type DependenciasLogin } from "./_core/login-seguro.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -111,7 +111,7 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
     const res: Record<string, any> = { statusCode: 200, body: undefined, cookie: vi.fn() };
     res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
     res.json = vi.fn((b: unknown) => { res.body = b; return res; });
-    const req = { body: { email, password }, headers: { "x-forwarded-for": "200.1.1.1" }, protocol: "https", get: () => "x" };
+    const req = { body: { email, password }, headers: {}, socket: { remoteAddress: "200.1.1.1" }, protocol: "https", get: () => "x" };
     return tratarLogin(req as never, res as never, deps).then(() => res);
   }
 
@@ -123,7 +123,7 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
     const res: Record<string, any> = { statusCode: 200, cookie: vi.fn() };
     res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
     res.json = vi.fn(() => res);
-    await tratarLogin({ body: { email: "ana@x.com", password: "certa" }, headers: { "x-real-ip": "177.9.9.9" }, protocol: "https", get: () => "x" } as never, res as never, deps);
+    await tratarLogin({ body: { email: "ana@x.com", password: "certa" }, headers: {}, socket: { remoteAddress: "177.9.9.9" }, protocol: "https", get: () => "x" } as never, res as never, deps);
     expect(res.statusCode).toBe(200);
   });
 
@@ -219,5 +219,18 @@ describe("SEG-04: auth.me não manda segredo ao navegador", () => {
     expect(me).not.toHaveProperty("tokenPrimeiroAcesso");
     expect(me).not.toHaveProperty("tokenPrimeiroAcessoExpiraEm");
     expect(await caller(null).auth.me()).toBeNull();
+  });
+});
+
+describe("SEG-03: IP do limite não vem de cabeçalho forjável (revisão do PR #358)", () => {
+  const req = { headers: { "x-vercel-forwarded-for": "1.1.1.1", "x-forwarded-for": "2.2.2.2" }, socket: { remoteAddress: "9.9.9.9" } } as never;
+  it("servidor próprio sem proxy confiável usa o socket", () => {
+    expect(ipDaRequisicao(req, {})).toBe("9.9.9.9");
+  });
+  it("na Vercel usa o cabeçalho que a própria Vercel grava", () => {
+    expect(ipDaRequisicao(req, { VERCEL: "1" })).toBe("1.1.1.1");
+  });
+  it("atrás de proxy declarado (TRUST_PROXY=1) usa o x-forwarded-for", () => {
+    expect(ipDaRequisicao(req, { TRUST_PROXY: "1" })).toBe("2.2.2.2");
   });
 });

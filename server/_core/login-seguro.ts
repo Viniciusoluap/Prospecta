@@ -26,14 +26,21 @@ function resumo(valor: string): string {
   return createHash("sha256").update(valor).digest("hex");
 }
 
-/** IP de quem chama: na Vercel o primeiro endereço do x-forwarded-for é o do cliente. */
-export function ipDaRequisicao(req: Request): string {
+/**
+ * IP de quem chama. Revisão do PR #358: cabeçalho encaminhado só vale onde um proxy confiável o escreve.
+ * - Vercel (`VERCEL` definido): x-vercel-forwarded-for / x-real-ip / x-forwarded-for são gravados pela própria Vercel.
+ * - Servidor próprio atrás de proxy: só com `TRUST_PROXY=1` (e o proxy precisa sobrescrever o x-forwarded-for).
+ * - Senão: o endereço do socket (o cliente não escolhe o próprio IP mandando cabeçalho).
+ */
+export function ipDaRequisicao(req: Request, ambiente: NodeJS.ProcessEnv = process.env): string {
   const cab = (nome: string) => {
     const v = req.headers[nome];
     return (Array.isArray(v) ? v[0] : v)?.split(",")[0]?.trim();
   };
-  // Na Vercel, x-vercel-forwarded-for / x-real-ip são escritos pela própria Vercel (não dá para forjar).
-  return cab("x-vercel-forwarded-for") || cab("x-real-ip") || cab("x-forwarded-for") || req.socket?.remoteAddress || "desconhecido";
+  const socket = req.socket?.remoteAddress;
+  if (ambiente.VERCEL) return cab("x-vercel-forwarded-for") || cab("x-real-ip") || cab("x-forwarded-for") || socket || "desconhecido";
+  if (ambiente.TRUST_PROXY === "1") return cab("x-forwarded-for") || socket || "desconhecido";
+  return socket || "desconhecido";
 }
 
 /**
