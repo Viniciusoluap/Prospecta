@@ -9,7 +9,7 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | Story | Itens | Status |
 |---|---|---|
 | S-1 Segurança crítica | A1 (XSS do e-mail), A2 (E-mails só admin + token mascarado), A3 (limite de login + hash forte), A4 (`auth.me` enxuto) | Em andamento |
-| S-2 Medições e classificação da Dolores | C1 (`obra_medicoes` ausente na produção), E1 (HTTP 400 na classificação) | Pendente |
+| S-2 Medições e classificação da Dolores | C1 (`obra_medicoes` ausente na produção), E1 (HTTP 400 na classificação) | InReview |
 | S-3 Datas e horas | B1–B7 + suspeitos (conversor único de data/hora de Imperatriz) | Pendente |
 | S-4 Telas que perdem informação | C2–C5 (chats, Central WhatsApp, FGTS/Interesse), C6–C9 | Pendente |
 | S-5 Segurança restante | A5–A9 (empreiteiro, imóveis, formulários públicos, termo, JWT/setup-admin, webhooks, CSP, criar obra, painel e corretores) | Pendente |
