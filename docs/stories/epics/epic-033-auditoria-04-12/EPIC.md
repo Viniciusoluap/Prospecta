@@ -18,7 +18,8 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | S-6 Migrações e schema | E2, D1 (banco recriável só com o repositório, conferência automática do schema, controle `prospecta_migracoes`; lista de procedimentos tRPC sem uso) | Done (QA PASS, 04/12) |
 | S-6b Achados da produção (E3–E5) | E3 (maquete presa em leitura), E4 (motivo da falha da campanha YCloud), E5 (responsável da tarefa por id + aviso; escalonamento sem nome fixo) | Done (QA PASS, 04/12) |
 | S-7a Correções da revarredura | datas (Relatórios, Medições, Portal), valores BR nas Medições, avaliação apaga campos, logs sem dado pessoal, compras só cliente, limites dos formulários públicos, cron com tempo constante | Done (QA PASS, 04/12) |
-| S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Em andamento (segurança, datas e contrato feitos; teste em tela por perfil a seguir) |
+| S-7b Chats abrem na mensagem mais recente | achado médio 2 do teste em tela (portal e ficha do lead) | Done (QA PASS, 04/12) |
+| S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Em andamento (as cinco frentes refeitas; S-7b e S-7c corrigem o que achou; tabela final a seguir) |
 
 Itens detalhados (arquivo:linha, reprodução, correção) estão no `PROMPT.md` e nos relatórios.
 
