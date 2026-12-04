@@ -1,6 +1,7 @@
 import { sincronizarUnidadesCenario } from "./incorporacao-unidades-cenario.js";
 import { referenciasAtendimento, vincularAtendimento } from "../shared/incorporacao/atendimento-clientes.js";
 import { COOKIE_NAME } from "../shared/const.js";
+import { dataSemFusoParaGravar, instanteDeCampoDataHora } from "../shared/datas.js";
 import { MAX_VERTICES_CONTORNO_APP, limparLargurasConfirmadas } from "../shared/geo/camadas-terreno.js";
 import { CAMPOS_LIMPOS_AO_TROCAR_TERRENO, contornoAoSalvarApp } from "./incorporacao-app-contorno.js";
 import { getSessionCookieOptions } from "./_core/cookies.js";
@@ -207,6 +208,15 @@ function linhasDoResultado(resultado: unknown): any[] {
 
 function ocultarSegredosDoRegistro<T extends { htmlContent: string }>(email: T): T {
   return { ...email, htmlContent: ocultarSegredosDoLog(email.htmlContent) };
+}
+
+/** EPIC-033 S-3 (B1): hora de tarefa digitada sem fuso é hora de Imperatriz (o servidor roda em UTC). */
+function horaDaTarefa(v: string | Date | null | undefined): Date | null {
+  try {
+    return instanteDeCampoDataHora(v);
+  } catch {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Prazo da tarefa inválido" });
+  }
 }
 
 export const appRouter = router({
@@ -1876,7 +1886,7 @@ export const appRouter = router({
         return db.createTask({
           ...input,
           assignedTo: assignee.name || `Usuário #${assignee.id}`,
-          dueAt: input.dueAt ? new Date(input.dueAt) : undefined,
+          dueAt: horaDaTarefa(input.dueAt) ?? undefined,
           priority: input.priority || "medium",
           status: input.status || "pending",
           completedAt: input.status === "done" ? new Date() : undefined,
@@ -1918,7 +1928,7 @@ export const appRouter = router({
         await db.updateTask(id, {
           ...data,
           ...(resolvedAssignedTo !== undefined ? { assignedTo: resolvedAssignedTo } : {}),
-          dueAt: data.dueAt === null ? null : data.dueAt ? new Date(data.dueAt) : undefined,
+          dueAt: data.dueAt === null ? null : data.dueAt ? horaDaTarefa(data.dueAt) : undefined,
           completedAt: data.status === "done" ? new Date() : data.status ? null : undefined,
         } as any);
         return { success: true };
