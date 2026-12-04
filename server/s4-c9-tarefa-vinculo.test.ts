@@ -33,8 +33,29 @@ describe("C9: vínculo da tarefa na edição", () => {
     await caller().tasks.update({ id: 5, title: "Ligar de novo" });
     expect(update.mock.calls.at(-1)![1]).not.toHaveProperty("relatedType");
     await expect(caller().tasks.update({ id: 5, relatedType: "lead" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller().tasks.update({ id: 5, relatedId: 11 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller().tasks.update({ id: 5, relatedType: "lead", relatedId: 99 })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(caller().tasks.update({ id: 5, relatedType: "obra", relatedId: 99 })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SLA editável (decisão do dono em 04/12)", () => {
+  it("grava o SLA novo, apaga com null e não mexe quando não é enviado", async () => {
+    const update = preparar();
+    await caller().tasks.update({ id: 5, slaHours: 12 });
+    expect(update.mock.calls.at(-1)![1]).toMatchObject({ slaHours: 12 });
+    await caller().tasks.update({ id: 5, slaHours: null });
+    expect(update.mock.calls.at(-1)![1]).toMatchObject({ slaHours: null });
+    await caller().tasks.update({ id: 5, title: "Sem mexer no SLA" });
+    expect(update.mock.calls.at(-1)![1]).not.toHaveProperty("slaHours");
+  });
+
+  it("recusa SLA fora de 1 a 720 horas ou quebrado", async () => {
+    const update = preparar();
+    for (const slaHours of [0, 721, 2.5, -3]) {
+      await expect(caller().tasks.update({ id: 5, slaHours })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    expect(update).not.toHaveBeenCalled();
   });
 });

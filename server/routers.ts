@@ -200,12 +200,12 @@ function exigirAdminDosEmails(ctx: { user: { role: string; active?: boolean | nu
   }
 }
 
-/** Linhas de um `db.execute` em qualquer formato (Neon devolve `{ rows }`; arrays valem como estão). */
 /** EPIC-033 S-4 (C8): autor de uma atividade do lead feita na tela = o usuário logado (nome; sem nome, o número dele). */
 export function autorDaAtividade(user: { id: number; name?: string | null }): string {
   return user.name?.trim() || `Usuário #${user.id}`;
 }
 
+/** Linhas de um `db.execute` em qualquer formato (Neon devolve `{ rows }`; arrays valem como estão). */
 function linhasDoResultado(resultado: unknown): any[] {
   if (Array.isArray(resultado)) return resultado;
   const rows = (resultado as { rows?: unknown } | null)?.rows;
@@ -1878,7 +1878,7 @@ export const appRouter = router({
           relatedId: z.number().optional(),
           priority: z.enum(["low", "medium", "high", "critical"]).optional(),
           status: z.enum(["pending", "in_progress", "done", "cancelled"]).optional(),
-          slaHours: z.number().optional(),
+          slaHours: z.number().int().min(1).max(720).optional(),
           dueAt: z.union([z.string(), z.date()]).optional(),
         })
       )
@@ -1923,6 +1923,8 @@ export const appRouter = router({
           priority: z.enum(["low", "medium", "high", "critical"]).optional(),
           escalatedToVinicius: z.number().optional(),
           dueAt: z.string().nullable().optional(),
+          // EPIC-033 S-4 — decisão do dono (04/12): o SLA da tarefa é editável; vazio = sem SLA.
+          slaHours: z.number().int().min(1).max(720).nullable().optional(),
           // EPIC-033 S-4 (C9): corrigir o vínculo da tarefa (lead/obra) sem apagar e criar de novo; null = tarefa avulsa.
           relatedType: z.enum(["lead", "obra"]).nullable().optional(),
           relatedId: z.number().int().positive().nullable().optional(),
@@ -1936,7 +1938,7 @@ export const appRouter = router({
         }
         let vinculo: { relatedType: "lead" | "obra" | null; relatedId: number | null } | undefined;
         if (relatedType !== undefined || relatedId !== undefined) {
-          if (relatedType && !relatedId) throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione um vínculo completo" });
+          if (Boolean(relatedType) !== Boolean(relatedId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione um vínculo completo" });
           if (relatedType === "lead" && !(await db.getAssignableLeadById(relatedId!))) throw new TRPCError({ code: "NOT_FOUND", message: "Lead não encontrado" });
           if (relatedType === "obra" && !(await db.getProjectById(relatedId!))) throw new TRPCError({ code: "NOT_FOUND", message: "Obra não encontrada" });
           vinculo = relatedType ? { relatedType, relatedId: relatedId! } : { relatedType: null, relatedId: null };

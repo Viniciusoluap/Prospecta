@@ -194,3 +194,11 @@ cotação") falha igual na `origin/main` (rodado num worktree da `main`): anteri
 5. INFO — a `main` andou (`b3cadbd7`, #361): mesclar antes do PR; `git merge-tree` sem conflito.
 
 **Pendente de validação em produção:** os itens da seção "(c)" acima.
+
+## Ajuste depois do QA (04/12) — decisões do dono e achados LOW
+- Respostas do dono às `[AUTO-DECISION]`: **SLA da tarefa editável** (feito: campo "SLA (horas)" no formulário, na criação e no
+  "Editar"; servidor aceita 1–720 h inteiras ou `null` = sem SLA; sem mandar, não muda); tipo de projeto continua do CRM; UF da
+  incorporação continua obrigatória.
+- QA LOW 2 corrigido: `tasks.update` recusa `relatedId` sem `relatedType` (BAD_REQUEST) em vez de zerar o vínculo.
+- QA LOW 3 corrigido: comentário de `linhasDoResultado` voltou para cima da função.
+- Testes: `server/s4-c9-tarefa-vinculo.test.ts` 4/4 (2 novos do SLA + vínculo incompleto); `tsc` 0 erros.
