@@ -29,6 +29,7 @@ import { baixarPartes, enviarPartes, LIMITE_DOCUMENTO } from "@/lib/documentos-p
 import { mutarComProgresso } from "@/lib/envio-progresso";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useChatComAnteriores } from "@/hooks/useChatComAnteriores";
+import { useRolarChatAoFim } from "@/hooks/useRolarChatAoFim";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -160,12 +161,14 @@ export default function Portal() {
     buscarAnteriores: antesDe => utils.portal.messages.fetch({ antesDe }),
     chave: "portal",
   });
+  // EPIC-033 S-7b: abre na mensagem mais recente e acompanha as novas.
+  const rolagemChat = useRolarChatAoFim(chat.mensagens, "portal");
   const send = trpc.portal.sendMessage.useMutation({
     onSuccess: () => {
       setText("");
       messages.refetch();
     },
-    onError: e => toast.error(e.message || "Não foi possível enviar a mensagem. Tente de novo."),
+    onError: e => { rolagemChat.cancelarFim(); toast.error(e.message || "Não foi possível enviar a mensagem. Tente de novo."); },
   });
   const [enviando, setEnviando] = useState(false);
   const nav = useMemo(() => {
@@ -711,7 +714,7 @@ export default function Portal() {
           <Section title="Chat com a equipe">
             <Card>
               <CardContent className="p-4">
-                <div className="h-[420px] overflow-y-auto space-y-3 mb-4">
+                <div ref={rolagemChat.ref} onScroll={rolagemChat.aoRolar} className="h-[420px] overflow-y-auto space-y-3 mb-4">
                   {chat.temAnteriores && (
                     <div className="text-center">
                       <Button type="button" variant="outline" size="sm" disabled={chat.carregando} onClick={() => void chat.carregarAnteriores()}>
@@ -736,7 +739,7 @@ export default function Portal() {
                   className="flex gap-2"
                   onSubmit={event => {
                     event.preventDefault();
-                    if (text.trim()) send.mutate({ text });
+                    if (text.trim()) { rolagemChat.forcarFim(); send.mutate({ text }); }
                   }}
                 >
                   <Input

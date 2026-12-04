@@ -30,6 +30,7 @@
 //   Projeto Aprovado (é o mesmo registro visto pelos dois módulos; assim ele não
 //   "renasce" no próximo salvamento do estudo).
 
+import { formatarDiaImperatriz } from "../datas.js";
 import { ORGAOS_APROVACAO, type OrgaoAprovacao, type ProcessoAprovacao, type StatusAprovacao } from "./aprovacao-projeto.js";
 
 export const STATUS_APROVACAO_EXTERNA: { value: StatusAprovacao; label: string }[] = [
@@ -171,7 +172,8 @@ export function processoComDadosDoProjeto(processo: ProcessoAprovacao, d: DadosC
 
 /** Nota acrescentada ao projeto quando o processo é excluído na Incorporação. */
 export function notaProcessoExcluido(notas: string | null | undefined, quando: Date): string {
-  const data = quando.toISOString().slice(0, 10).split("-").reverse().join("/");
+  // EPIC-033 S-7c (NOVO-5): dia em Imperatriz (excluir depois das 21h não grava a data de amanhã).
+  const data = formatarDiaImperatriz(quando);
   const linha = `Processo de aprovação excluído na Incorporação em ${data}; projeto arquivado como cancelado.`;
   return notas?.trim() ? `${notas.trim()}\n${linha}` : linha;
 }
