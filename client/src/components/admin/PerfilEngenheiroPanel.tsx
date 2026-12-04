@@ -17,8 +17,8 @@ import {
   type CategoriaDocumentoUsuario,
 } from "@shared/engenheiro";
 
-type Form = { cpf: string; telefone: string; cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; crea: string; creaUf: string; creasAdicionais: { numero: string; uf: string }[] };
-const VAZIO: Form = { cpf: "", telefone: "", cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "", crea: "", creaUf: "", creasAdicionais: [] };
+type Form = { nomeCompleto: string; cpf: string; telefone: string; cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; crea: string; creaUf: string; creasAdicionais: { numero: string; uf: string }[] };
+const VAZIO: Form = { nomeCompleto: "", cpf: "", telefone: "", cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", uf: "", crea: "", creaUf: "", creasAdicionais: [] };
 const campo = "mt-1 border-[#C9A961]/30 bg-[#2C3E50] text-white placeholder:text-gray-400";
 const seletor = "mt-1 h-9 w-full rounded-md border border-[#C9A961]/30 bg-[#2C3E50] px-2 text-sm text-white";
 const tamanho = (b: number) => b >= 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
@@ -34,7 +34,7 @@ export function PerfilEngenheiroPanel({ userId }: { userId: number }) {
   useEffect(() => {
     if (!dados) return;
     const p = dados.perfil;
-    setForm({ cpf: formatCPF(p.cpf ?? ""), telefone: p.telefone ?? "", cep: p.cep ?? "", logradouro: p.logradouro ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", crea: p.crea ?? "", creaUf: p.creaUf ?? "", creasAdicionais: p.creasAdicionais });
+    setForm({ nomeCompleto: p.nomeCompleto ?? "", cpf: formatCPF(p.cpf ?? ""), telefone: p.telefone ?? "", cep: p.cep ?? "", logradouro: p.logradouro ?? "", numero: p.numero ?? "", complemento: p.complemento ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "", crea: p.crea ?? "", creaUf: p.creaUf ?? "", creasAdicionais: p.creasAdicionais });
   }, [dados]);
 
   const recarregar = () => utils.engenheiros.perfil.invalidate({ userId });
@@ -91,8 +91,9 @@ export function PerfilEngenheiroPanel({ userId }: { userId: number }) {
   return <div className="space-y-5 rounded-lg border border-[#C9A961]/30 p-4">
     <form onSubmit={onSalvar} className="space-y-3">
       <h3 className="font-semibold text-[#C9A961]">Dados do engenheiro</h3>
-      <p className="text-xs text-gray-300">Nome e e-mail vêm do cadastro do usuário ({dados.usuario.nome} · {dados.usuario.email}).</p>
+      <p className="text-xs text-gray-300">E-mail vem do cadastro do usuário ({dados.usuario.nome} · {dados.usuario.email}). Na PCI e na medição da CAIXA vai o nome completo abaixo; vazio, vai o nome do cadastro.</p>
       <fieldset disabled={!pode} className="grid gap-3 md:grid-cols-3">
+        <div className="md:col-span-3"><Label htmlFor={`engenheiro-nome-${userId}`}>Nome completo</Label><Input id={`engenheiro-nome-${userId}`} name="nomeCompleto" value={form.nomeCompleto} onChange={set("nomeCompleto")} className={campo} maxLength={255} autoComplete="off" placeholder="Como no CREA (ex.: nome e todos os sobrenomes)" /></div>
         <div><Label>Telefone</Label><Input value={form.telefone} onChange={set("telefone")} className={campo} inputMode="tel" /></div>
         <div><Label>Nº do CREA</Label><Input value={form.crea} onChange={set("crea")} className={campo} /></div>
         <div><Label>UF do CREA</Label><select aria-label="UF do CREA" value={form.creaUf} onChange={set("creaUf")} className={seletor}><option value="">—</option>{UFS.map(uf => <option key={uf} value={uf}>{uf}</option>)}</select></div>
