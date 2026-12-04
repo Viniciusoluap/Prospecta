@@ -254,6 +254,10 @@ export const appRouter = router({
     me: publicProcedure.query(opts => {
       if (!opts.ctx.user) return opts.ctx.user;
       const { passwordHash: _hash, tokenPrimeiroAcesso: _token, tokenPrimeiroAcessoExpiraEm: _expira, ...publico } = opts.ctx.user;
+      // Coluna nova com nome de segredo também fica de fora (QA da S-1).
+      for (const campo of Object.keys(publico)) {
+        if (/hash|token|secret|senha|password/i.test(campo)) delete (publico as Record<string, unknown>)[campo];
+      }
       return publico;
     }),
     logout: publicProcedure.mutation(({ ctx }) => {

@@ -15,6 +15,7 @@ import { getSessionCookieOptions } from "./cookies.js";
 import { COOKIE_NAME } from "../../shared/const.js";
 
 export const LIMITE_FALHAS_POR_EMAIL = 5;
+export const LIMITE_FALHAS_POR_EMAIL_GLOBAL = 50;
 export const LIMITE_FALHAS_POR_IP = 30;
 export const JANELA_MINUTOS = 15;
 export const BLOQUEIO_MINUTOS = 15;
@@ -27,55 +28,79 @@ function resumo(valor: string): string {
 
 /** IP de quem chama: na Vercel o primeiro endereço do x-forwarded-for é o do cliente. */
 export function ipDaRequisicao(req: Request): string {
-  const encaminhado = req.headers["x-forwarded-for"];
-  const primeiro = (Array.isArray(encaminhado) ? encaminhado[0] : encaminhado)?.split(",")[0]?.trim();
-  return primeiro || req.socket?.remoteAddress || "desconhecido";
+  const cab = (nome: string) => {
+    const v = req.headers[nome];
+    return (Array.isArray(v) ? v[0] : v)?.split(",")[0]?.trim();
+  };
+  // Na Vercel, x-vercel-forwarded-for / x-real-ip são escritos pela própria Vercel (não dá para forjar).
+  return cab("x-vercel-forwarded-for") || cab("x-real-ip") || cab("x-forwarded-for") || req.socket?.remoteAddress || "desconhecido";
 }
 
+/**
+ * Três contadores (QA da S-1): e-mail + IP trava cedo (5); o e-mail sozinho só trava com muitas tentativas de vários
+ * lugares (50), para ninguém conseguir bloquear a conta do admin com 5 senhas erradas; e o IP sozinho (30).
+ */
 export function chavesDoLogin(email: string, ip: string): Chave[] {
   return [
-    { chave: `email:${resumo(email)}`, limite: LIMITE_FALHAS_POR_EMAIL },
+    { chave: `email-ip:${resumo(`${email}|${ip}`)}`, limite: LIMITE_FALHAS_POR_EMAIL },
+    { chave: `email:${resumo(email)}`, limite: LIMITE_FALHAS_POR_EMAIL_GLOBAL },
     { chave: `ip:${resumo(ip)}`, limite: LIMITE_FALHAS_POR_IP },
   ];
 }
 
 export interface ArmazemTentativas {
-  /** Minutos que faltam do bloqueio mais longo entre as chaves (0 = liberado). */
-  minutosBloqueado(chaves: Chave[]): Promise<number>;
-  registrarFalha(chaves: Chave[]): Promise<void>;
-  limpar(chave: string): Promise<void>;
+  /**
+   * Reserva uma tentativa ANTES de conferir a senha (atômico no banco: tentativas em paralelo não passam do limite).
+   * Devolve os minutos de bloqueio (0 = pode tentar).
+   */
+  reservar(chaves: Chave[]): Promise<number>;
+  /** Login certo: zera e-mail+IP e e-mail; devolve a tentativa reservada no contador do IP. */
+  sucesso(chaves: Chave[]): Promise<void>;
 }
 
 export const armazemNoBanco: ArmazemTentativas = {
-  async minutosBloqueado(chaves) {
+  async reservar(chaves) {
     const db = getDb();
-    const lista = chaves.map(c => c.chave);
-    const resultado = await db.execute(sql`
-      SELECT ceil(extract(epoch FROM (max(bloqueado_ate) - now())) / 60)::int AS minutos
-      FROM auth_login_tentativas
-      WHERE chave IN (${sql.join(lista.map(c => sql`${c}`), sql`, `)}) AND bloqueado_ate > now()`);
-    const linha = (resultado as unknown as { rows?: Array<{ minutos: number | null }> }).rows?.[0];
-    return Math.max(0, Number(linha?.minutos ?? 0));
-  },
-  async registrarFalha(chaves) {
-    const db = getDb();
+    let minutos = 0;
     for (const { chave, limite } of chaves) {
-      await db.execute(sql`
+      const resultado = await db.execute(sql`
         INSERT INTO auth_login_tentativas AS t (chave, falhas, primeira_falha, bloqueado_ate)
         VALUES (${chave}, 1, now(), NULL)
         ON CONFLICT (chave) DO UPDATE SET
-          falhas = CASE WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN 1 ELSE t.falhas + 1 END,
-          primeira_falha = CASE WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN now() ELSE t.primeira_falha END,
-          bloqueado_ate = CASE
-            WHEN t.primeira_falha >= now() - make_interval(mins => ${JANELA_MINUTOS}) AND t.falhas + 1 >= ${limite}
-              THEN now() + make_interval(mins => ${BLOQUEIO_MINUTOS})
-            ELSE t.bloqueado_ate END`);
+          falhas = CASE WHEN t.bloqueado_ate > now() THEN t.falhas
+                        WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN 1
+                        ELSE t.falhas + 1 END,
+          primeira_falha = CASE WHEN t.bloqueado_ate > now() THEN t.primeira_falha
+                                WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN now()
+                                ELSE t.primeira_falha END,
+          bloqueado_ate = CASE WHEN t.bloqueado_ate > now() THEN t.bloqueado_ate ELSE NULL END
+        RETURNING falhas, bloqueado_ate,
+          CASE WHEN bloqueado_ate > now() THEN ceil(extract(epoch FROM (bloqueado_ate - now())) / 60)::int ELSE 0 END AS minutos`);
+      const linha = (resultado as unknown as { rows?: Array<{ falhas: number; minutos: number }> }).rows?.[0];
+      if (!linha) continue;
+      if (Number(linha.minutos) > 0) { minutos = Math.max(minutos, Number(linha.minutos)); continue; }
+      if (Number(linha.falhas) > limite) {
+        await db.execute(sql`UPDATE auth_login_tentativas SET bloqueado_ate = now() + make_interval(mins => ${BLOQUEIO_MINUTOS})
+          WHERE chave = ${chave} AND (bloqueado_ate IS NULL OR bloqueado_ate <= now())`);
+        minutos = Math.max(minutos, BLOQUEIO_MINUTOS);
+      }
+    }
+    return minutos;
+  },
+  async sucesso(chaves) {
+    const db = getDb();
+    for (const { chave } of chaves) {
+      if (chave.startsWith("ip:")) {
+        await db.execute(sql`UPDATE auth_login_tentativas SET falhas = greatest(falhas - 1, 0) WHERE chave = ${chave}`);
+      } else {
+        await db.execute(sql`DELETE FROM auth_login_tentativas WHERE chave = ${chave}`);
+      }
     }
   },
-  async limpar(chave) {
-    await getDb().execute(sql`DELETE FROM auth_login_tentativas WHERE chave = ${chave}`);
-  },
 };
+
+/** Hash fictício: e-mail sem conta gasta o mesmo tempo que senha errada (não dá para descobrir contas pelo tempo). */
+const HASH_FICTICIO = hashPassword("conta-inexistente-" + Math.random());
 
 type UsuarioLogin = NonNullable<Awaited<ReturnType<typeof getUserByEmail>>>;
 
@@ -112,7 +137,8 @@ export async function tratarLogin(req: Request, res: Response, deps: Dependencia
     const emailNormalizado = email.toLowerCase().trim();
     const chaves = chavesDoLogin(emailNormalizado, ipDaRequisicao(req));
 
-    const minutos = await semDerrubar(() => deps.armazem.minutosBloqueado(chaves), 0);
+    // Cada chamada conta como tentativa antes de conferir a senha; o login certo devolve a tentativa.
+    const minutos = await semDerrubar(() => deps.armazem.reservar(chaves), 0);
     if (minutos > 0) {
       return res.status(429).json({
         error: `Muitas tentativas de login. Tente de novo em ${minutos} minuto${minutos === 1 ? "" : "s"}.`,
@@ -120,15 +146,15 @@ export async function tratarLogin(req: Request, res: Response, deps: Dependencia
     }
 
     const user = await deps.buscarUsuario(emailNormalizado);
-    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
-      await semDerrubar(() => deps.armazem.registrarFalha(chaves), undefined);
+    const senhaCerta = verifyPassword(password, user?.passwordHash || HASH_FICTICIO);
+    if (!user || !user.passwordHash || !senhaCerta) {
       return res.status(401).json({ error: "Email ou senha incorretos" });
     }
     if (user.active === false) {
       return res.status(403).json({ error: "Usuário desativado. Procure o administrador." });
     }
 
-    await semDerrubar(() => deps.armazem.limpar(chaves[0].chave), undefined);
+    await semDerrubar(() => deps.armazem.sucesso(chaves), undefined);
     if (precisaRegravarSenha(user.passwordHash)) {
       await semDerrubar(() => deps.regravarSenha(user.id, hashPassword(password)), undefined);
     }

@@ -85,18 +85,24 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
     expect(precisaRegravarSenha(antigo)).toBe(true);
   });
 
-  function armazemEmMemoria(): ArmazemTentativas & { falhas: Map<string, number> } {
-    const falhas = new Map<string, number>();
+  function armazemEmMemoria(): ArmazemTentativas & { tentativas: Map<string, number> } {
+    const tentativas = new Map<string, number>();
     return {
-      falhas,
-      async minutosBloqueado(chaves) {
-        return chaves.some(c => (falhas.get(c.chave) ?? 0) >= c.limite) ? 15 : 0;
+      tentativas,
+      async reservar(chaves) {
+        let bloqueado = 0;
+        for (const c of chaves) {
+          const n = (tentativas.get(c.chave) ?? 0) + 1;
+          tentativas.set(c.chave, n);
+          if (n > c.limite) bloqueado = 15;
+        }
+        return bloqueado;
       },
-      async registrarFalha(chaves) {
-        for (const c of chaves) falhas.set(c.chave, (falhas.get(c.chave) ?? 0) + 1);
-      },
-      async limpar(chave) {
-        falhas.delete(chave);
+      async sucesso(chaves) {
+        for (const c of chaves) {
+          if (c.chave.startsWith("ip:")) tentativas.set(c.chave, Math.max(0, (tentativas.get(c.chave) ?? 1) - 1));
+          else tentativas.delete(c.chave);
+        }
       },
     };
   }
@@ -108,6 +114,18 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
     const req = { body: { email, password }, headers: { "x-forwarded-for": "200.1.1.1" }, protocol: "https", get: () => "x" };
     return tratarLogin(req as never, res as never, deps).then(() => res);
   }
+
+  it("outro IP ainda entra: 5 erros de um lugar não trancam a conta do admin para todos", async () => {
+    const armazem = armazemEmMemoria();
+    const user = { id: 7, name: "Ana", email: "ana@x.com", role: "admin", active: true, sessionVersion: 0, permissions: null, passwordHash: hashPassword("certa") };
+    const deps: DependenciasLogin = { buscarUsuario: async () => user as never, regravarSenha: vi.fn(), armazem };
+    for (let i = 0; i < 6; i++) await chamada("ana@x.com", "errada", deps);
+    const res: Record<string, any> = { statusCode: 200, cookie: vi.fn() };
+    res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
+    res.json = vi.fn(() => res);
+    await tratarLogin({ body: { email: "ana@x.com", password: "certa" }, headers: { "x-real-ip": "177.9.9.9" }, protocol: "https", get: () => "x" } as never, res as never, deps);
+    expect(res.statusCode).toBe(200);
+  });
 
   it("bloqueia depois de 5 senhas erradas para o mesmo e-mail, mesmo acertando depois", async () => {
     const armazem = armazemEmMemoria();
@@ -143,14 +161,34 @@ describe("SEG-03: senha forte e limite de tentativas", () => {
 
   it("o limite nunca derruba o login quando a tabela falha", async () => {
     const quebrado: ArmazemTentativas = {
-      minutosBloqueado: async () => { throw new Error("relation does not exist"); },
-      registrarFalha: async () => { throw new Error("x"); },
-      limpar: async () => { throw new Error("x"); },
+      reservar: async () => { throw new Error("relation does not exist"); },
+      sucesso: async () => { throw new Error("x"); },
     };
     vi.spyOn(console, "error").mockImplementation(() => {});
     const user = { id: 10, name: "D", email: "d@x.com", role: "admin", active: true, sessionVersion: 0, permissions: null, passwordHash: hashPassword("ok") };
     const res = await chamada("d@x.com", "ok", { buscarUsuario: async () => user as never, regravarSenha: vi.fn(), armazem: quebrado });
     expect(res.statusCode).toBe(200);
+  });
+});
+
+describe("SEG-03: limite no banco real (PGlite, migração 0177)", () => {
+  it("tentativas em paralelo não passam do limite e o bloqueio vale para a chamada seguinte", async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { drizzle } = await import("drizzle-orm/pglite");
+    const { readFileSync } = await import("fs");
+    const pg = new PGlite();
+    await pg.exec(readFileSync(new URL("../drizzle/0177_auth_login_tentativas.sql", import.meta.url), "utf8"));
+    const banco = drizzle(pg);
+    vi.spyOn(db, "getDb").mockReturnValue(banco as never);
+    const { armazemNoBanco, chavesDoLogin } = await import("./_core/login-seguro.js");
+    const chaves = chavesDoLogin("alvo@x.com", "200.1.1.1");
+    const resultados = await Promise.all(Array.from({ length: 20 }, () => armazemNoBanco.reservar(chaves)));
+    expect(resultados.filter(m => m === 0).length).toBeLessThanOrEqual(5);
+    expect(await armazemNoBanco.reservar(chaves)).toBeGreaterThan(0);
+    await armazemNoBanco.sucesso(chaves);
+    const outra = chavesDoLogin("outra@x.com", "200.1.1.2");
+    expect(await armazemNoBanco.reservar(outra)).toBe(0);
+    await pg.close();
   });
 });
 
