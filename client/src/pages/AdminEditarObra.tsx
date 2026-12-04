@@ -155,11 +155,12 @@ export default function AdminEditarObra({ modo = "admin" }: { modo?: "admin" | "
       projectId,
       title,
       address,
-      totalArea: totalArea ? Number(totalArea) : undefined,
+      // EPIC-033 S-4 (C6, DH-10): campo apagado vai como null e o servidor grava vazio (antes o valor antigo voltava).
+      totalArea: totalArea ? Number(totalArea) : null,
       status: status as never,
-      startDate: startDate ? new Date(startDate) : undefined,
-      estimatedEndDate: estimatedEndDate ? new Date(estimatedEndDate) : undefined,
-      actualEndDate: actualEndDate ? new Date(actualEndDate) : undefined,
+      startDate: startDate ? new Date(startDate) : null,
+      estimatedEndDate: estimatedEndDate ? new Date(estimatedEndDate) : null,
+      actualEndDate: actualEndDate ? new Date(actualEndDate) : null,
       notes: notes + legacyMcmvSuffix,
       cefBranch: cefBranch.trim() || null,
     };
@@ -308,13 +309,15 @@ export default function AdminEditarObra({ modo = "admin" }: { modo?: "admin" | "
                     <Label htmlFor="projectType" className="text-gray-300">Tipo de Projeto</Label>
                     <Input
                       id="projectType"
-                      value={project.crm.projectType ?? "—"}
+                      value={project.crm.tipoInformado ?? project.crm.projectType ?? "—"}
                       readOnly
                       aria-readonly="true"
                       className="bg-[#2C3E50]/50 border-[#C9A961]/20 text-gray-300 cursor-not-allowed"
                     />
                     <p className="text-xs text-gray-400">
-                      {project.crm.projectTypeOrigem === "crm"
+                      {project.crm.tipoInformado
+                        ? `Informado no cadastro da obra. Categoria do serviço no CRM: ${project.crm.projectType}.`
+                        : project.crm.projectTypeOrigem === "crm"
                         ? "Definido pelo serviço vinculado no CRM. Para alterar, edite o lead."
                         : "Obra sem serviço do CRM vinculado: valor antigo preservado. Vincule pelo CRM para regularizar."}
                     </p>

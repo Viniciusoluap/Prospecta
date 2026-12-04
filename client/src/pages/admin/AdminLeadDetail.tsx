@@ -25,6 +25,7 @@ import { LEAD_PIPELINE_STAGES, LEGACY_STAGE_LABELS, leadAceitaVencimento } from 
 import { LEAD_TEMPERATURAS, LEAD_TEMPERATURA_CONFIG, leadTemperaturaRotulo } from "../../../../shared/lead-temperature";
 import { rotulo } from "@shared/rotulos";
 import { textoConfirmacaoDuplicar } from "@shared/lead-duplicar";
+import { LEAD_INTERESSES, LEAD_INTERESSE_ROTULO, leadFgtsRotulo, leadInteresseRotulo } from "@shared/lead-fgts-interesse";
 
 const STAGES = LEAD_PIPELINE_STAGES;
 const STAGE_COLORS: Record<string, string> = Object.fromEntries(STAGES.map(stage => [stage.key, stage.color]));
@@ -66,8 +67,10 @@ export default function AdminLeadDetail() {
   const [serviceType, setServiceType] = useState<LeadServiceType>("obra_cliente");
 
   const utils = trpc.useUtils();
-  const { data: lead, refetch } = trpc.leads.getById.useQuery({ id: leadId }, {
+  const { data: lead, refetch, error: erroLead } = trpc.leads.getById.useQuery({ id: leadId }, {
     enabled: !!leadId,
+    // EPIC-033 S-4 (C8): lead inexistente não fica tentando de novo (nem "Carregando..." para sempre).
+    retry: (tentativas, erro) => erro.data?.code !== "NOT_FOUND" && tentativas < 2,
   });
   const { data: services = [], refetch: refetchServices } = trpc.leadServices.listByLead.useQuery({ leadId }, { enabled: !!leadId });
   // EPIC-017 (stories 1.6/1.8): responsável e corretor são usuários reais.
@@ -98,7 +101,7 @@ export default function AdminLeadDetail() {
         city: lead.city || "", state: lead.state || "",
         responsibleUserId: lead.responsibleUserId ? String(lead.responsibleUserId) : "none",
         brokerId: lead.brokerId ? String(lead.brokerId) : "none",
-        income: lead.income || "", fgts: (lead as any).fgts || false,
+        income: lead.income || "", fgts: lead.fgts == null ? "none" : lead.fgts ? "sim" : "nao",
         pisFgts: lead.pisFgts || "", hasSpouse: lead.hasSpouse || false,
         spouseName: lead.spouseName || "", incomeComposition: lead.incomeComposition || false,
         cpfStatus: lead.cpfStatus || "unknown",
@@ -107,7 +110,7 @@ export default function AdminLeadDetail() {
         cardDueDate: leadAceitaVencimento(lead.stage) ? lead.cardDueDate || "" : "",
         notes: lead.notes || "", adminNotes: lead.adminNotes || "",
         negotiatedValue: lead.negotiatedValue || "", simulationValue: lead.simulationValue || "", approvedValue: lead.approvedValue || "",
-        interest: (lead as any).interest || "financing", type: lead.type || "new_lead",
+        interest: lead.interest ?? "none", type: lead.type || "new_lead",
       });
     }
   }, [lead]);
@@ -147,6 +150,15 @@ export default function AdminLeadDetail() {
   const rule80Value = estimatedFinancing / 0.8;
 
   if (!lead) {
+    // EPIC-033 S-4 (C8): lead inexistente/excluído ou falha ao carregar mostra o motivo e o caminho de volta.
+    if (erroLead || !leadId) {
+      return (
+        <div className="min-h-screen bg-[#1A2332] flex flex-col items-center justify-center gap-4 text-gray-100">
+          <p className="text-white">{erroLead?.data?.code === "NOT_FOUND" || !leadId ? "Lead não encontrado." : `Não foi possível carregar o lead: ${erroLead?.message}`}</p>
+          <Link href="/admin/crm"><Button variant="outline" className="text-white"><ArrowLeft className="mr-2 h-4 w-4" />Voltar ao CRM</Button></Link>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-[#1A2332] flex items-center justify-center text-gray-100">
         <div className="text-white">Carregando...</div>
@@ -328,6 +340,29 @@ export default function AdminLeadDetail() {
                         onChange={e => setEditForm(f => ({ ...f, cardDueDate: e.target.value }))}
                         className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1 [color-scheme:dark]" />
                     </div>}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label className="text-gray-300" htmlFor="lead-fgts">FGTS</Label>
+                        <Select value={editForm.fgts || "none"} onValueChange={v => setEditForm(f => ({ ...f, fgts: v }))}>
+                          <SelectTrigger id="lead-fgts" className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Não informado</SelectItem>
+                            <SelectItem value="sim">Sim</SelectItem>
+                            <SelectItem value="nao">Não</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label className="text-gray-300" htmlFor="lead-interesse">Interesse</Label>
+                        <Select value={editForm.interest || "none"} onValueChange={v => setEditForm(f => ({ ...f, interest: v }))}>
+                          <SelectTrigger id="lead-interesse" className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Não informado</SelectItem>
+                            {LEAD_INTERESSES.map(i => <SelectItem key={i} value={i}>{LEAD_INTERESSE_ROTULO[i]}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
                     <div>
                       <Label className="text-gray-300">Valor negociado para venda (R$)</Label>
                       <CurrencyInput value={Number(editForm.negotiatedValue || 0)} onChange={v => setEditForm(f => ({ ...f, negotiatedValue: v ? String(v) : "" }))} className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1" />
@@ -347,7 +382,7 @@ export default function AdminLeadDetail() {
                   <Button
                     onClick={() => {
                       // Renda saiu do formulário (story 1.6); o valor legado não é reenviado.
-                      const { income: _income, responsibleUserId, brokerId, ...form } = editForm;
+                      const { income: _income, responsibleUserId, brokerId, fgts, interest, ...form } = editForm;
                       updateMutation.mutate({
                         id: leadId, ...form,
                         cardDueDate: leadAceitaVencimento(editForm.stage) ? editForm.cardDueDate || null : null,
@@ -355,8 +390,11 @@ export default function AdminLeadDetail() {
                         responsibleUserId: responsibleUserId && responsibleUserId !== "none" ? Number(responsibleUserId) : null,
                         brokerId: brokerId && brokerId !== "none" ? Number(brokerId) : null,
                         negotiatedValue: editForm.negotiatedValue ? Number(editForm.negotiatedValue) : null,
-                        simulationValue: editForm.simulationValue ? parseFloat(editForm.simulationValue) : undefined,
-                        approvedValue: editForm.approvedValue ? parseFloat(editForm.approvedValue) : undefined,
+                        // EPIC-033 S-4 (C6): valor apagado na tela vai como null (grava vazio); vazio que já era vazio não mexe em nada.
+                        simulationValue: editForm.simulationValue ? parseFloat(editForm.simulationValue) : lead.simulationValue ? null : undefined,
+                        approvedValue: editForm.approvedValue ? parseFloat(editForm.approvedValue) : lead.approvedValue ? null : undefined,
+                        fgts: fgts === "sim" ? true : fgts === "nao" ? false : null,
+                        interest: LEAD_INTERESSES.includes(interest) ? interest : null,
                       });
                     }}
                     disabled={updateMutation.isPending}
@@ -444,12 +482,12 @@ export default function AdminLeadDetail() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <InfoRow label="Renda" value={formatCurrencyBR(lead.income)} />
-              <InfoRow label="FGTS" value={(lead as any).fgts ? "Sim" : "Não"} />
+              <InfoRow label="FGTS" value={leadFgtsRotulo(lead)} />
               <InfoRow label="PIS/FGTS" value={lead.pisFgts} />
               <InfoRow label="Cônjuge" value={lead.hasSpouse ? `Sim — ${lead.spouseName || ""}` : "Não"} />
               <InfoRow label="Composição de Renda" value={lead.incomeComposition ? "Sim" : "Não"} />
               <InfoRow label="CPF Status" value={lead.cpfStatus === "clean" ? "Limpo" : lead.cpfStatus === "restricted" ? "Restrito" : "Desconhecido"} />
-              <InfoRow label="Interesse" value={(lead as any).interest === "house" ? "Casa" : (lead as any).interest === "lot" ? "Lote" : (lead as any).interest === "financing" ? "Financiamento" : "Obra"} />
+              <InfoRow label="Interesse" value={leadInteresseRotulo(lead.interest)} />
               <Separator className="bg-[#C9A961]/20" />
               <InfoRow label="Valor negociado para venda" value={formatCurrencyBR(lead.negotiatedValue)} />
               <InfoRow label="VGV simulado" value={formatCurrencyBR(lead.simulationValue)} highlight />

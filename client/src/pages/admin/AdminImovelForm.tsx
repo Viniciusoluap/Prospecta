@@ -272,20 +272,22 @@ export default function AdminImovelForm() {
       );
       return;
     }
+    // EPIC-033 S-4 (C6): na edição, campo apagado vai como null (o servidor grava vazio); na criação, simplesmente não vai.
+    const vazio = isEdit || createdId.current ? null : undefined;
     const payload = {
       titulo: form.titulo,
-      descricao: form.descricao || undefined,
+      descricao: form.descricao || vazio,
       tipo: form.tipo,
       status: form.status as "disponivel" | "reservado" | "vendido" | "alugado",
       preco: Number(form.preco),
-      quartos: form.quartos ? Number(form.quartos) : undefined,
-      banheiros: form.banheiros ? Number(form.banheiros) : undefined,
-      vagas: form.vagas ? Number(form.vagas) : undefined,
-      areaM2: form.areaM2 ? Number(form.areaM2) : undefined,
-      endereco: form.endereco || undefined,
-      bairro: form.bairro || undefined,
+      quartos: form.quartos ? Number(form.quartos) : vazio,
+      banheiros: form.banheiros ? Number(form.banheiros) : vazio,
+      vagas: form.vagas ? Number(form.vagas) : vazio,
+      areaM2: form.areaM2 ? Number(form.areaM2) : vazio,
+      endereco: form.endereco || vazio,
+      bairro: form.bairro || vazio,
       cidade: form.cidade,
-      estado: form.estado || undefined,
+      estado: form.estado || vazio,
       latitude: coords?.lat,
       longitude: coords?.lng,
       fotos: JSON.stringify(fotos.filter(f => !f.startsWith("data:"))),

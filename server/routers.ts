@@ -26,6 +26,7 @@ import { validateCPF, cleanCPF } from "../shared/cpf.js";
 import { OBRA_STATUS_TODOS, validarMudancaStatusObra } from "../shared/obra-status.js";
 import { mensagemBloqueioExclusao } from "../shared/lead-exclusao-definitiva.js";
 import { LEAD_TEMPERATURAS } from "../shared/lead-temperature.js";
+import { LEAD_INTERESSES } from "../shared/lead-fgts-interesse.js";
 import {
   getChecklistGroups,
   getEstadoGeralOptions,
@@ -199,6 +200,11 @@ function exigirAdminDosEmails(ctx: { user: { role: string; active?: boolean | nu
 }
 
 /** Linhas de um `db.execute` em qualquer formato (Neon devolve `{ rows }`; arrays valem como estão). */
+/** EPIC-033 S-4 (C8): autor de uma atividade do lead feita na tela = o usuário logado (nome; sem nome, o número dele). */
+export function autorDaAtividade(user: { id: number; name?: string | null }): string {
+  return user.name?.trim() || `Usuário #${user.id}`;
+}
+
 function linhasDoResultado(resultado: unknown): any[] {
   if (Array.isArray(resultado)) return resultado;
   const rows = (resultado as { rows?: unknown } | null)?.rows;
@@ -944,13 +950,14 @@ export const appRouter = router({
           projectId: z.number(),
           title: z.string().optional(),
           address: z.string().optional(),
-          totalArea: z.number().optional(),
+          // EPIC-033 S-4 (C6, DH-10): null = apagado na tela (grava NULL); antes, apagar uma data da obra não apagava.
+          totalArea: z.number().nullable().optional(),
           // Valores financeiros ficam em obraFinanceiro.salvarValores (Lote 2).
           cefBranch: z.string().max(255).nullable().optional(),
           // Datas e status
-          startDate: z.date().optional(),
-          estimatedEndDate: z.date().optional(),
-          actualEndDate: z.date().optional(),
+          startDate: z.date().nullable().optional(),
+          estimatedEndDate: z.date().nullable().optional(),
+          actualEndDate: z.date().nullable().optional(),
           status: z.enum(OBRA_STATUS_TODOS).optional(),
           // EPIC-020 Lote 4: progresso não é mais digitado (obraProgresso.salvar).
           notes: z.string().optional(),
@@ -1534,7 +1541,8 @@ export const appRouter = router({
           leadId: lead.id,
           type: "status_change",
           description: "Lead criado no sistema",
-          performedBy: "vinicius",
+          // EPIC-033 S-4 (C8): autor = quem está logado (antes, nome fixo no código). O histórico antigo fica como está.
+          performedBy: autorDaAtividade(ctx.user),
         });
         // Mesma rotina da mudança de etapa no funil (histórico e automações).
         if (stage && stage !== "lead_new") await db.updateLeadPipelineStage(lead.id, stage, ctx.user.id);
@@ -1610,8 +1618,9 @@ export const appRouter = router({
           stage: z.enum(LEAD_PIPELINE_KEYS).optional(),
           temperature: z.enum(LEAD_TEMPERATURAS).optional(),
           cpfStatus: z.enum(["clean", "restricted", "unknown"]).optional(),
-          simulationValue: z.union([z.string(), z.number()]).optional(),
-          approvedValue: z.union([z.string(), z.number()]).optional(),
+          // EPIC-033 S-4 (C6): null = o campo foi apagado na tela (grava NULL).
+          simulationValue: z.union([z.string(), z.number()]).nullable().optional(),
+          approvedValue: z.union([z.string(), z.number()]).nullable().optional(),
           negotiatedValue: z.number().finite().min(0).max(9_999_999_999_999.99).transform(v => v.toFixed(2)).nullable().optional(),
           contractType: z.enum(["obra", "financing", "both"]).optional(),
           rejectionReason: z.string().optional(),
@@ -1623,13 +1632,12 @@ export const appRouter = router({
           incomeType: z.enum(["formal", "informal", "irpf"]).optional(),
           fgtsAmount: z.string().optional(),
           pisFgts: z.string().optional(),
-          fgts: z.boolean().optional(),
+          // EPIC-033 S-4 (C5): colunas reais (migração 0179); null = não informado.
+          fgts: z.boolean().nullable().optional(),
           hasSpouse: z.union([z.boolean(), z.number()]).optional(),
           spouseName: z.string().optional(),
           incomeComposition: z.union([z.boolean(), z.number()]).optional(),
-          interest: z
-            .enum(["house", "lot", "financing", "construction"])
-            .optional(),
+          interest: z.enum(LEAD_INTERESSES).nullable().optional(),
           type: z.string().optional(),
           lgpdConsent: z.number().optional(),
           cpf: z.string().trim().max(14).optional(),
@@ -1664,16 +1672,15 @@ export const appRouter = router({
           income:
             data.income !== undefined ? data.income.toString() : undefined,
           simulationValue:
-            data.simulationValue !== undefined
-              ? data.simulationValue.toString()
-              : undefined,
+            data.simulationValue == null
+              ? data.simulationValue
+              : data.simulationValue.toString(),
           approvedValue:
-            data.approvedValue !== undefined
-              ? data.approvedValue.toString()
-              : undefined,
+            data.approvedValue == null
+              ? data.approvedValue
+              : data.approvedValue.toString(),
           hasSpouse:
             data.hasSpouse !== undefined ? (data.hasSpouse ? 1 : 0) : undefined,
-          fgts: data.fgts !== undefined ? (data.fgts ? 1 : 0) : undefined,
           incomeComposition:
             data.incomeComposition !== undefined
               ? data.incomeComposition
@@ -1691,9 +1698,10 @@ export const appRouter = router({
           const database = getDb();
           await database.batch([
             database.update(leads).set({ ...dbData, updatedAt: new Date() }).where(eq(leads.id, id)),
+            // EPIC-033 S-4 (C6): o financiamento não aceita valor vazio (NOT NULL); apagar no lead não zera o financiamento.
             database.update(financiamentos).set({
-              ...(dbData.simulationValue !== undefined ? { valorImovel: dbData.simulationValue } : {}),
-              ...(dbData.approvedValue !== undefined ? { valorFinanciado: dbData.approvedValue } : {}),
+              ...(dbData.simulationValue != null ? { valorImovel: dbData.simulationValue } : {}),
+              ...(dbData.approvedValue != null ? { valorFinanciado: dbData.approvedValue } : {}),
               updatedAt: new Date(),
             }).where(eq(financiamentos.leadId, id)),
           ]);
@@ -1741,9 +1749,11 @@ export const appRouter = router({
       )
       .mutation(async ({ input, ctx }) => {
         requireModule(ctx, "crm");
+        // EPIC-033 S-4 (C8): o autor é sempre o usuário logado; o "performedBy" enviado pela tela não é mais aceito como autor.
+        const { performedBy: _ignorado, ...atividade } = input;
         await db.addLeadActivity({
-          ...input,
-          performedBy: input.performedBy || "vinicius",
+          ...atividade,
+          performedBy: autorDaAtividade(ctx.user),
         });
         return { success: true };
       }),
@@ -2277,20 +2287,21 @@ export const appRouter = router({
         z.object({
           id: z.number(),
           titulo: z.string().optional(),
-          descricao: z.string().optional(),
+          // EPIC-033 S-4 (C6): nos campos opcionais, null = apagado na tela (grava NULL).
+          descricao: z.string().nullable().optional(),
           tipo: z.string().optional(),
           status: z
             .enum(["disponivel", "reservado", "vendido", "alugado"])
             .optional(),
           preco: z.number().optional(),
-          quartos: z.number().optional(),
-          banheiros: z.number().optional(),
-          vagas: z.number().optional(),
-          areaM2: z.number().optional(),
-          endereco: z.string().optional(),
-          bairro: z.string().optional(),
+          quartos: z.number().nullable().optional(),
+          banheiros: z.number().nullable().optional(),
+          vagas: z.number().nullable().optional(),
+          areaM2: z.number().nullable().optional(),
+          endereco: z.string().nullable().optional(),
+          bairro: z.string().nullable().optional(),
           cidade: z.string().optional(),
-          estado: z.string().optional(),
+          estado: z.string().nullable().optional(),
           latitude: z.number().optional(),
           longitude: z.number().optional(),
           fotos: z.string().optional(),
@@ -2311,7 +2322,7 @@ export const appRouter = router({
           // Item 8 (18/10): data da decisão de revisão (aviso de 3 dias ao corretor).
           ...(data.reviewStatus && anterior?.reviewStatus !== data.reviewStatus ? { reviewedAt: new Date() } : {}),
           preco: data.preco?.toString(),
-          areaM2: data.areaM2?.toString(),
+          areaM2: data.areaM2 === null ? null : data.areaM2?.toString(),
           latitude: data.latitude?.toString(),
           longitude: data.longitude?.toString(),
         } as any);
@@ -2436,8 +2447,9 @@ export const appRouter = router({
           metodologia: z.string().optional(),
           valorEstimado: z.number().optional(),
           avaliador: z.string().optional(),
-          dataVistoria: z.string().optional(),
-          prazoEntrega: z.string().optional(),
+          // EPIC-033 S-4 (C6): null = data apagada na tela (grava NULL).
+          dataVistoria: z.string().nullable().optional(),
+          prazoEntrega: z.string().nullable().optional(),
           observacoes: z.string().optional(),
           laudo: z.string().optional(),
           documentos: z.string().optional(),
@@ -2476,10 +2488,10 @@ export const appRouter = router({
           areaTerreno: data.areaTerreno?.toString(),
           valorEstimado: data.valorEstimado?.toString(),
           valorServico: data.valorServico?.toString(),
-          dataVistoria: data.dataVistoria
+          dataVistoria: data.dataVistoria === null ? null : data.dataVistoria
             ? new Date(data.dataVistoria)
             : undefined,
-          prazoEntrega: data.prazoEntrega
+          prazoEntrega: data.prazoEntrega === null ? null : data.prazoEntrega
             ? new Date(data.prazoEntrega)
             : undefined,
         } as any);
