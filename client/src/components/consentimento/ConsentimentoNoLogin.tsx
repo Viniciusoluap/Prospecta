@@ -2,9 +2,9 @@
 // Aparece quando o servidor (consentimento.minhaSituacao) diz `pedir: true`:
 //   - conta criada a partir de 17/11/2026 sem nenhum aceite — é o caso de quem recebeu a senha pronta do admin
 //     (portal.admin.provisionAccess, /api/auth/setup-admin) e não passou pela tela de criar senha (QA S-12, achado 1);
-//   - qualquer conta sem o aceite da versão vigente, só se CONSENTIMENTO_PEDIR_NO_LOGIN=1 (item 4, desligado).
-// Consulta só nas áreas logadas (nunca na parte pública do site). O modal é a trava: o servidor não bloqueia as demais
-// rotas de quem ainda não aceitou (limitação registrada na story).
+//   - qualquer conta sem o aceite da versão vigente (item 4, LIGADO desde a EPIC-033 S-5 — decisão 8 do dono).
+// Consulta só nas áreas logadas (nunca na parte pública do site). Desde a EPIC-033 S-5 o servidor também recusa as demais
+// rotas de quem ainda não aceitou; por isso, depois do aceite, todas as consultas da tela são refeitas.
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -43,7 +43,8 @@ function ModalDoTermo({ versao }: { versao: string }) {
   const [saindo, setSaindo] = useState(false);
   const aceitar = trpc.consentimento.aceitar.useMutation({
     // QA PR #255: o perfil ("Meu consentimento") também volta a mostrar o aceite depois de aceitar de novo.
-    onSuccess: () => Promise.all([utils.consentimento.minhaSituacao.invalidate(), utils.consentimento.meuConsentimento.invalidate()]),
+    // EPIC-033 S-5: o servidor recusava as outras consultas enquanto faltava o aceite — refaz todas.
+    onSuccess: () => utils.invalidate(),
     onError: e => setAviso(e.message),
   });
   async function sair() {

@@ -479,8 +479,10 @@ function Investidores({ form, setForm, calculo }: { form: FormFinanceiro; setFor
 
 const porNatureza = (resumo: Resumo, natureza: Natureza) => resumo.movimentos.filter((m) => m.natureza === natureza);
 
-export function ValoresOperacaoAba({ projectId, resumo, form, setForm, calculo, nomeEmpresa, onMudou }: {
+export function ValoresOperacaoAba({ projectId, resumo, form, setForm, calculo, nomeEmpresa, onMudou, modoEmpreiteiro = false }: {
   projectId: number; resumo: Resumo; form: FormFinanceiro; setForm: (f: FormFinanceiro) => void; calculo: ResultadoObra; nomeEmpresa: string; onMudou: () => void;
+  /** EPIC-033 S-5 (A5): o empreiteiro não vê os investidores, só o total do lucro deles. */
+  modoEmpreiteiro?: boolean;
 }) {
   const set = (k: keyof FormFinanceiro) => (v: string | null) => setForm({ ...form, [k]: v });
   const empreiteiros = trpc.obraFinanceiro.listarEmpreiteiros.useQuery();
@@ -551,7 +553,7 @@ export function ValoresOperacaoAba({ projectId, resumo, form, setForm, calculo, 
         </CardHeader>
         <CardContent className="space-y-6">
           <Calculado label="Lucro Estimado da Operação" indicador={calculo.lucroEstimado} destaque />
-          <Investidores form={form} setForm={setForm} calculo={calculo} />
+          {!modoEmpreiteiro && <Investidores form={form} setForm={setForm} calculo={calculo} />}
           <Calculado label="Lucro dos Investidores (total)" indicador={calculo.lucroInvestidores} />
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-end">
             <Leitura label="Empreiteiro" valor={nomeEmpreiteiro ?? "Nenhum (selecione na aba Custos)"} />

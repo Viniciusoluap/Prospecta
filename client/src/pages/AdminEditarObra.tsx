@@ -470,7 +470,7 @@ export default function AdminEditarObra({ modo = "admin" }: { modo?: "admin" | "
               </CardContent>
             </Card>
             {resumo && formFin && calculo ? (
-              <ValoresOperacaoAba projectId={projectId} resumo={resumo} form={formFin} setForm={setFormFin} calculo={calculo} nomeEmpresa="Prospecta" onMudou={() => resumoQuery.refetch()} />
+              <ValoresOperacaoAba projectId={projectId} resumo={resumo} form={formFin} setForm={setFormFin} calculo={calculo} nomeEmpresa="Prospecta" onMudou={() => resumoQuery.refetch()} modoEmpreiteiro={ehEmpreiteiro} />
             ) : (
               <Loader2 className="h-6 w-6 animate-spin text-[#C9A961]" />
             )}

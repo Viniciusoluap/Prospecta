@@ -1,21 +1,15 @@
 import { tratarLogin } from "../server/_core/login-seguro.js";
+import { tratarSetupAdmin } from "../server/_core/setup-admin.js";
 import express from "express";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { eq } from "drizzle-orm";
 
-import { users } from "../drizzle/schema.js";
 import { handleAsaasWebhook } from "../server/asaas-webhook.js";
 import { handlePluggyWebhook } from "../server/pluggy-webhook.js";
 import { handleEvolutionWebhook } from "../server/whatsapp-evolution-webhook.js";
-import {
-  createSessionToken,
-  hashPassword,
-  SESSION_COOKIE_NAME,
-  verifyPassword,
-} from "../server/_core/auth-utils.js";
+import { SESSION_COOKIE_NAME } from "../server/_core/auth-utils.js";
 import { getSessionCookieOptions } from "../server/_core/cookies.js";
 import { createContext } from "../server/_core/context.js";
-import { getDb, getUserByEmail } from "../server/db.js";
+import { getDb } from "../server/db.js";
 import { appRouter } from "../server/routers.js";
 import obraFotosRouter from "../server/routes/obra-fotos.js";
 // Pedido de 25/10 (noite): mídia das conversas do WhatsApp guardada no banco.
@@ -74,8 +68,10 @@ app.get("/api/health", async (_req, res) => {
     const db = getDb();
     await db.execute("SELECT 1" as any);
     return res.json({ ok: true, db: "connected" });
-  } catch (err: any) {
-    return res.status(500).json({ ok: false, error: err?.message ?? String(err) });
+  } catch (err) {
+    // EPIC-033 S-5 (A9/SEG-13): a mensagem do banco (host, coluna, constraint) fica só no log.
+    console.error("[health]", erroParaLog(err));
+    return res.status(500).json({ ok: false, error: "Banco indisponível" });
   }
 });
 
@@ -93,61 +89,22 @@ app.post("/api/auth/logout", async (req, res) => {
 });
 
 // ── Admin setup (create/reset admin user) ─────
-app.post("/api/auth/setup-admin", async (req, res) => {
-  try {
-    const setupToken = process.env.ADMIN_SETUP_TOKEN;
-    if (!setupToken) {
-      return res.status(403).json({ error: "Setup não configurado" });
-    }
-    const { token, email, password, name } = req.body as {
-      token?: string; email?: string; password?: string; name?: string;
-    };
-    if (token !== setupToken) {
-      return res.status(403).json({ error: "Token inválido" });
-    }
-    if (!email || !password) {
-      return res.status(400).json({ error: "Email e senha são obrigatórios" });
-    }
-    const db = getDb();
-    const passwordHash = hashPassword(password);
-    const existing = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
-
-    if (existing.length > 0) {
-      await db.update(users)
-        .set({ passwordHash, role: "admin", name: name ?? existing[0].name })
-        .where(eq(users.email, email.toLowerCase()));
-      return res.json({ ok: true, action: "updated", email });
-    } else {
-      await db.insert(users).values({
-        email: email.toLowerCase(),
-        name: name ?? "Admin",
-        passwordHash,
-        role: "admin",
-        openId: `admin_${Date.now()}`,
-      });
-      return res.json({ ok: true, action: "created", email });
-    }
-  } catch (err: any) {
-    console.error("[auth/setup-admin]", err);
-    return res.status(500).json({ error: "Erro interno", detail: err?.message });
-  }
-});
+// EPIC-033 S-5 (A8): token em tempo constante, limite de tentativas e sem promover conta existente sem confirmação.
+app.post("/api/auth/setup-admin", (req, res) => { void tratarSetupAdmin(req, res); });
 
 // ── Cron: lembrete de 30 dias p/ revisar as regras do MCMV ─
 // Vercel não roda um processo persistente (server/_core/index.ts), então o
 // setInterval de startMcmvRulesReminder() nunca dispara em produção aqui.
 // Esta rota é chamada periodicamente pelo Vercel Cron (ver vercel.json).
 app.get("/api/cron/mcmv-reminder", async (req, res) => {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
-    return res.status(401).json({ error: "Não autorizado" });
-  }
+  // EPIC-033 S-5 (A9/SEG-12): sem CRON_SECRET recusa sempre (igual aos outros crons), em tempo constante.
+  if (!cronAutorizado(req.headers.authorization)) return res.status(401).json({ error: "Não autorizado" });
   try {
     await checkAndSendReminder();
     return res.json({ ok: true });
-  } catch (err: any) {
-    console.error("[cron/mcmv-reminder]", err);
-    return res.status(500).json({ error: "Erro interno", detail: err?.message });
+  } catch (err) {
+    console.error("[cron/mcmv-reminder]", erroParaLog(err));
+    return res.status(500).json({ error: "Erro interno" });
   }
 });
 
@@ -265,9 +222,9 @@ app.use("/api", async (req, res, next) => {
     router.post("/whatsapp/evolution-webhook", handleEvolutionWebhook);
     router.use("/trpc", createExpressMiddleware({ router: appRouter, createContext }));
     router(req, res, next);
-  } catch (err: any) {
-    console.error("[api] router load error:", err);
-    res.status(500).json({ error: "Erro interno", detail: err?.message });
+  } catch (err) {
+    console.error("[api] router load error:", erroParaLog(err));
+    res.status(500).json({ error: "Erro interno" });
   }
 });
 

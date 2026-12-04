@@ -20,9 +20,13 @@ export const LIMITE_FALHAS_POR_IP = 30;
 export const JANELA_MINUTOS = 15;
 export const BLOQUEIO_MINUTOS = 15;
 
-type Chave = { chave: string; limite: number };
+/**
+ * Uma chave do limite. `janelaMin`/`bloqueioMin` (EPIC-033 S-5) deixam a mesma tabela servir também aos formulários
+ * públicos e ao setup do admin; sem eles valem os 15 minutos do login.
+ */
+export type Chave = { chave: string; limite: number; janelaMin?: number; bloqueioMin?: number };
 
-function resumo(valor: string): string {
+export function resumo(valor: string): string {
   return createHash("sha256").update(valor).digest("hex");
 }
 
@@ -69,16 +73,16 @@ export const armazemNoBanco: ArmazemTentativas = {
   async reservar(chaves) {
     const db = getDb();
     let minutos = 0;
-    for (const { chave, limite } of chaves) {
+    for (const { chave, limite, janelaMin = JANELA_MINUTOS, bloqueioMin = BLOQUEIO_MINUTOS } of chaves) {
       const resultado = await db.execute(sql`
         INSERT INTO auth_login_tentativas AS t (chave, falhas, primeira_falha, bloqueado_ate)
         VALUES (${chave}, 1, now(), NULL)
         ON CONFLICT (chave) DO UPDATE SET
           falhas = CASE WHEN t.bloqueado_ate > now() THEN t.falhas
-                        WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN 1
+                        WHEN t.primeira_falha < now() - make_interval(mins => ${janelaMin}) THEN 1
                         ELSE t.falhas + 1 END,
           primeira_falha = CASE WHEN t.bloqueado_ate > now() THEN t.primeira_falha
-                                WHEN t.primeira_falha < now() - make_interval(mins => ${JANELA_MINUTOS}) THEN now()
+                                WHEN t.primeira_falha < now() - make_interval(mins => ${janelaMin}) THEN now()
                                 ELSE t.primeira_falha END,
           bloqueado_ate = CASE WHEN t.bloqueado_ate > now() THEN t.bloqueado_ate ELSE NULL END
         RETURNING falhas, bloqueado_ate,
@@ -89,9 +93,9 @@ export const armazemNoBanco: ArmazemTentativas = {
       // dupla e-mail+IP já travada enche o contador geral do e-mail e bloqueia a conta para todos os IPs).
       if (Number(linha.minutos) > 0) return Math.max(minutos, Number(linha.minutos));
       if (Number(linha.falhas) > limite) {
-        await db.execute(sql`UPDATE auth_login_tentativas SET bloqueado_ate = now() + make_interval(mins => ${BLOQUEIO_MINUTOS})
+        await db.execute(sql`UPDATE auth_login_tentativas SET bloqueado_ate = now() + make_interval(mins => ${bloqueioMin})
           WHERE chave = ${chave} AND (bloqueado_ate IS NULL OR bloqueado_ate <= now())`);
-        minutos = Math.max(minutos, BLOQUEIO_MINUTOS);
+        minutos = Math.max(minutos, bloqueioMin);
       }
     }
     return minutos;

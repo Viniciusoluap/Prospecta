@@ -14,8 +14,9 @@ import { ADMIN_MODULES } from "../shared/admin-permissions.js";
 import { ENDERECO_DA_SEDE } from "../shared/empresa.js";
 import { CANAL_DO_TITULAR, FRASE_CURTA_DO_TERMO, HISTORICO_DO_TERMO, MENSAGEM_SEM_CONSENTIMENTO_ATIVO, SECOES_DO_TERMO, TITULO_DO_TERMO, VERSAO_DO_TERMO } from "../shared/termo-consentimento.js";
 import { verifyPassword } from "./_core/auth-utils.js";
-import { aparelhoDoUserAgent, classificarConta, situacaoDosRegistros, MENSAGEM_FALHA_AO_VERIFICAR, ehPrimeiroAcesso, INICIO_DO_TERMO, instanteDoBanco, gravarSenhaComAceite, MENSAGEM_SEM_ACEITE, MENSAGEM_VERSAO_ERRADA, pedirAceiteNoLogin } from "./consentimento.js";
+import { aparelhoDoUserAgent, classificarConta, situacaoDosRegistros, MENSAGEM_FALHA_AO_VERIFICAR, ehPrimeiroAcesso, INICIO_DO_TERMO, instanteDoBanco, gravarSenhaComAceite, MENSAGEM_SEM_ACEITE, MENSAGEM_VERSAO_ERRADA, pedirAceiteNoLogin, esquecerTermoEmCache } from "./consentimento.js";
 import { getDb } from "./db.js";
+import * as modConsentimento from "./consentimento.js";
 import { appRouter } from "./routers.js";
 
 let ddl: string | null = null;
@@ -60,8 +61,21 @@ const publico = () => appRouter.createCaller({ user: null, req: { headers: { "us
 const caller = (id: number, role: string, permissoes: string[] = [], active = true) =>
   appRouter.createCaller({ user: { id, role, active, permissions: JSON.stringify(permissoes) }, req: { headers: {} }, res: {} } as never);
 
-beforeEach(criarBanco);
-afterEach(() => { vi.clearAllMocks(); delete process.env.CONSENTIMENTO_PEDIR_NO_LOGIN; });
+// EPIC-033 S-5: aqui o termo é conferido de verdade no servidor (sem o atalho das demais suítes) e o cache é zerado.
+const atalhoDosTestes = process.env.PROSPECTA_TESTE_TERMO_ACEITO;
+const exigirReal = modConsentimento.exigirTermoNoServidor;
+const DESLIGADA = () => { process.env.CONSENTIMENTO_PEDIR_NO_LOGIN = "0"; };
+beforeEach(async () => {
+  delete process.env.PROSPECTA_TESTE_TERMO_ACEITO;
+  esquecerTermoEmCache();
+  // O admin fictício (id 99) não existe na tabela users: só ele passa sem o termo; todos os demais são conferidos de verdade.
+  vi.spyOn(modConsentimento, "exigirTermoNoServidor").mockImplementation((u, p, ...r) => (u.id === 99 ? Promise.resolve() : exigirReal(u, p, ...r)));
+  await criarBanco();
+});
+afterEach(() => {
+  vi.clearAllMocks(); delete process.env.CONSENTIMENTO_PEDIR_NO_LOGIN;
+  if (atalhoDosTestes !== undefined) process.env.PROSPECTA_TESTE_TERMO_ACEITO = atalhoDosTestes;
+});
 
 describe("primeiro acesso: o servidor exige o aceite", () => {
   it("a tela recebe 'obrigatorio' para conta nova; sem aceite a senha NÃO é gravada e nada vai para consentimentos", async () => {
@@ -173,10 +187,12 @@ describe("tabela só de inclusão", () => {
 });
 
 describe("opção 'pedir o aceite no próximo login' (item 4)", () => {
-  it("vem DESLIGADA por padrão: ninguém é perguntado e o aceite por login é recusado", async () => {
-    const id = await contaAntiga();
-    expect(pedirAceiteNoLogin({})).toBe(false);
+  it("EPIC-033 S-5: vem LIGADA por padrão; desligada só em emergência (=0): conta antiga não é perguntada e o aceite por login é recusado", async () => {
+    expect(pedirAceiteNoLogin({})).toBe(true);
     expect(pedirAceiteNoLogin({ CONSENTIMENTO_PEDIR_NO_LOGIN: "1" })).toBe(true);
+    expect(pedirAceiteNoLogin({ CONSENTIMENTO_PEDIR_NO_LOGIN: "0" })).toBe(false);
+    DESLIGADA();
+    const id = await contaAntiga();
     expect(await caller(id, "corretor").consentimento.minhaSituacao()).toEqual({ pedir: false, versao: VERSAO_DO_TERMO });
     await expect(caller(id, "corretor").consentimento.aceitar({ aceitouTermo: true, versaoDoTermo: VERSAO_DO_TERMO })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     expect(await aceites()).toEqual([]);
@@ -212,6 +228,7 @@ describe("conta criada já com senha pelo admin aceita no PRIMEIRO LOGIN (QA S-1
 
   it("portal.admin.provisionAccess (conta nova): pede o termo no login com a opção DESLIGADA, grava canal 'login' e para de pedir", async () => {
     const [lead] = (await pg.query<any>(`INSERT INTO leads (name, phone) VALUES ('Cliente Novo', '9999') RETURNING id`)).rows;
+    DESLIGADA();
     const r = await caller(99, "admin").portal.admin.provisionAccess({ leadId: lead.id, email: "cli@x.com", password: "senha-do-admin-1" });
     expect(pedirAceiteNoLogin()).toBe(false);
     const c = await logado(r.id);
@@ -232,6 +249,7 @@ describe("conta criada já com senha pelo admin aceita no PRIMEIRO LOGIN (QA S-1
   });
 
   it("re-provisionar uma conta ANTIGA não muda nada: continua sem pergunta e o aceite pelo login é recusado", async () => {
+    DESLIGADA();
     const id = await contaAntiga();
     const [lead] = (await pg.query<any>(`INSERT INTO leads (name, phone) VALUES ('Beto', '9999') RETURNING id`)).rows;
     await pg.query(`UPDATE users SET role = 'cliente', lead_id = $1 WHERE id = $2`, [lead.id, id]);
@@ -242,6 +260,7 @@ describe("conta criada já com senha pelo admin aceita no PRIMEIRO LOGIN (QA S-1
   });
 
   it("conta nova que já aceitou (ao criar a senha, ou uma versão anterior) não é perguntada no login com a opção desligada", async () => {
+    DESLIGADA();
     const id = await contaNova();
     await publico().primeiroAcesso.definirSenha({ token: "tok-novo", novaSenha: "senha-forte-1", aceitouTermo: true, versaoDoTermo: VERSAO_DO_TERMO });
     expect(await (await logado(id)).consentimento.minhaSituacao()).toMatchObject({ pedir: false });
@@ -250,7 +269,7 @@ describe("conta criada já com senha pelo admin aceita no PRIMEIRO LOGIN (QA S-1
     expect(await (await logado(outra)).consentimento.minhaSituacao()).toMatchObject({ pedir: false });
   });
 
-  it("LIMITAÇÃO registrada: sem o aceite, o servidor ainda atende as outras rotas — a trava é o modal do cliente", async () => {
+  it("EPIC-033 S-5: sem o aceite, o servidor recusa as outras rotas (a trava não é mais só o modal do cliente)", async () => {
     const [lead] = (await pg.query<any>(`INSERT INTO leads (name, phone) VALUES ('Cliente Novo', '9999') RETURNING id`)).rows;
     const r = await caller(99, "admin").portal.admin.provisionAccess({ leadId: lead.id, email: "cli2@x.com", password: "senha-do-admin-1" });
     // só as colunas que a rota consulta
@@ -258,6 +277,8 @@ describe("conta criada já com senha pelo admin aceita no PRIMEIRO LOGIN (QA S-1
       CREATE TABLE financiamentos (id serial PRIMARY KEY, lead_id integer, status text NOT NULL DEFAULT 'pre_analise');`);
     const c = await logado(r.id);
     expect(await c.consentimento.minhaSituacao()).toMatchObject({ pedir: true });
+    await expect(c.portal.navigation()).rejects.toMatchObject({ code: "FORBIDDEN", message: modConsentimento.MENSAGEM_TERMO_PENDENTE });
+    expect(await c.consentimento.aceitar({ aceitouTermo: true, versaoDoTermo: VERSAO_DO_TERMO })).toEqual({ ok: true, jaAceito: false });
     expect(await c.portal.navigation()).toMatchObject({ hasWorks: false, hasActiveFinancing: false });
   });
 });
@@ -306,6 +327,7 @@ describe("fuso do createdAt (QA S-12, achado 6)", () => {
   });
 
   it("sessão do banco em Tóquio (+09): conta criada 20:00 UTC de 16/11 (gravada '17/11 05:00') continua conta antiga", async () => {
+    DESLIGADA(); // a idade da conta só decide com a opção do item 4 desligada
     const { id, bruto } = await contaComFuso("Asia/Tokyo", "2026-11-16T20:00:00Z", "tok-tk");
     expect(bruto).toBe("2026-11-17 05:00:00");
     expect(await publico().primeiroAcesso.validarToken({ token: "tok-tk" })).toMatchObject({ termo: "opcional" });
@@ -313,6 +335,7 @@ describe("fuso do createdAt (QA S-12, achado 6)", () => {
   });
 
   it("sessão em UTC (padrão do Neon): borda exata 00:00 UTC é conta nova; um segundo antes é antiga", async () => {
+    DESLIGADA();
     const nova = await contaComFuso("UTC", "2026-11-17T00:00:00Z", "tok-u1");
     const antiga = await contaComFuso("UTC", "2026-11-16T23:59:59Z", "tok-u2");
     expect(await (await sessao(nova.id)).consentimento.minhaSituacao()).toMatchObject({ pedir: true });
@@ -355,7 +378,7 @@ describe("consulta do admin (caminho completo pelo appRouter)", () => {
     await pg.query(`INSERT INTO consentimentos (user_id, versao_termo, canal, com_senha, aceito_em) VALUES ($1, '2026-01-01.1', 'definir_senha', true, '2026-01-02')`, [antiga]);
     const r = await caller(99, "admin").consentimento.admin.resumo();
     expect(r.versaoAtual).toBe(VERSAO_DO_TERMO);
-    expect(r.pedirNoLogin).toBe(false);
+    expect(r.pedirNoLogin).toBe(true); // EPIC-033 S-5: ligada por padrão
     expect(r).not.toHaveProperty("avisoProvisorio");
     expect(r).not.toHaveProperty("pendenciasDoJuridico");
     expect(r.retirados).toBe(0);
@@ -454,6 +477,7 @@ describe("retirada do consentimento (registro real)", () => {
   });
 
   it("depois da retirada: o login volta a pedir o termo (mesmo com a opção desligada) e o aceite novo funciona", async () => {
+    DESLIGADA();
     const id = await aceitou();
     const c = await logado(id);
     expect(await c.consentimento.minhaSituacao()).toMatchObject({ pedir: false });
@@ -467,6 +491,7 @@ describe("retirada do consentimento (registro real)", () => {
   });
 
   it("conta ANTIGA que retirou também volta a ver o termo; o aceite pelo login é aceito", async () => {
+    DESLIGADA(); // ligada, a versão anterior já pediria o termo antes da retirada
     const id = await contaAntiga();
     await pg.query(`INSERT INTO consentimentos (user_id, versao_termo, canal, com_senha, aceito_em) VALUES ($1, '2026-11-17.2', 'definir_senha', true, '2026-11-17T10:00:00Z')`, [id]);
     const c = await logado(id);
@@ -483,7 +508,8 @@ describe("retirada do consentimento (registro real)", () => {
     await expect(c.consentimento.retirar({ confirmar: false as never })).rejects.toThrow();
     expect(await c.consentimento.retirar({ confirmar: true })).toEqual({ ok: true });
     expect((await aceites())[1]).toMatchObject({ tipo: "revogacao", canal: "conta", registrado_por: id, aparelho: "computador" });
-    await expect(c.consentimento.retirar({ confirmar: true })).rejects.toMatchObject({ message: MENSAGEM_SEM_CONSENTIMENTO_ATIVO });
+    // EPIC-033 S-5: depois de retirar, o servidor só deixa ver/aceitar o termo (retirar de novo cai na trava do termo).
+    await expect(c.consentimento.retirar({ confirmar: true })).rejects.toMatchObject({ message: modConsentimento.MENSAGEM_TERMO_PENDENTE });
     expect((await caller(99, "admin").consentimento.admin.resumo()).usuarios.find(u => u.userId === id)).toMatchObject({ retirado: true, retiradoPeloTitular: true });
     await expect(publico().consentimento.retirar({ confirmar: true })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
   });

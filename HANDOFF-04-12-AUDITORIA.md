@@ -35,13 +35,17 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   do dono), N-4 (vencimento Asaas "amanhã" em UTC), N-6, N-7; DH-10 foi para a S-4; S4 (cron MCMV às 05h) é horário, não fuso.
   Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
 - S-3 na Vercel: READY (dpl_GfMbzAL9PE2AmSeYSokQ7EXKAcQn), sem erro de execução nas 2 h seguintes.
-- S-4 (telas C2–C9 + DH-10): QA PASS (achados LOW 2 e 3 corrigidos); SLA da tarefa editável (decisão do dono); trazida para a
-  branch de trabalho junto com a `main` (#361); tsc 0 erros. **Migração 0179 APLICADA no Neon** (fgts, interest, CHECK
-  `leads_interest_ck`; 162 leads, todos "não informado"). PR aberto, aguardando o Codex.
+- S-4 PUBLICADA: PR #362 mesclado (f3ae3390). QA PASS; SLA editável (decisão do dono); 0179 aplicada no Neon antes do merge.
+  Codex: 6 achados reais em 4 rodadas, todos corrigidos (página anterior de outra conversa descartada; "Sem SLA" gravado como
+  null na criação; marcação de lido no Jurídico sem perder conversa, sem repetir e sem laço em erro; empreiteiro sem "Editar"
+  no lançamento — permissão dele não foi ampliada); 5ª revisão sem achados; prévia da Vercel READY. Produção: conferir
+  dpl_3ovxZ1BP6weFrFTw2W4WiWf92uqe.
 - Fila da classificação da Dolores: o dono AUTORIZOU reprocessar (04/12). Estado: 210 `a_classificar` + 21 `erro` (tentativas 1),
   teto de 30/dia. Hoje só o botão da tela (3 por clique) e o webhook disparam a classificação; fazer o cron das rondas esvaziar
   a fila sozinho, dentro do teto e das travas (próxima etapa, junto da S-6).
-- S-5 (A5–A9): em implementação pelo @dev em `wip-s5`.
+- S-5 (A5–A9): implementada em `wip-s5` (main mesclada, 2130f4a4); portão de QA em andamento. `WHATSAPP_WEBHOOK_SECRET` não
+  existe na Vercel: a rota Meta direta `/api/whatsapp/webhook` passará a recusar tudo (QA confere se é legado sem uso).
+- S-6a (fila da Dolores pelos crons): @dev em `wip-s6a`.
 - S-5 a S-7.
 
 ## Testes

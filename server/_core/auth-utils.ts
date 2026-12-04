@@ -3,7 +3,27 @@ import jwt from "jsonwebtoken";
 import type { Request } from "express";
 import { COOKIE_NAME } from "../../shared/const.js";
 
-const JWT_SECRET = process.env.JWT_SECRET ?? "change-me-in-production";
+/**
+ * Segredo das sessões (auditoria 04/12, SEG-09 / EPIC-033 S-5 A8). Sem padrão fixo conhecido:
+ * - produção (na Vercel: VERCEL_ENV=production; fora dela: NODE_ENV=production) sem JWT_SECRET → o servidor NÃO sobe;
+ * - demais ambientes (teste, local, pré-visualização) sem a variável → segredo aleatório deste processo (as sessões caem a
+ *   cada reinício, mas ninguém consegue forjar um token).
+ * A produção usa JWT_SECRET hoje: o cofre das chaves (secret-vault.ts), o aviso da Dolores e os webhooks dependem dela.
+ */
+export function segredoDaSessao(ambiente: NodeJS.ProcessEnv = process.env): string {
+  const segredo = ambiente.JWT_SECRET;
+  if (segredo?.trim()) {
+    if (segredo.trim().length < 32) console.warn("[auth] JWT_SECRET com menos de 32 caracteres: troque por um segredo longo.");
+    // QA S-5: o valor é usado como está (sem trim), igual a antes e a ENV.cookieSecret — as sessões abertas continuam valendo.
+    return segredo;
+  }
+  const producao = ambiente.VERCEL ? ambiente.VERCEL_ENV === "production" : ambiente.NODE_ENV === "production";
+  if (producao) throw new Error("JWT_SECRET não definido em produção: o servidor não sobe sem o segredo das sessões.");
+  console.warn("[auth] JWT_SECRET não definido: usando um segredo aleatório só deste processo (ambiente que não é produção).");
+  return randomBytes(48).toString("hex");
+}
+
+const JWT_SECRET = segredoDaSessao();
 
 /*
  * Senhas (auditoria 04/12, SEG-03): formato forte com scrypt. O formato antigo (sal:HMAC-SHA256) continua aceito
