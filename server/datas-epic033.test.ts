@@ -81,3 +81,21 @@ describe("B3 — BPO: vencimento é data só dia", async () => {
     await expect(admin().bpo.lancamentos.create({ ...base, vencimento: "10/12/2026" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+describe("B7 — 'hoje' depois das 21h e foto no PDF", async () => {
+  const { dataBR, dataInstanteBR } = await import("@shared/relatorio-obra");
+  const { hojeIso, dadosPlsPadrao } = await import("@shared/medicao-caixa");
+  const { hojeImperatriz } = await import("@shared/datas");
+  it("foto tirada às 22h de 10/12 sai com 10/12 (o PDF e o Excel usam a mesma função)", () => {
+    const foto = "2026-12-11T01:00:00.000Z";
+    expect(dataInstanteBR(foto)).toBe("10/12/2026");
+    expect(dataInstanteBR(null)).toBe("Não informado");
+    expect(dataBR("2026-12-10T00:00:00.000Z")).toBe("10/12/2026"); // data só dia continua em UTC
+  });
+  it("campos que vêm com hoje: às 21h30 continua o mesmo dia (PLS e formulários)", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T00:30:00Z") });
+    expect(hojeImperatriz()).toBe("2026-12-10");
+    expect(hojeIso()).toBe("2026-12-10");
+    expect(dadosPlsPadrao().dataLevantamento).toBe("2026-12-10");
+  });
+});
