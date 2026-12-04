@@ -30,6 +30,7 @@ import { RecusaAcao, type ContextoAcao, type FuncaoAcao } from "./acoes/comum.js
 import { acoesDoPedido, decidir, porNaFila } from "./aprovacoes.js";
 import { FRASE_SO_QUANDO_MARCADA, comoDesfazer, podeExecutarPorOrdemDireta, preparadoPodeIrDireto, type PartesDaOrdem } from "../../shared/dolores/ordem-direta.js";
 import { provarAlvosDoDono, type Prova } from "./ordem-direta.js";
+import { alvosNomeadosPeloDono } from "./alvos-do-dono.js";
 import { emTransacaoDeEscrita, foiPrazoDaTransacao } from "./escrita.js";
 
 export const VARIAVEL_TOKEN = "DOLORES_PONTE_TOKEN";
@@ -226,6 +227,14 @@ export type OpcoesExecucao = {
   ordemDireta?: PartesDaOrdem | null;
   /** EPIC-025 E11: recebe a frase (montada pelo sistema) de cada ação feita na hora por ordem direta — para a linha "Feito: …". */
   aoExecutar?: (frases: string[]) => void;
+  /**
+   * EPIC-025 E14 (B. "executar de primeira"): as mensagens que o DONO digitou nesta conversa (a atual e as anteriores do histórico, sem
+   * colagem, sem anexo, sem encaminhada — montado por cerebro.ts, por código). Pedido de comando contaminado só por LEITURA cujos alvos
+   * aparecem nestas palavras (server/dolores/alvos-do-dono.ts) vai para a fila SEM o aviso (um "pode", curto). Ausente → aviso de sempre.
+   */
+  textosDoDono?: readonly string[] | null;
+  /** EPIC-025 E14 (C. editar): a mensagem do dono pede (ou continua) uma edição, por código. Ausente: as edições recusam. */
+  pedidoDeEdicao?: ContextoAcao["pedidoDeEdicao"];
 };
 
 /**
@@ -325,7 +334,8 @@ export async function executarFuncao(corpo: unknown, opcoes: OpcoesExecucao): Pr
     contaminado: opcoes.contaminado === true, motivoContaminacao: opcoes.motivoContaminacao ?? null, prazoMs, aoPorNaFila: opcoes.aoPorNaFila,
     exigirConfirmacao: opcoes.exigirConfirmacao === true, confirmacaoNatural: opcoes.confirmacaoNatural === true, pedidoDeMemoria: opcoes.pedidoDeMemoria ?? null,
     pedidoDeMesa: opcoes.pedidoDeMesa ?? null, pedidoFiscal: opcoes.pedidoFiscal ?? null,
-    ordemDireta: opcoes.canal === "whatsapp" && typeof opcoes.ordemDireta?.antes === "string" && opcoes.ordemDireta.antes.trim() ? opcoes.ordemDireta : null, aoExecutar: opcoes.aoExecutar });
+    ordemDireta: opcoes.canal === "whatsapp" && typeof opcoes.ordemDireta?.antes === "string" && opcoes.ordemDireta.antes.trim() ? opcoes.ordemDireta : null, aoExecutar: opcoes.aoExecutar,
+    textosDoDono: opcoes.canal === "whatsapp" ? (opcoes.textosDoDono ?? null) : null, pedidoDeEdicao: opcoes.canal === "whatsapp" ? (opcoes.pedidoDeEdicao ?? null) : null });
   try {
     const r = await comPrazo(emTransacaoSomenteLeitura(() => leitura!.executar(args.data as never, { agora, canal: opcoes.canal, ...(leitura!.soConversaDoDono ? { pedidoDoDono: opcoes.pedidoDoDono ?? null } : {}) })), prazoMs);
     // Toda string da resposta passa pelo filtro (texto livre: anotações, mensagens, títulos): senhas, chaves e dados
@@ -357,6 +367,7 @@ async function executarAcao(acao: FuncaoAcao, args: unknown, c: {
   exigirConfirmacao: boolean; confirmacaoNatural: boolean; pedidoDeMemoria: { texto: string } | null; pedidoDeMesa: ContextoAcao["pedidoDeMesa"];
   pedidoFiscal: ContextoAcao["pedidoFiscal"];
   ordemDireta?: PartesDaOrdem | null; aoExecutar?: (frases: string[]) => void;
+  textosDoDono?: readonly string[] | null; pedidoDeEdicao?: ContextoAcao["pedidoDeEdicao"];
 }): Promise<RespostaPonte> {
   const { funcao, registrar, responder } = { funcao: acao.nome, registrar: c.registrar, responder: c.responder };
   // EPIC-025 E11: ordem direta do dono — a ação reversível da lista fechada cujos ALVOS saíram das palavras dele (conferência no
@@ -372,8 +383,14 @@ async function executarAcao(acao: FuncaoAcao, args: unknown, c: {
     await registrar("recusada", { funcao, argumentos: args, motivo: `ordem direta: ${prova.motivo}; perguntado qual`, pedidoId: c.pedidoId });
     return { ...responder(422, { ok: false, nadaFoiFeito: true, erro: `${prova.pergunta} Pergunte isso ao dono, com esses nomes, em uma frase.` }), contamina: true };
   }
+  // EPIC-025 E14 (B): contaminado só por LEITURA (nunca por colagem) e com os alvos nomeados pelo dono nas palavras que ELE digitou →
+  // o pedido é dele: vai para a fila sem o aviso (continua precisando do "pode"). Alvo que veio só do que foi lido → aviso de sempre.
+  const nomeadoPeloDono = c.contaminado && !ordemDireta && (c.motivoContaminacao ?? "leitura") === "leitura" && !!c.textosDoDono?.length
+    ? await comPrazo(alvosNomeadosPeloDono(funcao, args, c.textosDoDono), c.prazoMs).catch(() => false)
+    : false;
   const ctx: ContextoAcao = { agora: c.agora, autorId: c.autor, mensagemId: c.mensagemId, pedidoId: c.pedidoId, aprovacaoId: null,
-    motivoContaminacao: c.contaminado && !ordemDireta ? (c.motivoContaminacao ?? "leitura") : null,
+    motivoContaminacao: c.contaminado && !ordemDireta && !nomeadoPeloDono ? (c.motivoContaminacao ?? "leitura") : null,
+    ...(c.pedidoDeEdicao ? { pedidoDeEdicao: c.pedidoDeEdicao } : {}),
     ...(c.confirmacaoNatural ? { validadeFilaMs: VALIDADE_ITEM_CONFIRMAVEL_MS } : {}),
     ...(c.pedidoDeMemoria ? { pedidoDeMemoria: c.pedidoDeMemoria } : {}),
     ...(c.pedidoDeMesa ? { pedidoDeMesa: c.pedidoDeMesa } : {}),

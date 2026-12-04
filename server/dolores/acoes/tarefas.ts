@@ -39,8 +39,14 @@ export const entradaCriarTarefa = z.object({
   }).strict().optional().describe("Cliente do CRM (leadId) ou obra (obraId) a que a tarefa se refere."),
 }).strict();
 
+/**
+ * EPIC-025 E14: o item aprovado da fila guarda também o NOME do cliente/obra mostrado ao dono ("no cliente Jefferson"), para a pergunta
+ * agrupada e curta ("Crio … em 4 clientes (Jefferson, …)?"). Aprovado, o nome tem de ser o mesmo do cadastro na hora de gravar.
+ */
+export const entradaTarefaAprovada = entradaCriarTarefa.extend({ vinculoNome: z.string().max(200).optional() }).strict();
+
 /** Responsável pelo nome: exato primeiro; senão, um único que contenha o texto. Ambíguo ou ninguém → recusa com a lista. */
-async function resolverResponsavel(nome: string, db = bancoDaAcao()) {
+export async function resolverResponsavel(nome: string, db = bancoDaAcao()) {
   const todos = (await getAssignableUsers(db)).filter(u => u.name?.trim());
   const alvo = sem(nome);
   const exatos = todos.filter(u => sem(u.name!) === alvo);
@@ -54,7 +60,7 @@ async function resolverResponsavel(nome: string, db = bancoDaAcao()) {
     : `Ninguém ativo da equipe (administrador ou colaborador) com o nome "${textoDeDado(nome, 40)}". Possíveis: ${nomes || "nenhum"}.`, { comDados: true });
 }
 
-export async function criarTarefa(args: z.infer<typeof entradaCriarTarefa>, ctx: ContextoAcao): Promise<ResultadoAcao> {
+export async function criarTarefa(args: z.infer<typeof entradaCriarTarefa> & { vinculoNome?: string }, ctx: ContextoAcao): Promise<ResultadoAcao> {
   const tx = bancoDaAcao();
   const responsavel = await resolverResponsavel(args.responsavel);
   let dueAt: Date | undefined;
@@ -69,10 +75,12 @@ export async function criarTarefa(args: z.infer<typeof entradaCriarTarefa>, ctx:
   if (args.vinculo?.tipo === "cliente") {
     const lead = await getAssignableLeadById(args.vinculo.id, tx);
     if (!lead) throw new RecusaAcao(`Cliente ${args.vinculo.id} não encontrado no CRM (ou excluído/rejeitado).`);
+    if (args.vinculoNome !== undefined && comoMostrado(textoDeDado(lead.name ?? "", 120)) !== args.vinculoNome) throw new RecusaAcao("O nome do cliente mudou desde o pedido. Nada foi criado; peça de novo.");
     relatedType = "lead"; relatedId = lead.id; vinculo = `cliente ${lead.name}`;
   } else if (args.vinculo?.tipo === "obra") {
     const obra = await getProjectById(args.vinculo.id, tx);
     if (!obra) throw new RecusaAcao(`Obra ${args.vinculo.id} não encontrada.`);
+    if (args.vinculoNome !== undefined && comoMostrado(textoDeDado(obra.title ?? "", 120)) !== args.vinculoNome) throw new RecusaAcao("O nome da obra mudou desde o pedido. Nada foi criado; peça de novo.");
     relatedType = "obra"; relatedId = obra.id; vinculo = `obra ${obra.title}`;
   }
   // EPIC-025 E11 portão 5 (I-2): acima do limite, recusa — o título nunca é cortado em silêncio
@@ -129,16 +137,26 @@ export async function tarefaParaFila(args: z.infer<typeof entradaCriarTarefa>, c
   if (nome !== responsavel.name || nome.length > 100) {
     throw new RecusaAcao(`O nome do responsável (usuário ${responsavel.id}) tem formatação que não dá para mostrar exatamente; ajuste o cadastro em Usuários e acesso.`);
   }
+  // EPIC-025 E14 (texto curto): o cliente/obra aparece pelo NOME do cadastro (nunca "cliente 16"); prioridade só quando não é a normal
+  let vinculoNome: string | undefined;
+  if (args.vinculo) {
+    const v = args.vinculo;
+    const nomeV = await emTransacaoSomenteLeitura(async () => v.tipo === "cliente"
+      ? (await getAssignableLeadById(v.id, bancoDaLeitura()))?.name
+      : (await getProjectById(v.id, bancoDaLeitura()))?.title);
+    if (!nomeV) throw new RecusaAcao(v.tipo === "cliente" ? "Esse cliente não está no CRM (ou foi excluído/rejeitado)." : "Essa obra não foi encontrada.");
+    vinculoNome = comoMostrado(textoDeDado(nomeV, 120));
+  }
   const partes = [
     `para ${nome}`,
     args.prazo ? `prazo ${args.prazo.replace("T", " ")}` : "sem prazo",
-    `prioridade ${args.prioridade}`,
-    args.vinculo ? `ligada ao ${args.vinculo.tipo} ${args.vinculo.id}` : "sem vínculo",
+    ...(args.prioridade !== "media" ? [`prioridade ${args.prioridade}`] : []),
+    ...(args.vinculo ? [`${args.vinculo.tipo === "cliente" ? "no cliente" : "na obra"} ${vinculoNome}`] : []),
     ...(descricao ? [`descrição: "${descricao}"`] : []),
   ];
   const resumo = resumoDaFila(`${prefixoDaFila(ctx.motivoContaminacao)}criar a tarefa "${titulo}" ${partes.join(", ")}.`,
     [`criar a tarefa "${titulo}" para ${nome}, `, ...(descricao ? [`, descrição: "${descricao}".`] : [])]);
-  const argumentos = { ...args, titulo, responsavel: nome, ...(descricao ? { descricao } : {}) };
+  const argumentos = { ...args, titulo, responsavel: nome, ...(descricao ? { descricao } : {}), ...(vinculoNome !== undefined ? { vinculoNome } : {}) };
   // QA R2 M4: a identidade do item é TODO o conteúdo — pedido com outra descrição, prazo ou prioridade é item novo (nunca
   // devolve o antigo como se fosse o novo); o mesmo pedido repetido continua devolvendo o código do que já aguarda
   return { alvo: alvoDoPedido("tarefa", [titulo.toLowerCase(), sem(nome), args.prazo ?? "", args.prioridade, args.vinculo?.tipo ?? "", args.vinculo?.id ?? "", descricao ?? ""]), resumo, argumentos };

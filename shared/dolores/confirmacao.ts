@@ -4,6 +4,9 @@
 // "confirmo". Quem reconhece a resposta é o CÓDIGO (a mensagem inteira, curta, de uma lista fechada) e quem decide o nível é o
 // CÓDIGO (função + argumentos guardados do item) — nunca a IA, nunca texto de consulta, de grupo ou de terceiro.
 
+import { AVISO_PEDIDO_COLADO, AVISO_PEDIDO_CONTAMINADO } from "./fila.js";
+import { ehEdicao, linhaDeTarefasIguais } from "./edicao.js";
+
 /** Nível de confirmação de um item proposto. */
 export type NivelConfirmacao = "registro" | "serio";
 
@@ -82,6 +85,9 @@ export function nivelDoItem(funcao: string, argumentos: unknown): NivelConfirmac
     case "decidir_nota_fiscal": case "editar_rascunho_nota":
     // EPIC-025 E13 (decisão do dono de 03/12: "Troca só com o seu pode"): trocar o telefone do cadastro conferido por nome + CPF
     case "trocar_telefone_cliente":
+    // EPIC-025 E14 (decisão do dono de 04/12): editar tarefa/cadastro/obra/etapa (lista permitida, valor anterior auditado) e desfazer a
+    // última alteração são registro ("pode"). Apagar continua fora da Dolores.
+    case "editar_tarefa": case "editar_cliente": case "editar_obra": case "desfazer_alteracao":
       return "registro";
     case "classificar_grupo":
       // registro só na PRIMEIRA classificação (ou confirmação do mesmo tipo/vínculo) de um tipo simples: `troca` tem de ser
@@ -149,8 +155,20 @@ export function perguntaDaPendencia(resumos: readonly string[], nivel: NivelConf
   if (nivel === "serio") {
     return `*Isto precisa da sua confirmação por escrito* (${motivoDoSerio(funcoes)}):\n${itens}${mais}\nSe é isso mesmo, responda: confirmo. Para deixar de lado, responda "não". ${vale(10)}`;
   }
+  // EPIC-025 E14 (texto curto, decisão do dono de 04/12): várias tarefas iguais (uma por cliente) viram UMA linha; uma edição só (ou um
+  // edição só, sem aviso) vira a própria linha com "?". Com aviso de contaminação, segue a lista de sempre (o aviso nunca some).
+  if (!mais) {
+    const objetos = funcoes.filter((f): f is { funcao: string; argumentos?: unknown } => typeof f !== "string");
+    const semAviso = resumos.every(r => !r.startsWith(AVISO_PEDIDO_CONTAMINADO) && !r.startsWith(AVISO_PEDIDO_COLADO));
+    if (semAviso && objetos.length === resumos.length) {
+      const agrupada = linhaDeTarefasIguais(objetos.map(o => ({ funcao: o.funcao, argumentos: o.argumentos })), "pergunta");
+      const linha = agrupada ?? (resumos.length === 1 && ehEdicao(objetos[0].funcao) ? `${resumos[0].replace(/[.\s]+$/, "")}?` : null);
+      if (linha) return `${maiuscula(linha)} Responda "pode" ou "não". ${vale(15)}`;
+    }
+  }
   return `*Posso fazer isto?*\n${itens}${mais}\nResponda "pode" para eu fazer, ou "não" para deixar de lado. ${vale(15)}`;
 }
+const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const FRASE_RECUSADA = "Certo, deixei de lado. Nada foi feito.";
 export const FRASE_JA_FEITO = "Isso eu já fiz; não repeti.";

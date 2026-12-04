@@ -9,6 +9,7 @@ import { liberarReserva, registrarConsumo, reservarChamada, type UsoDaChamada } 
 import { mascararDadosPessoais } from "./dados-pessoais.js";
 import { PEDIDO_DE_FECHAMENTO, PEDIDO_DE_RESUMO, promptSistemaWhatsapp } from "./prompt.js";
 import { ehPedidoDeRelatorio, intencaoDeAcao, pareceColagem, trechoDoDono, type MotivoContaminacao } from "../../shared/dolores/fila.js";
+import { ehEdicao, intencaoDeEdicao } from "../../shared/dolores/edicao.js";
 import { intencaoDeMemoria } from "../../shared/dolores/memoria-longa.js";
 import { FUNCOES_DAS_MESAS, intencaoDeMesa } from "../../shared/dolores/mesas.js";
 import { lerConfirmacao } from "../../shared/dolores/confirmacao.js";
@@ -108,8 +109,10 @@ const PRAZO_CONSULTA_MS = 15_000;
 // EPIC-029 S-7: +1 ação fiscal (cancelar_nota_fiscal, sério; ~380 tokens com descrições já encurtadas): no ramo da S-7 o piso foi a
 // 21.500. Junção S-6 + S-7 (merge de 23/11): fica o MAIOR dos dois, 22.000 — o pior caso com as duas (consultar_limites_receita +
 // cancelar_nota_fiscal) medido em server/dolores/s6-reserva.test.ts = 20.408 com a sobrecarga da API (folga 1.592 ≥ 1.000; também
-// conferido em s3-fiscal.test.ts): 22.000 mantido.
-export const RESERVA_MINIMA_ENTRADA = 22_000;
+// conferido em s3-fiscal.test.ts): 22.000 mantido. EPIC-025 E14 (04/12): com trocar_telefone_cliente (E13) e as 4 ferramentas de
+// edição, o pior caso medido em s6-reserva.test.ts foi 22.302 → piso 24.000 (folga 1.698 ≥ 1.000). As de edição só vão ao modelo
+// quando a mensagem do dono pede mudança (cerebro.ts, `abreEdicao`), então o prefixo comum fica menor que o pior caso.
+export const RESERVA_MINIMA_ENTRADA = 24_000;
 /** Tokens que a API acrescenta por conta própria quando há ferramentas (instrução de uso de ferramentas), por cima. */
 export const SOBRECARGA_DE_FERRAMENTAS = 500;
 /** A reserva vence sozinha depois disto (a função da Vercel morre aos 60 s). */
@@ -295,7 +298,21 @@ export async function executarComando(p: PedidoComando): Promise<ResultadoComand
   const tiposMesa = intencaoDeMesa(trechoDoDono(p.comando));
   // EPIC-027 C5 (tarefa demorada, QA): "gera/prepara/monta um relatório…" sem outro verbo de ação é pedido de LEITURA (sem ações);
   // a retomada em segundo plano (somenteLeitura) nunca tem ação — nem as de mesa, maquete ou avisos (integração 2)
-  const comAcoes = !p.somenteLeitura && !ehPedidoDeRelatorio(p.comando) && (intencaoDeAcao(p.comando) || querMemoria || tiposMesa.length > 0 || lerConfirmacao(p.comando)?.tipo === "sim" || lerConfirmacao(p.comando)?.tipo === "confirmo");
+  // EPIC-025 E14 (B. "executar de primeira"): as palavras que o DONO digitou nesta conversa — a mensagem atual e as anteriores dele no
+  // histórico, só as digitadas (origem "mensagem": nada encaminhado, nada de anexo/áudio) e sem cara de colagem. Servem para (1) a
+  // continuação do pedido ("Yann, faz um pra cada cliente" logo depois de "preciso criar uma tarefa…") e (2) o servidor provar que os
+  // alvos foram NOMEADOS por ele (server/dolores/alvos-do-dono.ts) — aí o pedido vai à fila sem o aviso de contaminação.
+  const mensagensDoDono = (p.historico ?? HISTORICO_VAZIO).itens.filter(i => i.papel === "dono" && i.origem === "mensagem" && !pareceColagem(i.texto)).map(i => i.texto);
+  const textosDoDono = !pareceColagem(p.comando) && !p.comMidia && !p.somenteLeitura ? [...mensagensDoDono, p.comando].filter(t => t?.trim()) : [];
+  // Continuação: a mensagem anterior do dono (digitada) pedia ação e esta é curta e direta ("Cria", "um pra cada", "isso, pro Yann")
+  // → as ferramentas de ação continuam oferecidas. Nada executa sem o "pode" dele (exigirConfirmacao), como sempre.
+  const ultimaDoDono = mensagensDoDono.at(-1);
+  const continuaAcao = textosDoDono.length > 0 && !!ultimaDoDono && !ehPedidoDeRelatorio(ultimaDoDono) && intencaoDeAcao(ultimaDoDono);
+  const comAcoes = !p.somenteLeitura && !ehPedidoDeRelatorio(p.comando) && (intencaoDeAcao(p.comando) || continuaAcao || querMemoria || tiposMesa.length > 0 || lerConfirmacao(p.comando)?.tipo === "sim" || lerConfirmacao(p.comando)?.tipo === "confirmo");
+  // EPIC-025 E14 (C. editar): as ferramentas de EDIÇÃO só são oferecidas quando a mensagem do dono (ou a anterior dele, numa
+  // continuação) pede mudança, por código — e o texto dele vai à ação para conferir valores e datas (nunca o que foi lido).
+  const abreEdicao = comAcoes && textosDoDono.length > 0 && (intencaoDeEdicao(trechoDoDono(p.comando)) || (!!ultimaDoDono && intencaoDeEdicao(trechoDoDono(ultimaDoDono)) && !intencaoDeAcao(p.comando)));
+  const pedidoDeEdicao = abreEdicao ? { textos: textosDoDono } : null;
   // EPIC-029 S-3 (fiscal, conversa NATURAL — sem palavra-comando): as ferramentas fiscais só são OFERECIDAS quando o assunto é nota fiscal,
   // por código — a mensagem direta do dono fala de nota/fiscal/prévia/emitir, ou a conversa recente citou um rascunho de nota (aviso ou
   // consulta: referência "nota_fiscal"). Assim "essa não precisa, foi reembolso de cartório" logo depois do aviso funciona sem decorar nada.
@@ -320,7 +337,7 @@ export async function executarComando(p: PedidoComando): Promise<ResultadoComand
   const abreMesa = !p.somenteLeitura && tiposMesa.length > 0 && !pareceColagem(p.comando) && !p.comMidia;
   // EPIC-029 S-3: fiscais só com o assunto aberto; sem intenção de ação geral, das ações só as fiscais
   const ferramentas = ferramentasParaOModelo((comAcoes || acoesFiscais ? ferramentasDoWhatsapp() : ferramentasDaConversa())
-    .filter(f => (abreMesa || !ACOES_DE_MESA.has(f.name)) && (abreFiscal || !FERRAMENTAS_FISCAIS.has(f.name))
+    .filter(f => (abreMesa || !ACOES_DE_MESA.has(f.name)) && (abreFiscal || !FERRAMENTAS_FISCAIS.has(f.name)) && (abreEdicao || !ehEdicao(f.name))
       && (comAcoes || !ACOES_NOMES.has(f.name) || ACOES_FISCAIS_SET.has(f.name))));
   // Barreira principal — CONTAMINAÇÃO, determinística: assim que o resultado de uma função que traz texto de dados entra
   // no laço, nenhuma ação direta roda no resto do comando (vai para a fila de aprovação do dono).
@@ -482,7 +499,8 @@ export async function executarComando(p: PedidoComando): Promise<ResultadoComand
           contaminado, motivoContaminacao, semAcoes: !(comAcoes || (acoesFiscais && ACOES_FISCAIS_SET.has(String(u.name)))), aoPorNaFila: cs => cs.forEach(c => codigosNaFila.add(c)),
           // EPIC-027 C5 (E2): no WhatsApp do dono, nada executa na hora — tudo espera o "pode"/"confirmo" dele
           exigirConfirmacao: true, confirmacaoNatural: podeConfirmar, pedidoDeMemoria, pedidoDoDono, pedidoDeMesa, pedidoFiscal,
-          ordemDireta, aoExecutar: fs => { for (const f of fs) if (!feitosNaHora.includes(f)) feitosNaHora.push(f); } },
+          ordemDireta, aoExecutar: fs => { for (const f of fs) if (!feitosNaHora.includes(f)) feitosNaHora.push(f); },
+          textosDoDono, pedidoDeEdicao },
       );
       // EPIC-027 C5-COM: só das leituras da conversa do dono (texto montado pelo sistema, já pelo filtro da porta)
       if (resp.body.ok === true && leituraPorNome(String(u.name))?.soConversaDoDono) {

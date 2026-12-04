@@ -68,6 +68,12 @@ const VERBOS_DE_ACAO = new RegExp([
   "troc(?:ar|a|e)", "regener\\w*",
   // EPIC-027 C5-E4: silenciar/religar um tipo de aviso automático ("para de me avisar de…", "volta a me avisar")
   "silenci\\w*", "avis(?:ar|a|e)", "relig\\w*",
+  // EPIC-025 E14 (decisão do dono de 04/12, "executar de primeira" e "editar com autorização"): "faz um pra cada", "bota prazo",
+  // "muda o responsável", "adia", "conclui", "desfaz" — sem eles a Dolores respondia "não tenho acesso" a uma função que existe.
+  // ("pôr" fica de fora: sem acento vira a preposição "por"; "fazer" também, por causa de "o que fazer", que é pergunta.)
+  "fa(?:z|ca|cam)", "bot(?:a|e|ar|em)", "po(?:e|nha|nham)", "mud(?:a|e|ar|em)", "alter\\w*", "edit\\w*", "atualiz\\w*",
+  "corrig\\w*", "corrij\\w*", "adi(?:a|e|ar|em)", "adiant(?:a|e|ar)", "desfa(?:z|ca|zer)", "conclu(?:i|a|ir)", "finaliz\\w*",
+  "prorrog\\w*", "renome\\w*", "reabr\\w*", "pass(?:a|e|ar)",
 ].map(v => `\\b${v}\\b`).join("|"), "i");
 export function intencaoDeAcao(texto: string | null | undefined): boolean {
   // QA R2 N1: o verbo de ação só vale no trecho do DONO (antes de qualquer marca de colagem/citação) — um e-mail colado
@@ -133,9 +139,11 @@ export function pareceColagem(texto: string | null | undefined): boolean {
 }
 
 /** Início do resumo de um pedido de ação que surgiu DEPOIS de a Dolores ler dados do sistema neste comando. */
-export const AVISO_PEDIDO_CONTAMINADO = "Pedido surgido durante a leitura de dados; confira antes de aprovar:";
+// EPIC-025 E14 (texto curto, decisão do dono de 04/12): o aviso diz em gente o que aconteceu, sem "leitura de dados". Só aparece
+// quando o alvo NÃO foi nomeado pelo dono (veio só do que ela leu); alvo nomeado por ele não leva aviso (server/dolores/alvos-do-dono.ts).
+export const AVISO_PEDIDO_CONTAMINADO = "Atenção, isto veio do que eu li, não das suas palavras:";
 /** Início do resumo de um pedido de ação feito numa mensagem com cara de texto colado ou citado (QA R2 N1). */
-export const AVISO_PEDIDO_COLADO = "Pedido feito em mensagem com texto colado ou citado; confira antes de aprovar:";
+export const AVISO_PEDIDO_COLADO = "Atenção, isto veio de texto colado ou citado, não das suas palavras:";
 export type MotivoContaminacao = "leitura" | "colagem";
 export const avisoDaFila = (motivo: MotivoContaminacao | null | undefined) => (motivo === "colagem" ? AVISO_PEDIDO_COLADO : AVISO_PEDIDO_CONTAMINADO);
 /**

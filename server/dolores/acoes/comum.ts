@@ -62,6 +62,12 @@ export type ContextoAcao = {
    * conferir que o texto livre gravado (motivo "outro", descrição, município) saiu das palavras dele. Ausente → as ações fiscais recusam.
    */
   pedidoFiscal?: { texto: string } | null;
+  /**
+   * EPIC-025 E14 (edições com o "pode" do dono) — só quando a mensagem direta do DONO pede uma mudança, por código (cerebro.ts): as
+   * PALAVRAS que ele digitou nesta conversa (a mensagem atual e as anteriores dele, sem colagem, sem anexo, não encaminhadas), para
+   * conferir que os valores novos (data, responsável, texto) saíram delas. Ausente → as ações de edição recusam.
+   */
+  pedidoDeEdicao?: { textos: string[] } | null;
 };
 
 /** O pedido não pode ser feito (cliente não existe, nada pendente…): recusa explicada, auditada como "recusada". */
