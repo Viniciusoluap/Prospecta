@@ -34,7 +34,10 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   Pendências registradas na story: N-2 (pago_em antigo entre 21h e 24h aparece no dia seguinte — corrigir dados é decisão
   do dono), N-4 (vencimento Asaas "amanhã" em UTC), N-6, N-7; DH-10 foi para a S-4; S4 (cron MCMV às 05h) é horário, não fuso.
   Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
-- S-4 (telas C2–C9 + DH-10): em implementação pelo @dev na branch local `wip-s4` (worktree no scratchpad, sem push).
+- S-3 na Vercel: READY (dpl_GfMbzAL9PE2AmSeYSokQ7EXKAcQn), sem erro de execução nas 2 h seguintes.
+- S-4 (telas C2–C9 + DH-10): implementada pelo @dev em `wip-s4` (worktree no scratchpad); `main` mesclada (d537503e, conflitos de datas resolvidos mantendo o conversor da S-3 e o `null` da S-4; tsc 0 erros); portão de QA em andamento.
+  Migração aditiva `drizzle/0179_leads_fgts_interesse.sql` deve ser aplicada no Neon ANTES do deploy (as consultas de leads passam a ler as colunas novas).
+- S-5 (A5–A9): em implementação pelo @dev em `wip-s5`.
 - S-5 a S-7.
 
 ## Testes
@@ -42,6 +45,5 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- Conferir a publicação da S-3 na Vercel (809f4d81) e erros de execução.
 - S-4: receber o relatório do @dev (`wip-s4`), portão de QA, merge na branch de trabalho, PR, Codex, merge, Vercel.
   A S-4 tem migração ADITIVA (colunas FGTS/Interesse do lead): aplicar no Neon antes/junto do merge.
