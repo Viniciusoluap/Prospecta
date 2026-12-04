@@ -23,8 +23,12 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 - S-2 na branch de trabalho (recomeçada da `main`): 0178 + lista de medições + E1 + teste PGlite das medições + story
   `S-2-medicoes-e-classificacao.md`.
 
+- S-2 PUBLICADA: QA PASS (observações O2/O3 aplicadas; O4/O5 já existiam, ficam para story futura); PR #359 com revisão
+  do Codex "Completed" sem achados, prévia da Vercel READY; mesclado na `main` (36b096a0).
+
 ## Pendências
-- S-2: portão de QA (em andamento, veredito em scratchpad `qa-s2.md`), PR, revisão do Codex "Completed", merge, Vercel.
+- Autorização do dono para reprocessar a fila da classificação da Dolores (195 `a_classificar`, 19 `erro`): gasta créditos.
+- S-3 (datas e horas): em implementação pelo @dev na branch local `wip-s3` (worktree no scratchpad, sem push).
   Depois do merge: a fila parada (195 `a_classificar`, 19 `erro`) só é reprocessada COM AUTORIZAÇÃO DO DONO (gasta créditos).
 - S-3 a S-7.
 
@@ -33,5 +37,5 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  (c) pendentes em produção: login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- Ler o veredito do QA da S-2; corrigir achados; abrir o PR da S-2; esperar o Codex "Completed"; mesclar; conferir a Vercel.
-  Depois, pedir ao dono autorização para reprocessar a fila da classificação (gasta créditos) e seguir para a S-3 (datas).
+- Receber o relatório do @dev da S-3 (`wip-s3`), passar pelo portão de QA, trazer os commits para a branch de trabalho,
+  abrir o PR, esperar o Codex "Completed", mesclar e conferir a Vercel. Depois, S-4 (Pacote C).

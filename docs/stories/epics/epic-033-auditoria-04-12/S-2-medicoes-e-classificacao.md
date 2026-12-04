@@ -1,6 +1,6 @@
 # S-2 — Medições da obra e classificação de documentos da Dolores (EPIC-033)
 
-**Status:** InReview
+**Status:** Done (PR #359, 04/12)
 **Origem:** auditoria de 04/12 — C1 (PRD-01/TELA-05) e E1.
 
 ## Contexto
