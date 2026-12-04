@@ -11,6 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { adminProcedure, router } from "./_core/trpc.js";
 import { REGIMES_TRIBUTARIOS, regimeAConfirmar } from "../shared/fiscal/regimes.js";
 import { getDb } from "./db.js";
+import { anoMesImperatriz, dataSemFusoParaGravar, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
 
 let schemaInitialization: Promise<void> | undefined;
 
@@ -153,7 +154,8 @@ export const taxRouter = router({
     .query(async ({ input }) => {
       await ensureTaxSchema();
       const database = getDb();
-      const from = input?.from ?? new Date(new Date().getFullYear(), 0, 1);
+      // EPIC-033 S-3 (suspeito S1): 1º de janeiro de Imperatriz, não 00:00 UTC (21h de 31/12 no fuso local).
+      const from = input?.from ?? inicioDoAnoImperatriz(anoMesImperatriz().ano);
       const to = input?.to ?? new Date();
       const { movements, lancamentosBpo } = await linhasDaReceitaRealizada(database, from, to);
       // EPIC-029 S-2: filtro "Empresa" (multi-CNPJ) — perfil vigente daquele CNPJ; sem filtro, o ativo mais recente.
@@ -203,7 +205,8 @@ export const taxRouter = router({
           ? "Estimativa indisponível por empresa (a receita do BPO não indica a empresa)."
           : null;
       const overdue = obligations.filter(
-        item => item.status === "pending" && new Date(item.dueDate) < new Date()
+        // EPIC-033 S-3 (B5): vencida só a partir do dia seguinte ao vencimento (dia de Imperatriz), não às 21h da véspera.
+        item => item.status === "pending" && prazoVencido(item.dueDate)
       );
       const suggestions: string[] = [];
       if (!profile)
@@ -359,6 +362,8 @@ export const taxRouter = router({
           .insert(taxObligations)
           .values({
             ...input,
+            // EPIC-033 S-3 (B5): vencimento é data só dia — meio-dia UTC (o formulário mandava meia-noite UTC).
+            dueDate: dataSemFusoParaGravar(input.dueDate) ?? input.dueDate,
             estimatedAmount: input.estimatedAmount.toString(),
             notes: input.notes || null,
           })

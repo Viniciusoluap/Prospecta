@@ -248,3 +248,17 @@ describe("S-6 — gerador e emissor: a empresa da conta escolhe o emissor; a fil
     expect(lista.find(e => e.cnpj === EFFICAZ_FILIAL)).toMatchObject({ razaoSocial: "Efficaz", regime: "simples_nacional" });
   });
 });
+
+// EPIC-033 S-3 (B5) — a obrigação tributária vence no DIA do vencimento (data só dia), não às 21h da véspera.
+describe("EPIC-033 S-3 B5 — vencimento da obrigação tributária", () => {
+  it("grava ao meio-dia UTC e só conta como vencida no dia seguinte (também a gravada à meia-noite UTC)", async () => {
+    const criada = await admin().tax.obligations.create({ name: "DAS fictício", competency: "2026-10", dueDate: new Date("2026-11-20T00:00:00Z"), estimatedAmount: 10 });
+    expect(new Date(criada.dueDate).toISOString()).toBe("2026-11-20T12:00:00.000Z");
+    await pg.exec(`INSERT INTO tax_obligations (name, competency, due_date, estimated_amount, status) VALUES ('DAS antigo', '2026-10', '2026-11-20 00:00', 10, 'pending')`);
+    expect((await admin().tax.overview()).overdue).toBe(0); // 12h do dia 20 em Imperatriz
+    vi.setSystemTime(new Date("2026-11-21T00:30:00Z")); // 21h30 do dia 20
+    expect((await admin().tax.overview()).overdue).toBe(0);
+    vi.setSystemTime(new Date("2026-11-21T11:00:00Z")); // 08h do dia 21
+    expect((await admin().tax.overview()).overdue).toBe(2);
+  });
+});
