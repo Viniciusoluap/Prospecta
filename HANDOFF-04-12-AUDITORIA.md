@@ -43,15 +43,24 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 - Fila da classificação da Dolores: o dono AUTORIZOU reprocessar (04/12). Estado: 210 `a_classificar` + 21 `erro` (tentativas 1),
   teto de 30/dia. Hoje só o botão da tela (3 por clique) e o webhook disparam a classificação; fazer o cron das rondas esvaziar
   a fila sozinho, dentro do teto e das travas (próxima etapa, junto da S-6).
-- S-5 (A5–A9): implementada em `wip-s5` (main mesclada, 2130f4a4); portão de QA em andamento. `WHATSAPP_WEBHOOK_SECRET` não
-  existe na Vercel: a rota Meta direta `/api/whatsapp/webhook` passará a recusar tudo (QA confere se é legado sem uso).
-- S-6a (fila da Dolores pelos crons): @dev em `wip-s6a`.
-- S-5 a S-7.
+- S-5 PUBLICADA: PR #363 mesclado (0628cb85). QA CONCERNS não bloqueante (corrigidos no portão: object-src só em observação
+  para não quebrar a prévia de PDF; JWT_SECRET sem trim; testes de permissão do painel). Codex sem achados; prévia READY;
+  produção dpl_9mS5hPpQh7LVvWeNYbLC64tSdhcm READY, sem erro de execução. Efeitos para o dono: todos aceitam o termo no próximo
+  acesso (emergência: `CONSENTIMENTO_PEDIR_NO_LOGIN=0`); colaborador perde o Painel gerencial até o admin marcar o módulo;
+  `/api/whatsapp/webhook` (Meta direta, legado sem uso) passa a recusar tudo — nada a fazer.
+- S-5b (termo também nas rotas REST com sessão — preocupação média do QA da S-5): @dev em `wip-s5b`
+  (worktree scratchpad/wt-s5b).
+- S-6a (fila da Dolores pelos crons): implementada em `wip-s6a` (00971718, worktree scratchpad/wt-s6a); portão de QA em
+  andamento. Fila na produção em 04/12: 211 `a_classificar` + 21 `erro`, 14 grupos, mais antigo 22/11 (todos dentro dos 30 dias
+  de retenção; vencem a partir de 22/12). Vazão estimada 20–26/dia (manhã + tarde) → ~9–10 dias.
+- Depois: S-6 (E2–E5 + D1) e S-7.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- S-4: receber o relatório do @dev (`wip-s4`), portão de QA, merge na branch de trabalho, PR, Codex, merge, Vercel.
-  A S-4 tem migração ADITIVA (colunas FGTS/Interesse do lead): aplicar no Neon antes/junto do merge.
+- S-6a: relatório do QA → juntar `wip-s6a` na branch de trabalho (conflito provável só no EPIC.md), PR, Codex, merge, Vercel;
+  depois conferir no Neon que a contagem `a_classificar`/`erro` de `dolores_grupo_mensagens` cai a cada hora.
+- S-5b: relatório do @dev → QA → mesmo fluxo.
+- S-6 (E2–E5 + D1) e S-7 (revarredura e tabela final).

@@ -6,6 +6,7 @@ import { getDb, getUserById } from "../db.js";
 import { sessaoAindaValida } from "../../shared/session.js";
 import { readPrivateDocument } from "../drive-documents.js";
 import { lerFotoImovel } from "../imovel-fotos.js";
+import { termoDaRotaRest } from "../consentimento-rest.js";
 
 // Pedido de 15/10: fotos de imóveis guardadas no Google Drive (ou no banco
 // enquanto o Drive estiver fora). Imóvel aprovado: foto pública (site/portais).
@@ -35,6 +36,9 @@ router.get("/imovel-foto/:id", async (req: Request, res: Response) => {
       const u = await usuarioDaSessao(req);
       const pode = u && (u.role === "admin" || u.role === "colaborador" || u.id === imovel?.criador);
       if (!pode) return res.status(404).json({ error: "Foto não encontrada" });
+      // EPIC-033 S-5b: foto não pública só sai para quem aceitou o termo (a foto aprovada continua pública).
+      const termo = await termoDaRotaRest(u, "rest:imovel-foto");
+      if (!termo.ok) return res.status(termo.status).json(termo.corpo);
     }
     const corpo = foto.bytes ?? (foto.driveFileId ? await readPrivateDocument(foto.driveFileId) : null);
     if (!corpo) return res.status(404).json({ error: "Foto não encontrada" });
