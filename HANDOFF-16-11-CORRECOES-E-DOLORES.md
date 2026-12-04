@@ -1080,5 +1080,11 @@ Ramo `feat-dolores-e14-direta` (worktree `/home/user/Prospecta-e14`), commits lo
   c5-tarefa-demorada 270/270; `npx tsc --noEmit` limpo. Testes antigos ajustados só ao texto novo (aviso, "Feito:", resumo da tarefa,
   mapa de níveis/contaminação com as funções novas — o mapa de `correcoes-e3` já estava sem `trocar_telefone_cliente` na main).
   (b) manuais: nenhum. (c) produção: repetir o roteiro do print no WhatsApp do dono depois de aplicar a 0182.
+- **Portão de QA/segurança (04/12): CONCERNS, sem achado importante aberto.** Corrigidos com teste (`270ba060`, `e14-qa-seg` 5/5):
+  nome digitado que bate com mais de um cadastro (ou vocativo da equipe) não tira mais o aviso; obra só conta como nomeada com 2+ palavras
+  do título sem empate (ou cliente único da obra); continuação só para mensagem curta (até 12 palavras) e sem interrogação.
+  Codex do PR #372 (`ca586b80`): desfazer o responsável antigo sem id, "cancela" abre as ações, linha travada (FOR UPDATE) na gravação.
+  Pendente do DONO (médio): `dolores_edicoes` guarda em claro e-mail/observações anterior e novo (para desfazer). Médios/baixos sem
+  bloquear: palavras do dono valem pela janela inteira; valores fechados não conferidos contra as palavras; desfazer um desfazer refaz.
 - **Próximo passo:** portão de QA (@qa) e de segurança sobre o ramo; push (@devops), PR, revisão do Codex "Completed"; aplicar a 0182 no
   Neon e publicar.
