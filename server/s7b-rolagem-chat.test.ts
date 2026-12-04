@@ -43,6 +43,7 @@ describe("S-7b — rolagem do chat", () => {
       expect(tela).toContain("useRolarChatAoFim(chat.mensagens");
       expect(tela).toMatch(/ref=\{rolagemChat\.ref\} onScroll=\{rolagemChat\.aoRolar\}/);
       expect(tela).toContain("rolagemChat.forcarFim()");
+      expect(tela).toContain("rolagemChat.cancelarFim()");
     }
   });
 });

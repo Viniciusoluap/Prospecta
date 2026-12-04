@@ -63,7 +63,7 @@ export function AdminPortalLeadPanel({ leadId, defaultEmail }: { leadId: number;
     onError: e => toast.error(e.message),
   });
   const assinatura = trpc.juridico.setStatus.useMutation({ onSuccess: async () => { toast.success("Assinatura solicitada"); await recarregar(); }, onError: e => toast.error(e.message) });
-  const send = trpc.portal.admin.sendMessage.useMutation({ onSuccess: () => { setMessage(""); overview.refetch(); }, onError: e => toast.error(e.message) });
+  const send = trpc.portal.admin.sendMessage.useMutation({ onSuccess: () => { setMessage(""); overview.refetch(); }, onError: e => { rolagemChat.cancelarFim(); toast.error(e.message); } });
 
   // EPIC-033 S-4 (C2): o chat mostra a página mais recente; "Carregar anteriores" busca as mais antigas.
   const chat = useChatComAnteriores({

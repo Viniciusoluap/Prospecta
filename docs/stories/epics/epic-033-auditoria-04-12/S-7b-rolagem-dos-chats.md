@@ -59,3 +59,5 @@ sem mudança no servidor).
   navegador; em navegador sem `overflow-anchor` (Safari antigo) o texto desce ~1 linha. Comportamento anterior à story.
 
 **Pendente em produção:** abrir o chat do portal e o da ficha de um lead com mais de 100 mensagens.
+
+- 04/12/2026 @dev: observação 1 do QA corrigida (envio que falha desliga o `forcarFim` com `cancelarFim`).

@@ -168,7 +168,7 @@ export default function Portal() {
       setText("");
       messages.refetch();
     },
-    onError: e => toast.error(e.message || "Não foi possível enviar a mensagem. Tente de novo."),
+    onError: e => { rolagemChat.cancelarFim(); toast.error(e.message || "Não foi possível enviar a mensagem. Tente de novo."); },
   });
   const [enviando, setEnviando] = useState(false);
   const nav = useMemo(() => {

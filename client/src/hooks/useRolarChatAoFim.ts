@@ -55,5 +55,7 @@ export function useRolarChatAoFim<T extends { id: number }>(mensagens: T[], chav
   }, [el]);
   /** Chamar ao enviar: a próxima mensagem que chegar no fim leva a caixa até ela. */
   const forcarFim = useCallback(() => { forcar.current = true; }, []);
-  return { ref: setEl, aoRolar, forcarFim };
+  /** Chamar se o envio falhar: nada novo vai chegar por causa dele. */
+  const cancelarFim = useCallback(() => { forcar.current = false; }, []);
+  return { ref: setEl, aoRolar, forcarFim, cancelarFim };
 }
