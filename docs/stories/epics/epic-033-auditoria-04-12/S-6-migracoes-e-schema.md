@@ -1,6 +1,6 @@
 # S-6 — Migrações e schema: banco recriável só com o repositório e conferência automática (E2, D1)
 
-**Status:** InReview · Epic: EPIC-033 · Branch de trabalho: `wip-s6` (worktree local; sem push)
+**Status:** Done (QA PASS) · Epic: EPIC-033 · Branch de trabalho: `wip-s6` (worktree local; sem push)
 **Origem:** `PROMPT.md`, Pacote D (D1) e Pacote E (E2); relatórios `06-teste-em-tela.md` (TELA-14) e
 `05-producao-erros-dados.md` (PRD-03, PRD-11).
 **Regra do dono aplicada:** CLAUDE.md › "EPIC-033", item 1 (só migração ADITIVA; nada que mude dado na produção).
@@ -177,3 +177,12 @@ Testes (automáticos): `npx tsc --noEmit -p .` → 0 erros; `TZ=UTC npx vitest r
 `npm run db:push` → só a mensagem de desativado, saída 1.
 Pendente de validação em produção (sessão principal): comparar o `information_schema` do Neon com a lista esperada
 (201 tabelas, 2417 colunas), aplicar a 0180 e só então `--registrar-existentes 0180_controle_migracoes.sql`.
+
+## Produção (04/12, sessão principal)
+- Conferência do schema contra a produção (só leitura, `information_schema`): as 201 tabelas e 2.417 colunas do schema Drizzle
+  existem. Só na produção (informativo, acesso por SQL cru): colunas `data`/`conteudo`/`content` de arquivos, `reserva_*` de
+  `dolores_avisos_envios`, `funcao` de `dolores_consumo`, `nome_remetente` de `dolores_grupo_mensagens` e 13 colunas de
+  renomeação no Drive em `project_documents`.
+- 0177_dolores_contatos_novos e 0178_engineer_profile_full_name conferidas como aplicadas.
+- 0180 aplicada (tabela `prospecta_migracoes` vazia). O registro das existentes ("registrada") é feito logo depois do merge,
+  para que o sha256 seja o dos arquivos finais da `main`.
