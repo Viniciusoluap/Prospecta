@@ -232,6 +232,29 @@ const CAMPOS_BASE_PCI: CampoPci[] = [
 ];
 
 /**
+ * EPIC-030 S-6 (relato do dono de 04/12/2026): linhas que as macros do modelo oficial mostram/ocultam conforme as respostas
+ * (`Mod_Fabrícia`: AddDATec, AddEspecOutros, AddFabric, AddAlertaEPS, AddAlertaCIHAR, AddAlertaInovador, AddSolEsgoto,
+ * AddAlertaPrazo; intervalos dos nomes definidos do modelo). O iPad e o Google Planilhas não rodam macro: o .xls gerado já sai
+ * com cada linha como a macro deixaria, e o PDF (desenhado da planilha) omite as ocultas. Comparações exatas, como no VBA.
+ */
+export const LINHAS_DA_MACRO_PCI: readonly { nome: string; de: number; ate: number; visivel: (f: Record<string, ValorCampoPci>) => boolean }[] = [
+  { nome: "Espec_DATec", de: 76, ate: 78, visivel: (f) => f.sistemaConstrutivo === SISTEMA_INOVADOR_PCI },
+  { nome: "Espec_outros", de: 79, ate: 79, visivel: (f) => f.sistemaConstrutivo === SISTEMA_OUTROS_PCI },
+  { nome: "fabricante", de: 82, ate: 83, visivel: (f) => f.usoEps === "Sim" },
+  { nome: "cihar", de: 90, ate: 90, visivel: (f) => f.tipoFormas === "EPS" },
+  { nome: "Alerta_EPS", de: 91, ate: 91, visivel: (f) => f.usoEps === "Sim" },
+  { nome: "Alerta_Inov", de: 92, ate: 92, visivel: (f) => f.formasPermanecem === "Sim" },
+  // `If Range("Sol_esgoto") <> "Rede de Esgoto" Then … Hidden = False` — vazio também mostra.
+  { nome: "Trat_esgoto", de: 109, ate: 112, visivel: (f) => f.esgoto !== ESGOTO_REDE_PCI },
+  // `If Range("ATENÇÃO") = "" Then … Hidden = True` (Z161 = alerta de prazo do modelo).
+  { nome: "Just_Prazo", de: 162, ate: 163, visivel: (f) => alertaPrazoPci(f) !== null },
+];
+
+/** EPIC-030 S-6: aba que a macro mostra só com "Optante pelo Selo Casa Azul" = "Sim" (`Planilha2.Worksheet_Change`). */
+export const ABA_SELO_CASA_AZUL_PCI = "Selo Casa Azul - Unid.Isolada";
+export const seloCasaAzulVisivelPci = (f: Record<string, ValorCampoPci>) => f.seloCasaAzul === "Sim";
+
+/**
  * EPIC-024 S-09: lista de PERMISSÃO dos campos que um modelo de preenchimento leva de uma obra
  * para outra — só o técnico do projeto padrão (memorial, sistema construtivo, áreas da casa,
  * executor/BDI e prazo). Ficam de fora, sempre: proponente, RTP/RTE, endereço, bairro, CEP,
@@ -561,7 +584,10 @@ export function coordenadaPciParaCelula(texto: string, eixo: "lat" | "lng"): { n
 // ─── pré-preenchimento ───────────────────────────────────────────────────────
 
 export interface EngenheiroPci {
+  /** EPIC-030 S-6: nome completo do perfil quando preenchido; senão o nome do usuário. */
   nome: string | null;
+  /** EPIC-030 S-6: false = o perfil ativo está sem "Nome completo" (vai o nome do usuário e a tela avisa). */
+  nomeCompletoCadastrado?: boolean;
   email: string | null;
   telefone: string | null;
   crea: string | null;
@@ -1212,7 +1238,13 @@ function sugestoesEngenheiroPci(papel: "rtp" | "rte", e: EngenheiroDaObraPci): S
   return ([
     [`${papel}EngenheiroId`, e.id], [`${papel}Nome`, e.dados.nome], [`${papel}Cpf`, e.dados.cpf ?? null], [`${papel}Email`, e.dados.email],
     [`${papel}Registro`, e.dados.crea], [`${papel}Uf`, e.dados.creaUf], [`${papel}Ddd`, tel.ddd], [`${papel}Telefone`, tel.numero],
-  ] as const).map(([chave, valor]) => ({ chave, valor, fonte: chave.endsWith("EngenheiroId") ? e.fonte : fonte, origem }));
+  ] as const).map(([chave, valor]) => ({
+    chave, valor, origem,
+    fonte: chave.endsWith("EngenheiroId") ? e.fonte
+      // EPIC-030 S-6: perfil sem "Nome completo" → vai o nome de login, e o relatório diz.
+      : chave.endsWith("Nome") && e.dados.nomeCompletoCadastrado === false ? `${fonte} (perfil sem nome completo: usado o nome de login — complete em Configurações › Usuários)`
+      : fonte,
+  }));
 }
 
 type FonteEsperadaPci = "cliente" | "obra" | "coordenadas" | "rtp" | "rte" | "pci";
@@ -1372,6 +1404,7 @@ export function camposTrocadosPorEngenheiroPci(form: FormularioPci, papel: "rtp"
 /** O que falta no perfil do engenheiro para a PCI (a tela avisa; nada é inventado). */
 export function faltasPerfilEngenheiroPci(eng: EngenheiroPci): string[] {
   const f: string[] = [];
+  if (eng.nomeCompletoCadastrado === false) f.push("nome completo");
   if (!eng.cpf) f.push("CPF");
   if (!eng.crea) f.push("CREA");
   if (!eng.creaUf) f.push("UF do CREA");
@@ -1831,6 +1864,17 @@ export function analisarCronogramaPci(form: FormularioPci): AnaliseCronogramaPci
     anterior = v;
     anteriorEtapa = k;
   }
+  // EPIC-030 S-6: com pré-executado, a última etapa com avanço bem menor que o das anteriores é o sinal de que o restante foi
+  // dividido como se não houvesse pré-executado (ex.: 8 → 25, 42, 59, 76, 93, 100). Mostra a distribuição certa.
+  if (etapa0 > 0 && n >= 2 && incrementais.every((v) => v !== null && v >= 0) && erros.every((e) => e.tipo !== "valor")) {
+    const incs = incrementais as number[];
+    const ultimoInc = incs[n - 1];
+    const media = incs.slice(0, n - 1).reduce((a, b) => a + b, 0) / (n - 1);
+    if (ultimoInc > 0 && ultimoInc < media / 2) {
+      const sugestao = sugerirCronogramaPci(n, etapa0, valorImovel);
+      avisos.push({ etapa: n, mensagem: `Etapa ${n}: avanço de ${pct(ultimoInc)} na última etapa, bem menor que a média das anteriores (${pct(duasCasasPci(media))}): parece que o pré-executado (${pct(etapa0)}) não foi descontado. Para distribuir o restante igualmente: ${sugestao.map((v) => pct(v)).join(" · ")} (botão "Dados automáticos").` });
+    }
+  }
   if (n >= 1) {
     const ultima = form.cronograma[n - 1] ?? null;
     if (ultima !== null && ultima >= 0 && ultima <= 100 && Math.abs(ultima - 100) > 1e-9) {
@@ -1856,6 +1900,82 @@ export function alertaPrazoPci(campos: Record<string, ValorCampoPci>): string | 
   if (lenta !== null && prazo > lenta) return `Prazo maior que as referências da CAIXA (curva lenta conclui em ${lenta} meses): informe a justificativa técnica.`;
   if (rapida !== null && prazo < rapida) return `Prazo menor que as referências da CAIXA (curva rápida conclui em ${rapida} meses): avalie o prazo ou justifique.`;
   return null;
+}
+
+// ─── sugestão do cronograma (EPIC-030 S-6, relato do dono de 04/12/2026) ─────────────────────────────────────
+//
+// "ele tem que atingir um total de 100 por cento no final e ele não tá atingindo na última medição 100 por cento por conta de um
+// pré executado". Com pré-executado P e prazo N, o que falta (100 − P) é distribuído pelas N etapas e a última fecha em 100,00.
+
+/**
+ * % ACUMULADO sugerido para as etapas 1..N (2 casas; a última é exatamente 100). Com pré-executado (P > 0) o modelo não usa as
+ * curvas (coluna AX: só o limite de avanço por etapa, BF157), então o restante 100 − P é dividido em partes iguais. Sem
+ * pré-executado, segue a curva NORMAL da CAIXA da faixa do imóvel, esticada ou encolhida para o prazo (proporcional: a etapa k
+ * recebe o valor da curva no ponto k × (etapa em que a normal chega a 100) ÷ N); sem valor do imóvel, partes iguais.
+ */
+export function sugerirCronogramaPci(prazo: number | null, preExecutado: number | null, valorImovel: number | null): number[] {
+  const n = prazo === null || !Number.isFinite(prazo) ? 0 : Math.min(MAX_ETAPAS_PCI, Math.max(0, Math.round(prazo)));
+  if (n < 1) return [];
+  const p = preExecutado !== null && Number.isFinite(preExecutado) && preExecutado > 0 ? Math.min(preExecutado, 100) : 0;
+  const curvas = p > 0 ? null : curvasPadraoPci(valorImovel);
+  const fim = curvas ? etapaCemPorCentoPci(curvas.normal) : null;
+  const fracao = (k: number): number => {
+    if (!curvas || !fim) return k / n;
+    const t = (k * fim) / n;
+    const i = Math.floor(t);
+    const a = curvas.normal[Math.min(i, curvas.normal.length - 1)] ?? 100;
+    const b = curvas.normal[Math.min(i + 1, curvas.normal.length - 1)] ?? 100;
+    return (a + (b - a) * (t - i)) / 100;
+  };
+  return Array.from({ length: n }, (_, j) => (j === n - 1 ? 100 : duasCasasPci(p + (100 - p) * fracao(j + 1))));
+}
+
+/** A sugestão para o formulário como está (prazo, pré-executado e valor do imóvel); null sem prazo. */
+export function cronogramaSugeridoPci(form: FormularioPci): number[] | null {
+  const s = sugerirCronogramaPci(numeroPci(form.campos.prazoMeses), numeroPci(form.campos.preExecutado), numeroPci(form.campos.valorImovel));
+  return s.length ? s : null;
+}
+
+function fonteCronogramaSugeridoPci(prazo: number, pre: number | null): string {
+  const p = pre !== null && pre > 0 ? pre : 0;
+  return p > 0
+    ? `Distribuição sugerida: pré-executado ${pct(p)} + o restante (${pct(duasCasasPci(100 - p))}) em ${prazo} etapa(s) iguais, terminando em 100,00%`
+    : `Distribuição sugerida pela curva normal da CAIXA em ${prazo} etapa(s), terminando em 100,00%`;
+}
+
+/**
+ * "Dados automáticos" e abertura: acrescenta a sugestão do cronograma DEPOIS das outras fontes (a PCI vinculada vence) e tira o
+ * "cronograma não encontrado". Prazo, pré-executado e valor do imóvel: os do formulário; vazios, os sugeridos pelas fontes.
+ * Cronograma já digitado e diferente vira conflito (troca só com confirmação), como os demais campos.
+ */
+export function comCronogramaSugeridoPci(form: FormularioPci, sugestoes: SugestaoPci[], ausencias: AusenciaPci[] = []): { sugestoes: SugestaoPci[]; ausencias: AusenciaPci[] } {
+  const daFonte = (chave: string) => numeroPci(sugestoes.find((x) => x.chave === chave && numeroPci(x.valor as ValorCampoPci) !== null)?.valor as ValorCampoPci);
+  const valor = (chave: string) => numeroPci(form.campos[chave]) ?? daFonte(chave);
+  const prazo = valor("prazoMeses");
+  const pre = valor("preExecutado");
+  const s = sugerirCronogramaPci(prazo, pre, valor("valorImovel"));
+  if (!s.length) return { sugestoes, ausencias };
+  return {
+    sugestoes: [...sugestoes, { chave: "cronograma", valor: s, fonte: fonteCronogramaSugeridoPci(s.length, pre), origem: "sugestao-cronograma" }],
+    ausencias: ausencias.filter((a) => a.chave !== "cronograma"),
+  };
+}
+
+/**
+ * Ao mudar prazo, pré-executado ou valor do imóvel na tela: se o cronograma estava vazio ou era a sugestão anterior (ninguém
+ * digitou), passa a ser a sugestão nova; cronograma digitado à mão nunca é trocado em silêncio.
+ */
+export function ajustarCronogramaPci(antes: FormularioPci, depois: FormularioPci): FormularioPci {
+  const mudou = ["prazoMeses", "preExecutado", "valorImovel"].some((k) => numeroPci(antes.campos[k]) !== numeroPci(depois.campos[k]));
+  if (!mudou) return depois;
+  const prazoAntes = Math.min(MAX_ETAPAS_PCI, Math.max(0, Math.round(numeroPci(antes.campos.prazoMeses) ?? 0)));
+  const atual = antes.cronograma.slice(0, prazoAntes);
+  const vazioAntes = atual.every((v) => v === null || v === undefined);
+  const sugestaoAntes = cronogramaSugeridoPci(antes) ?? [];
+  const eraSugestao = atual.length === sugestaoAntes.length && atual.every((v, i) => v !== null && Math.abs(v - sugestaoAntes[i]) < 1e-9);
+  if (!vazioAntes && !eraSugestao) return depois;
+  const nova = cronogramaSugeridoPci(depois);
+  return nova ? { ...depois, cronograma: nova } : depois;
 }
 
 /** Limite de BDI do modelo (AN141): Construtora 18; Profissional Autônomo 6; sem executor → null. */
@@ -1898,6 +2018,12 @@ export function pendenciasPci(form: FormularioPci): string[] {
   for (const a of cron.avisos) p.push(a.mensagem);
   const alerta = alertaPrazoPci(form.campos);
   if (alerta && vazio(form.campos.justificativaPrazoTexto)) p.push(alerta);
+  // EPIC-030 S-6: campo que a macro mostra (ex.: perguntas da NBR 17076 quando o esgoto não é rede) e ficou vazio aparece em
+  // branco na planilha da CAIXA. A justificativa de prazo já tem o aviso acima.
+  for (const campo of CAMPOS_PCI) {
+    if (!campo.visivel || campo.secao === "cronograma" || !campo.visivel(form.campos) || !vazio(form.campos[campo.id])) continue;
+    p.push(`${campo.rotulo} (${campo.celula}) não preenchido: a planilha mostra essa linha.`);
+  }
   if (vazio(form.campos.executor)) p.push("Executor da obra não informado (define o limite do BDI).");
   const limite = limiteBdiPci(form.campos.executor);
   const bdi = numeroPci(form.campos.bdi);

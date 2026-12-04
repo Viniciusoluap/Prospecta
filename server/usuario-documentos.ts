@@ -74,7 +74,10 @@ export async function listarEngenheiros(opcoes: { apenasEngenheiros?: boolean } 
 /** Dados de UM engenheiro para preencher RTP/RTE da PCI (EPIC-024 S-09). */
 export type EngenheiroParaPci = {
   id: number;
+  /** EPIC-030 S-6: nome completo do perfil (ativo) quando preenchido; senão o nome do usuário. */
   nome: string | null;
+  /** false = o perfil ativo está sem nome completo (o gerador avisa); undefined = sem perfil ativo. */
+  nomeCompletoCadastrado?: boolean;
   email: string | null;
   telefone: string | null;
   crea: string | null;
@@ -94,7 +97,7 @@ export type EngenheiroParaPci = {
 export async function dadosEngenheiroParaPci(userId: number): Promise<EngenheiroParaPci | null> {
   const [l] = await getDb().select({
     id: users.id, name: users.name, email: users.email, phone: users.phone,
-    perfilAtivo: engineerProfiles.active, perfilFone: engineerProfiles.phone, cpf: engineerProfiles.cpf,
+    perfilAtivo: engineerProfiles.active, perfilFone: engineerProfiles.phone, cpf: engineerProfiles.cpf, nomeCompleto: engineerProfiles.fullName,
     crea: engineerProfiles.creaNumber, creaUf: engineerProfiles.creaState, perfilUsuario: engineerProfiles.userId,
   }).from(users)
     .leftJoin(engineerProfiles, eq(engineerProfiles.userId, users.id))
@@ -102,8 +105,10 @@ export async function dadosEngenheiroParaPci(userId: number): Promise<Engenheiro
     .limit(1);
   if (!l) return null;
   const ativo = l.perfilAtivo === true;
+  const nomeCompleto = ativo ? l.nomeCompleto?.trim() || null : null;
   return {
-    id: l.id, nome: l.name, email: l.email,
+    id: l.id, nome: nomeCompleto ?? l.name, email: l.email,
+    ...(ativo ? { nomeCompletoCadastrado: !!nomeCompleto } : {}),
     telefone: (ativo ? l.perfilFone : null) || l.phone || null,
     crea: ativo ? l.crea ?? null : null,
     creaUf: ativo ? l.creaUf ?? null : null,
@@ -119,6 +124,7 @@ export async function dadosEngenheiroParaPci(userId: number): Promise<Engenheiro
 export async function gravarPerfilEngenheiro(userId: number, dados: PerfilEngenheiroDados, autorId: number | null) {
   const valores = {
     ...(dados.cpf !== undefined ? { cpf: dados.cpf } : {}),
+    ...(dados.nomeCompleto !== undefined ? { fullName: dados.nomeCompleto } : {}),
     active: true, phone: dados.telefone, cep: dados.cep, street: dados.logradouro, number: dados.numero,
     complement: dados.complemento, district: dados.bairro, city: dados.cidade, state: dados.uf,
     creaNumber: dados.crea, creaState: dados.creaUf, additionalCreas: dados.creasAdicionais,
@@ -171,6 +177,7 @@ export const engenheirosRouter = router({
       engenheiro: u.role === "colaborador" && p?.active === true,
       perfil: {
         cpf: p?.cpf ?? null,
+        nomeCompleto: p?.fullName ?? null,
         telefone: p?.phone ?? u.phone ?? null, cep: p?.cep ?? null, logradouro: p?.street ?? null, numero: p?.number ?? null,
         complemento: p?.complement ?? null, bairro: p?.district ?? null, cidade: p?.city ?? null, uf: p?.state ?? null,
         crea: p?.creaNumber ?? null, creaUf: p?.creaState ?? null, creasAdicionais: lerCreasAdicionais(p?.additionalCreas),
@@ -182,6 +189,7 @@ export const engenheirosRouter = router({
   salvarPerfil: protectedProcedure.input(z.object({
     userId: z.number().int().positive(),
     cpf: z.string().max(20).nullish(),
+    nomeCompleto: z.string().max(255).nullish(),
     telefone: z.string().max(40).nullish(), cep: z.string().max(20).nullish(), logradouro: z.string().max(300).nullish(),
     numero: z.string().max(40).nullish(), complemento: z.string().max(200).nullish(), bairro: z.string().max(200).nullish(),
     cidade: z.string().max(200).nullish(), uf: z.string().max(4).nullish(), crea: z.string().max(60).nullish(), creaUf: z.string().max(4).nullish(),
