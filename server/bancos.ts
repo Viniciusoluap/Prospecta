@@ -24,6 +24,7 @@ import {
 import { saldoPorMovimentos } from "../shared/financeiro/bpo-extrato.js";
 import { classificacaoInicial, completarMovimentacoesExistentes, contextoClassificacao, gerarLancamentosDoExtrato, recalcularSaldoConta } from "./bpo-extrato.js";
 import { sincronizarCobrancasAsaas, type ResultadoCobrancas } from "./bpo-asaas.js";
+import { hojeImperatriz, somarDias } from "../shared/datas.js";
 
 export type Provedor = "manual" | "asaas" | "pluggy" | "inter";
 type Movimento = {
@@ -34,8 +35,9 @@ type Movimento = {
   asaasPaymentId?: string | null;
 };
 
-const hoje = () => new Date().toISOString().slice(0, 10);
-const diasAtras = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+// EPIC-033 S-3 (suspeito S2): o dia de Imperatriz — depois das 21h o servidor (UTC) pedia ao banco a data de amanhã.
+const hoje = () => hojeImperatriz();
+const diasAtras = (n: number) => somarDias(hojeImperatriz(), -n);
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 
 /** Lê um segredo e, se ele foi gravado em texto puro (carga inicial), já o recriptografa. */
