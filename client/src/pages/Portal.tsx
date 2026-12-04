@@ -28,6 +28,7 @@ import { PortalHeader } from "@/components/PortalHeader";
 import { baixarPartes, enviarPartes, LIMITE_DOCUMENTO } from "@/lib/documentos-partes";
 import { mutarComProgresso } from "@/lib/envio-progresso";
 import { useAuth } from "@/_core/hooks/useAuth";
+import { useChatComAnteriores } from "@/hooks/useChatComAnteriores";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -151,11 +152,18 @@ export default function Portal() {
   const [uploadChecklistId, setUploadChecklistId] = useState<number | null>(
     null
   );
+  // EPIC-033 S-4 (C2): página mais recente + "Carregar anteriores"; (C9) falha no envio aparece para o cliente.
+  const chat = useChatComAnteriores({
+    recentes: messages.data,
+    buscarAnteriores: antesDe => utils.portal.messages.fetch({ antesDe }),
+    chave: "portal",
+  });
   const send = trpc.portal.sendMessage.useMutation({
     onSuccess: () => {
       setText("");
       messages.refetch();
     },
+    onError: e => toast.error(e.message || "Não foi possível enviar a mensagem. Tente de novo."),
   });
   const [enviando, setEnviando] = useState(false);
   const nav = useMemo(() => {
@@ -702,7 +710,15 @@ export default function Portal() {
             <Card>
               <CardContent className="p-4">
                 <div className="h-[420px] overflow-y-auto space-y-3 mb-4">
-                  {messages.data?.map(message => (
+                  {chat.temAnteriores && (
+                    <div className="text-center">
+                      <Button type="button" variant="outline" size="sm" disabled={chat.carregando} onClick={() => void chat.carregarAnteriores()}>
+                        {chat.carregando ? "Carregando..." : "Carregar anteriores"}
+                      </Button>
+                      {chat.erro && <p className="mt-1 text-xs text-red-600">{chat.erro}</p>}
+                    </div>
+                  )}
+                  {chat.mensagens.map(message => (
                     <div
                       key={message.id}
                       className={`max-w-[80%] rounded-lg p-3 ${message.sender === "cliente" ? "ml-auto bg-[#1A2332] text-white" : "bg-slate-100"}`}
