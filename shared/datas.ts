@@ -113,6 +113,30 @@ export function anoMesImperatriz(agora: Date = new Date()): { ano: number; mes: 
   return { ano: Number(dia.slice(0, 4)), mes: Number(dia.slice(5, 7)) };
 }
 
+/**
+ * Limites de um período de relatório (EPIC-033 S-3, QA I-1/N-8). "AAAA-MM-DD" vale o dia INTEIRO de Imperatriz
+ * (início 00:00, fim 23:59:59.999 inclusivo); vazio → `padrao`; outro texto ISO/Date → o próprio instante.
+ * `dia` é o dia civil (AAAA-MM-DD) do limite, para os filtros por dia.
+ */
+export function limiteDoPeriodo(
+  v: string | Date | null | undefined,
+  lado: "inicio" | "fim",
+  padrao: Date,
+): { instante: Date; dia: string } {
+  if (typeof v === "string" && RE_DIA.test(v.trim()) && diaValido(v.trim())) {
+    const dia = v.trim();
+    return { instante: lado === "inicio" ? inicioDoDiaImperatriz(dia) : fimDoDiaImperatriz(dia), dia };
+  }
+  const d = v === null || v === undefined || v === "" ? padrao : instante(v);
+  if (!d) throw new Error("Data do período inválida");
+  return { instante: d, dia: diaImperatriz(d)! };
+}
+
+/** Fim padrão de período: o último instante de HOJE em Imperatriz (pago hoje ao meio-dia UTC entra já de manhã). */
+export function fimDeHojeImperatriz(agora: Date = new Date()): Date {
+  return fimDoDiaImperatriz(hojeImperatriz(agora));
+}
+
 /** Soma `n` dias corridos a um dia AAAA-MM-DD (n pode ser negativo). */
 export function somarDias(dia: string, n: number): string {
   if (!diaValido(dia)) throw new Error("Dia inválido");

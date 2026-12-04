@@ -262,3 +262,15 @@ describe("EPIC-033 S-3 B5 — vencimento da obrigação tributária", () => {
     expect((await admin().tax.overview()).overdue).toBe(2);
   });
 });
+
+// EPIC-033 S-3 (QA I-1) — "quitar"/"marcar pago" gravam o dia ao meio-dia UTC: o período padrão vai até o FIM de hoje em Imperatriz.
+describe("EPIC-033 S-3 I-1 — quitado de manhã entra na receita realizada do período padrão", () => {
+  it("às 08h de Imperatriz, o pago hoje (12:00Z) já conta; o pago amanhã não", async () => {
+    vi.setSystemTime(new Date("2026-11-20T11:00:00Z")); // 08h de 20/11
+    await pg.exec(`INSERT INTO bpo_lancamentos (tipo, descricao, valor, vencimento, pago, pago_em, competencia, a_classificar) VALUES
+      ('receita', 'Quitado hoje', '100.00', '2026-11-20 12:00', true, '2026-11-20 12:00', '2026-11', false),
+      ('receita', 'Pago amanhã', '50.00', '2026-11-21 12:00', true, '2026-11-21 12:00', '2026-11', false)`);
+    const ov = await admin().tax.overview();
+    expect(ov.revenueBpo).toBe(100);
+  });
+});

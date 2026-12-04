@@ -254,4 +254,11 @@ describe("EPIC-012 S-11 (C1) - buildComissoesExportNovas", () => {
     expect(exportado[0].data).toBe("2026-02-15");
     expect(exportado[1].data).toBe("2026-03-10");
   });
+
+  it("EPIC-033 S-3 (QA N-1): comissão antiga gravada às 00:00Z é 21h da véspera em Imperatriz — sai na véspera, como na tela", () => {
+    const [row] = buildComissoesExportNovas([
+      { brokerName: "Corretor Fictício", beneficiary: "corretor", property: "Imovel 9", amount: "100", status: "paga", dueDate: new Date("2026-02-15T00:00:00Z"), paidAt: new Date("2026-02-15T00:00:00Z") },
+    ]);
+    expect(row.data).toBe("2026-02-14");
+  });
 });

@@ -11,7 +11,7 @@ import { TRPCError } from "@trpc/server";
 import { adminProcedure, router } from "./_core/trpc.js";
 import { REGIMES_TRIBUTARIOS, regimeAConfirmar } from "../shared/fiscal/regimes.js";
 import { getDb } from "./db.js";
-import { anoMesImperatriz, dataSemFusoParaGravar, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
+import { anoMesImperatriz, dataSemFusoParaGravar, fimDeHojeImperatriz, inicioDoAnoImperatriz, prazoVencido } from "../shared/datas.js";
 
 let schemaInitialization: Promise<void> | undefined;
 
@@ -156,7 +156,8 @@ export const taxRouter = router({
       const database = getDb();
       // EPIC-033 S-3 (suspeito S1): 1º de janeiro de Imperatriz, não 00:00 UTC (21h de 31/12 no fuso local).
       const from = input?.from ?? inicioDoAnoImperatriz(anoMesImperatriz().ano);
-      const to = input?.to ?? new Date();
+      // EPIC-033 S-3 (QA I-1): até o FIM de hoje em Imperatriz — o que foi quitado hoje (meio-dia UTC) já entra de manhã.
+      const to = input?.to ?? fimDeHojeImperatriz();
       const { movements, lancamentosBpo } = await linhasDaReceitaRealizada(database, from, to);
       // EPIC-029 S-2: filtro "Empresa" (multi-CNPJ) — perfil vigente daquele CNPJ; sem filtro, o ativo mais recente.
       const cnpjFiltro = input?.cnpj ? input.cnpj.toUpperCase().replace(/[^0-9A-Z]/g, "") : "";

@@ -219,6 +219,13 @@ function horaDaTarefa(v: string | Date | null | undefined): Date | null {
   }
 }
 
+/** EPIC-033 S-3 (QA N-5): vistoria/prazo da avaliação são data só dia; texto inválido é recusado (não some em silêncio). */
+function dataDaAvaliacao(v: string): Date {
+  const d = dataSemFusoParaGravar(v);
+  if (!d) throw new TRPCError({ code: "BAD_REQUEST", message: "Data da avaliação inválida" });
+  return d;
+}
+
 export const appRouter = router({
   system: systemRouter,
   paymentSettings: paymentSettingsRouter,
@@ -2403,10 +2410,10 @@ export const appRouter = router({
           areaTerreno: input.areaTerreno?.toString(),
           valorServico: input.valorServico?.toString(),
           dataVistoria: input.dataVistoria
-            ? dataSemFusoParaGravar(input.dataVistoria) ?? undefined
+            ? dataDaAvaliacao(input.dataVistoria)
             : undefined,
           prazoEntrega: input.prazoEntrega
-            ? dataSemFusoParaGravar(input.prazoEntrega) ?? undefined
+            ? dataDaAvaliacao(input.prazoEntrega)
             : undefined,
         } as any);
         await linkRecordToLead("avaliacoes", lead.id, avaliacao.id);
@@ -2487,10 +2494,10 @@ export const appRouter = router({
           valorEstimado: data.valorEstimado?.toString(),
           valorServico: data.valorServico?.toString(),
           dataVistoria: data.dataVistoria
-            ? dataSemFusoParaGravar(data.dataVistoria) ?? undefined
+            ? dataDaAvaliacao(data.dataVistoria)
             : undefined,
           prazoEntrega: data.prazoEntrega
-            ? dataSemFusoParaGravar(data.prazoEntrega) ?? undefined
+            ? dataDaAvaliacao(data.prazoEntrega)
             : undefined,
         } as any);
         // Avaliação antiga que acabou de ganhar o lead (ou ainda sem serviço):

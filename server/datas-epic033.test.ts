@@ -115,3 +115,39 @@ describe("suspeito S1 — início do mês dos relatórios em Imperatriz", async 
     expect(montarDreMensal([{ competency: null, paidAt: pagaNoite, type: "income", amount: "100" }])[0].mes).toBe("2026-11");
   });
 });
+
+describe("QA I-1/N-8 — período dos Relatórios", async () => {
+  const { periodoDoRelatorio } = await import("./relatorios-router.js");
+  const { limiteDoPeriodo } = await import("@shared/datas");
+  const OITO_DA_MANHA = new Date("2026-12-10T11:00:00Z");
+  it("padrão vai até o fim de hoje em Imperatriz: o quitado hoje (12:00Z) entra às 08h", () => {
+    const p = periodoDoRelatorio({}, OITO_DA_MANHA);
+    expect(p.to.toISOString()).toBe("2026-12-11T02:59:59.999Z");
+    expect(new Date("2026-12-10T12:00:00Z") <= p.to).toBe(true);
+    expect(p.from.toISOString()).toBe("2026-01-01T03:00:00.000Z");
+    expect(p.periodo).toEqual({ de: "2026-01-01", ate: "2026-12-10" });
+  });
+  it("dia escolhido na tela vale inteiro, inclusive o último", () => {
+    const p = periodoDoRelatorio({ from: "2026-11-01", to: "2026-11-30" }, OITO_DA_MANHA);
+    expect(p.from.toISOString()).toBe("2026-11-01T03:00:00.000Z");
+    expect(p.to.toISOString()).toBe("2026-12-01T02:59:59.999Z");
+    expect(new Date("2026-11-30T12:00:00Z") <= p.to).toBe(true);
+    expect(p.periodo).toEqual({ de: "2026-11-01", ate: "2026-11-30" });
+  });
+  it("instante ISO é respeitado; texto inválido lança erro (o router devolve BAD_REQUEST)", () => {
+    expect(limiteDoPeriodo("2026-11-30T15:00:00.000Z", "fim", OITO_DA_MANHA).instante.toISOString()).toBe("2026-11-30T15:00:00.000Z");
+    expect(() => periodoDoRelatorio({ to: "30/11/2026" }, OITO_DA_MANHA)).toThrow();
+  });
+});
+
+describe("QA N-5 — data inválida de avaliação é recusada", () => {
+  it("update com vistoria/prazo inválidos → BAD_REQUEST, sem gravar", async () => {
+    vi.spyOn(db, "getAvaliacaoById").mockResolvedValue({ id: 1, leadId: null } as never);
+    const update = vi.spyOn(db, "updateAvaliacao").mockResolvedValue(undefined as never);
+    await expect(admin().avaliacoes.update({ id: 1, prazoEntrega: "30/11/2026" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(admin().avaliacoes.update({ id: 1, dataVistoria: "lixo" } as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(update).not.toHaveBeenCalled();
+    await admin().avaliacoes.update({ id: 1, prazoEntrega: "2026-11-30" } as never);
+    expect((update.mock.calls[0][1] as { prazoEntrega: Date }).prazoEntrega.toISOString()).toBe("2026-11-30T12:00:00.000Z");
+  });
+});

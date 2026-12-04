@@ -24,7 +24,7 @@ import {
 import { saldoPorMovimentos } from "../shared/financeiro/bpo-extrato.js";
 import { classificacaoInicial, completarMovimentacoesExistentes, contextoClassificacao, gerarLancamentosDoExtrato, recalcularSaldoConta } from "./bpo-extrato.js";
 import { sincronizarCobrancasAsaas, type ResultadoCobrancas } from "./bpo-asaas.js";
-import { hojeImperatriz, somarDias } from "../shared/datas.js";
+import { diaImperatriz, hojeImperatriz, somarDias } from "../shared/datas.js";
 
 export type Provedor = "manual" | "asaas" | "pluggy" | "inter";
 type Movimento = {
@@ -145,7 +145,7 @@ export async function sincronizarConta(
     let saldo: number | null;
     let chaveAsaas: string | null = null;
     // Releitura com folga: o banco pode lançar com atraso; a chave única evita duplicar.
-    const ultima = conta.ultimaSincronizacao ? new Date(conta.ultimaSincronizacao.getTime() - 10 * 86400000).toISOString().slice(0, 10) : null;
+    const ultima = conta.ultimaSincronizacao ? somarDias(diaImperatriz(conta.ultimaSincronizacao)!, -10) : null; // EPIC-033 S-3 (QA N-3)
     const desde = [conta.dataInicial, ultima].filter(Boolean).sort().pop() ?? diasAtras(365);
     if (conta.provedor === "asaas") {
       const chave = await credencialDaConta(conta);
