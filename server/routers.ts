@@ -1,7 +1,7 @@
 import { sincronizarUnidadesCenario } from "./incorporacao-unidades-cenario.js";
 import { referenciasAtendimento, vincularAtendimento } from "../shared/incorporacao/atendimento-clientes.js";
 import { COOKIE_NAME } from "../shared/const.js";
-import { dataSemFusoParaGravar, instanteDeCampoDataHora } from "../shared/datas.js";
+import { dataSemFusoParaGravar, instanteDeCampoDataHora, vencimentoEmDiasImperatriz } from "../shared/datas.js";
 import { MAX_VERTICES_CONTORNO_APP, limparLargurasConfirmadas } from "../shared/geo/camadas-terreno.js";
 import { CAMPOS_LIMPOS_AO_TROCAR_TERRENO, contornoAoSalvarApp } from "./incorporacao-app-contorno.js";
 import { getSessionCookieOptions } from "./_core/cookies.js";
@@ -561,8 +561,8 @@ export const appRouter = router({
         });
 
         // Criar cobrança no Asaas
-        const dueDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        const dueDateStr = dueDate.toISOString().split("T")[0]; // YYYY-MM-DD
+        // EPIC-033 S-7c (N-4): vence "amanhã" no calendário de Imperatriz (AAAA-MM-DD), não em UTC.
+        const dueDateStr = vencimentoEmDiasImperatriz(1);
 
         const asaasPayment = await createAsaasPayment({
           customer: asaasCustomer.id!,
@@ -684,8 +684,8 @@ export const appRouter = router({
         });
 
         // Criar cobrança no Asaas
-        const dueDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        const dueDateStr = dueDate.toISOString().split("T")[0]; // YYYY-MM-DD
+        // EPIC-033 S-7c (N-4): vence "amanhã" no calendário de Imperatriz (AAAA-MM-DD), não em UTC.
+        const dueDateStr = vencimentoEmDiasImperatriz(1);
 
         const asaasPayment = await createAsaasPayment({
           customer: asaasCustomer.id!,
