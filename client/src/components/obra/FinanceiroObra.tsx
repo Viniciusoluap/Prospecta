@@ -185,7 +185,7 @@ const CATEGORIAS_PAGAMENTO = ["empreiteiro", "terreno", "comissao", "fornecedor"
 const ETAPA_LABEL: Record<string, string> = Object.fromEntries(SERVICOS_PROGRESSO.map((s) => [s.chave, s.nome]));
 const SEM_ETAPA = "__sem_etapa__";
 
-function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos: Movimento[]; onMudou: () => void }) {
+function Historico({ titulo, movimentos, onMudou, podeEditar = true }: { titulo: string; movimentos: Movimento[]; onMudou: () => void; podeEditar?: boolean }) {
   const [excluindo, setExcluindo] = useState<Movimento | null>(null);
   const excluir = trpc.obraFinanceiro.excluirMovimento.useMutation({
     onSuccess: () => { toast.success("Lançamento excluído."); setExcluindo(null); onMudou(); },
@@ -230,9 +230,12 @@ function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => setEditando({ mov: m, descricao: m.descricao, valor: m.valor, data: m.data, observacao: m.observacao ?? "" })}>
-                          <Pencil className="mr-2 h-4 w-4" />Editar
-                        </DropdownMenuItem>
+                        {/* Codex #362: o empreiteiro não edita lançamento (o servidor só deixa o admin); ele continua só excluindo o dele. */}
+                        {podeEditar && (
+                          <DropdownMenuItem onSelect={() => setEditando({ mov: m, descricao: m.descricao, valor: m.valor, data: m.data, observacao: m.observacao ?? "" })}>
+                            <Pencil className="mr-2 h-4 w-4" />Editar
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem className="text-red-600" onSelect={() => setExcluindo(m)}>
                           <Trash2 className="mr-2 h-4 w-4" />Excluir
                         </DropdownMenuItem>
@@ -661,7 +664,7 @@ export function CustosAba({ projectId, resumo, form, setForm, calculo, corretor,
         </CardHeader>
         <CardContent className="space-y-4">
           <NovoMovimento projectId={projectId} natureza="pagamento" rotulo="Adicionar Pagamento" onMudou={onMudou} permitirBpo={!modoEmpreiteiro} />
-          <Historico titulo="Histórico de pagamentos" movimentos={pagamentos} onMudou={onMudou} />
+          <Historico titulo="Histórico de pagamentos" movimentos={pagamentos} onMudou={onMudou} podeEditar={!modoEmpreiteiro} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Calculado label="Total Gasto na Obra" indicador={calculo.totalGasto} destaque />
             <Calculado label="Saldo Restante" indicador={calculo.saldoRestante} />

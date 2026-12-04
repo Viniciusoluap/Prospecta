@@ -69,10 +69,12 @@ export default function AdminJuridico() {
   const invalidate = async () => Promise.all([utils.juridico.list.invalidate(), utils.juridico.getById.invalidate(), utils.juridico.chats.invalidate(), utils.juridico.chatMessages.invalidate()]);
   // EPIC-033 S-4 (C9): abrir a conversa marca como lidas as mensagens do cliente (sem botão novo); o contador some da lista.
   const ultimaMarcacao = useRef<string | null>(null);
-  const marcarLido = trpc.juridico.markChatRead.useMutation({ onSuccess: () => utils.juridico.chats.invalidate(), onError: () => { ultimaMarcacao.current = null; } });
+  // Em erro o pedido fica guardado (sem nova tentativa em laço — Codex #362); trocar de conversa ou chegar mensagem nova tenta de novo.
+  const marcarLido = trpc.juridico.markChatRead.useMutation({ onSuccess: () => utils.juridico.chats.invalidate() });
+  useEffect(() => { ultimaMarcacao.current = null; }, [chatLeadId]);
   const naoLidasAbertas = chats.find(c => c.leadId === chatLeadId)?.naoLidas ?? 0;
   // Codex #362: trocar de conversa enquanto a marcação anterior ainda está em andamento não pode deixar a nova sem marcar —
-  // a condição é reavaliada quando a marcação termina; o mesmo pedido (cliente + contagem) não é repetido (salvo se falhou).
+  // a condição é reavaliada quando a marcação termina; o mesmo pedido (cliente + contagem) não é repetido.
   useEffect(() => {
     if (tab !== "chat" || !chatLeadId || marcarLido.isPending) return;
     // Sem não lidas: libera a próxima marcação (mensagem nova depois de zerar volta a ser marcada — Codex #362).
