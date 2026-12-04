@@ -59,3 +59,14 @@ describe("SLA editável (decisão do dono em 04/12)", () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe("SLA na criação (Codex #362)", () => {
+  it("\"Sem SLA\" chega como null e é gravado como null, sem cair no padrão do banco", async () => {
+    vi.spyOn(db, "getAssignableUserById").mockResolvedValue({ id: 2, name: "Colaborador Teste" } as never);
+    const criar = vi.spyOn(db, "createTask").mockResolvedValue({ id: 9 } as never);
+    await caller().tasks.create({ title: "Tarefa sem SLA", assignedTo: 2, slaHours: null });
+    expect(criar.mock.calls.at(-1)![0]).toMatchObject({ slaHours: null });
+    await caller().tasks.create({ title: "Tarefa com SLA", assignedTo: 2, slaHours: 6 });
+    expect(criar.mock.calls.at(-1)![0]).toMatchObject({ slaHours: 6 });
+  });
+});

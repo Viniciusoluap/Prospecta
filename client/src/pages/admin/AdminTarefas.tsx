@@ -288,7 +288,7 @@ export default function AdminTarefas({
                   <Button
                     onClick={() => editingId
                       ? updateMutation.mutate({ id: editingId, title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: form.dueAt || null, slaHours: form.slaHours ? Math.round(Number(form.slaHours)) : null, ...vinculoEditado() })
-                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: instanteDeCampoDataHora(form.dueAt) ?? undefined, slaHours: form.slaHours ? Math.round(Number(form.slaHours)) : undefined, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
+                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: instanteDeCampoDataHora(form.dueAt) ?? undefined, slaHours: form.slaHours ? Math.round(Number(form.slaHours)) : null, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
                     }
                     disabled={createMutation.isPending || updateMutation.isPending || form.title.trim().length < 2 || !form.assignedTo || ((form.relatedType === "lead" || form.relatedType === "obra") && form.relatedId === "none")}
                     className="w-full bg-[#C9A961] hover:bg-[#B8985A] text-[#1A2332] font-bold"

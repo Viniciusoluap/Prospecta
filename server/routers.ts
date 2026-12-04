@@ -1878,7 +1878,8 @@ export const appRouter = router({
           relatedId: z.number().optional(),
           priority: z.enum(["low", "medium", "high", "critical"]).optional(),
           status: z.enum(["pending", "in_progress", "done", "cancelled"]).optional(),
-          slaHours: z.number().int().min(1).max(720).optional(),
+          // "Sem SLA" na tela chega como null e fica gravado como null (sem cair no padrão de 24 h do banco).
+          slaHours: z.number().int().min(1).max(720).nullable().optional(),
           dueAt: z.union([z.string(), z.date()]).optional(),
         })
       )

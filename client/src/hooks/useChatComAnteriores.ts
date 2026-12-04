@@ -1,7 +1,7 @@
 // EPIC-033 S-4 (C2/C3/C4): conversa em páginas. A consulta da tela traz sempre a página MAIS RECENTE (e continua sendo
 // atualizada sozinha); "Carregar anteriores" busca a página antes da mensagem mais antiga mostrada e junta tudo, sem repetir.
 // Depois da primeira página anterior, o que chega de novo também é juntado — assim nenhuma mensagem some entre as páginas.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 type ComId = { id: number };
 export type PaginaDeMensagens<T> = { mensagens: T[]; temAnteriores: boolean };
@@ -23,7 +23,9 @@ export function useChatComAnteriores<T extends ComId>(opcoes: {
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
-  useEffect(() => { setJuntadas(null); setTemMaisAntigas(null); setErro(null); }, [chave]);
+  // Conversa atual: resposta de "Carregar anteriores" que chega depois de trocar de conversa é descartada (Codex #362).
+  const chaveAtual = useRef(chave);
+  useEffect(() => { chaveAtual.current = chave; setJuntadas(null); setTemMaisAntigas(null); setErro(null); setCarregando(false); }, [chave]);
 
   // Já com páginas anteriores na tela, o que a consulta recente traz também é guardado (a janela recente anda com as novas).
   useEffect(() => {
@@ -50,10 +52,12 @@ export function useChatComAnteriores<T extends ComId>(opcoes: {
   const carregarAnteriores = useCallback(async () => {
     const maisAntiga = mensagens[0];
     if (!maisAntiga || carregando) return;
+    const chavePedida = chave;
     setCarregando(true);
     setErro(null);
     try {
       const pagina = await buscarAnteriores(maisAntiga.id);
+      if (chaveAtual.current !== chavePedida) return;
       setJuntadas(atual => {
         const proximo = new Map(atual ?? []);
         for (const m of mensagens) proximo.set(m.id, m);
@@ -62,11 +66,12 @@ export function useChatComAnteriores<T extends ComId>(opcoes: {
       });
       setTemMaisAntigas(pagina.temAnteriores);
     } catch (e) {
+      if (chaveAtual.current !== chavePedida) return;
       setErro(e instanceof Error ? e.message : "Não consegui carregar as mensagens anteriores.");
     } finally {
-      setCarregando(false);
+      if (chaveAtual.current === chavePedida) setCarregando(false);
     }
-  }, [mensagens, carregando, buscarAnteriores]);
+  }, [mensagens, carregando, buscarAnteriores, chave]);
 
   return { mensagens, temAnteriores, carregarAnteriores, carregando, erro };
 }
