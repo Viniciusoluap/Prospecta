@@ -1,6 +1,6 @@
 # S-7c — Achados baixos da revarredura final (EPIC-033)
 
-**Status:** InReview
+**Status:** Done
 **Origem:** revarredura S-7 de 04/12 (relatórios `scratchpad/s7/tela.md` — NOVO-3 a NOVO-6 — e `scratchpad/s7/datas.md` —
 NOVO-4 a NOVO-6, N-4 e N-6), na `main` 883eb467.
 
@@ -60,5 +60,44 @@ data feitas em UTC. Nenhuma regra de negócio muda, nenhum botão novo, nenhum d
 - server/routers.ts
 - server/s7c-achados-baixos.test.ts (novo)
 
+## QA Results
+**Portão @qa (Quinn), 04/12/2026 — veredito: PASS (APPROVED).** Revisado o diff d221b370 (sobre origin/main 883eb467; HEAD
+com o merge da origin/main 607dbf2b, que não toca nos arquivos desta story).
+
+Conferências:
+- **NOVO-3 (sino):** `minhaSituacao` é pública e responde `pedir: false` sem login; o sino só monta com `isAuthenticated`,
+  então quem não precisa do termo consulta as notificações como antes. Mesma chave de cache do modal; o aceite chama
+  `utils.invalidate()` e a retirada (Meu perfil) invalida `minhaSituacao` — o sino desliga e volta corretamente. O login faz
+  `window.location.assign` (cache limpo), então não fica `pedir:false` de visitante preso no cache.
+- **NOVO-4 (BPO na ficha):** a regra do cliente equivale à do servidor (`resumoPorLead` é `adminProcedure`; `canAccessAdminProcedure`:
+  admin sempre; colaborador com `bpo`; corretor só `agenda/whatsapp` e `MODULOS_CORRETOR` não tem `bpo`; inativo nunca;
+  `active` nulo vale como ativo nos dois lados).
+- **NOVO-5 (retry):** testado também com `TRPCClientError` real (`data.code` FORBIDDEN/NOT_FOUND → não repete; INTERNAL → repete
+  até 2), teste descartável, não versionado.
+- **NOVO-6 e N-4 (Asaas):** `vencimentoEmDiasImperatriz` devolve AAAA-MM-DD (`somarDias` a partir de `hojeImperatriz`, meio-dia
+  UTC, sem horário de verão). Perto da meia-noite: 23:59 de Imperatriz (02:59Z) → hoje = dia local; 00:00 (03:00Z) → dia seguinte;
+  virada de ano coberta no teste.
+- **Datas NOVO-4/NOVO-5:** `diaImperatriz` aceita instante ou "só dia" (texto AAAA-MM-DD passa sem fuso), nulo/inválido → null
+  (filtro "criado" exclui como antes).
+- **N-6:** `instanteDeCampoDataHora` lança em data/hora inválida; o clique mostra o toast e não chama a mutação.
+
+Testes (um arquivo por vez): `s7c-achados-baixos` 8/8 em TZ=UTC e America/Fortaleza; em UTC e Fortaleza também
+`obras-filtro` 9/9, `datas` 12/12, `datas-epic033` 16/16, `dolores/datas-epic033-cobrancas` 2/2, `maquete-3d-lote` 18/18,
+`maquete-3d-lote-qa` 15/15, `maquete-3d-lote-publico` 14/14, `maquete-3d-lote-publico-qa` 7/7, `consentimento` 45/45,
+`consentimento-rest` 7/7; em UTC `projeto-incorporacao-sync` 10/10, `maquete-3d` 26/26, `maquete-3d-hibrida` 12/12,
+`maquete-3d-qa-s03-s05` 36/36, `maquete-3d-importacao` 8/8, `integracoes-anthropic` 31/31, `integracoes-modelo-por-funcao`
+22/22, `agenda-render` 3/3, `bpo-0075-db` 12/12, `sarah-responsavel-legado` 2/2. `npx tsc --noEmit -p .`: 0 erros.
+
+Observações (não bloqueiam):
+- Se `minhaSituacao` falhar (rede/banco), o sino fica sem contagem até recarregar (`retry: false`, `staleTime: Infinity`) —
+  mesma postura do modal; antes as notificações também falhariam.
+- Obra alheia (FORBIDDEN) mostra "Não foi possível carregar esta obra." (texto já existente para qualquer erro), não o texto
+  de permissão; só a demora mudou.
+- Os testes de tela são por leitura do código-fonte (sem render).
+
+[AUTO-DECISION] Conferir no navegador? → não (reason: as quatro mudanças de tela dependem de login e de dados — termo,
+módulos, obra alheia — e não há banco disponível neste ambiente; fica na validação manual já listada em "Testes").
+
 ## Change Log
 - 04/12: criada a partir dos achados baixos da revarredura S-7 e implementada (@dev). Aguardando portão @qa.
+- 04/12: portão @qa (Quinn) — PASS; sem correções de código. Status → Done.
