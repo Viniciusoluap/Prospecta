@@ -229,6 +229,24 @@ describe("E14 — segurança", () => {
     expect((await q<any>("SELECT count(*)::int n FROM dolores_edicoes"))[0].n).toBe(0);
   });
 
+  it("Codex (PR #372): tarefa antiga (só com o nome do responsável) pode ser reatribuída e DESFEITA; fora do desfazer, responsável sem id é recusado", async () => {
+    await banco.pg.exec(`INSERT INTO tasks (title, assigned_to, assigned_user_id, status, priority, created_at, updated_at)
+      VALUES ('Tarefa antiga', 'Bianca Antiga', NULL, 'pending', 'medium', '2026-01-01', '2026-01-01')`);
+    const [t] = await q<any>("SELECT id FROM tasks WHERE title = 'Tarefa antiga'");
+    const antigo = { id: null, nome: "Bianca Antiga" };
+    // o modelo não consegue gravar um responsável só com nome (sem usuário ativo)
+    await expect(emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: t.id, campo: "responsavel", anterior: antigo, novo: { id: null, nome: "Qualquer Um" } }],
+      { lote: "t1", aprovacaoId: null, mensagemId: null, funcao: "editar_tarefa", agora: SEXTA }))).rejects.toBeInstanceOf(RecusaAcao);
+    const [yann] = await q<any>("SELECT id, name FROM users WHERE \"openId\" = 'yann'");
+    await emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: t.id, campo: "responsavel", anterior: antigo, novo: { id: yann.id, nome: yann.name } }],
+      { lote: "t2", aprovacaoId: null, mensagemId: null, funcao: "editar_tarefa", agora: SEXTA }));
+    const linhas = await q<any>("SELECT id FROM dolores_edicoes WHERE lote = 't2'");
+    const { desfazerLote } = await import("./edicoes.js");
+    await emTransacaoDeEscrita(() => desfazerLote(linhas.map(l => l.id), { lote: "t3", aprovacaoId: null, mensagemId: null, agora: SEXTA }));
+    const [depois] = await q<any>(`SELECT assigned_to, assigned_user_id FROM tasks WHERE id = ${t.id}`);
+    expect(depois).toEqual({ assigned_to: "Bianca Antiga", assigned_user_id: null });
+  });
+
   it("\"confirmo\" continua obrigatório para o sério (nota fiscal, cobrança); edição é registro (\"pode\")", () => {
     for (const f of ["emitir_nota_fiscal", "cancelar_nota_fiscal", "preparar_cobranca"]) expect(nivelDoItem(f, {}), f).toBe("serio");
     for (const f of ["editar_tarefa", "editar_cliente", "editar_obra", "desfazer_alteracao"]) expect(nivelDoItem(f, {}), f).toBe("registro");
@@ -264,6 +282,9 @@ describe("E14 — regras puras", () => {
   it("intenção: \"faz um pra cada\", \"bota prazo\", \"muda\", \"desfaz\" abrem as ações; \"por favor\" sozinho não é edição", () => {
     for (const t of ["Yann, faz um pra cada cliente", "Bota prazo para todos pra segunda-feira", "muda o responsável", "desfaz", "adia para sexta"]) expect(intencaoDeAcao(t), t).toBe(true);
     for (const t of ["Bota prazo para todos pra segunda-feira", "muda o responsável", "desfaz a última", "conclui a tarefa"]) expect(intencaoDeEdicao(t), t).toBe(true);
+    // Codex (PR #372): "cancela" também abre as ações (antes a edição era reconhecida, mas as ferramentas nem eram oferecidas)
+    expect(intencaoDeAcao("cancela a tarefa do Jefferson")).toBe(true);
+    expect(intencaoDeEdicao("cancela a tarefa do Jefferson")).toBe(true);
     expect(intencaoDeEdicao("por favor, como está a Maria?")).toBe(false);
   });
 

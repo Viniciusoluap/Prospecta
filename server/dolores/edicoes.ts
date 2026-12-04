@@ -7,7 +7,7 @@
 // - cada campo gravado vira uma linha em dolores_edicoes com o valor ANTERIOR e o NOVO (o "desfazer" usa isso);
 // - na execução, o valor de hoje tem de ser o mesmo que o dono viu na pergunta ("anterior"); se alguém mexeu depois, nada é gravado;
 // - nada aqui apaga registro, mexe em usuário/permissão, credencial, integração, interruptor da Dolores ou financeiro.
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { constructionProjects, constructionStages, leads, tasks } from "../../drizzle/schema.js";
 import { doloresEdicoes } from "../../drizzle/schema-dolores-edicoes.js";
 import { campoPermitido, type EntidadeEdicao } from "../../shared/dolores/edicao.js";
@@ -31,7 +31,13 @@ const PRIO_TAREFA = ["low", "medium", "high", "critical"];
 const SIT_ETAPA = ["pending", "in_progress", "completed"];
 
 /** Valores ATUAIS (no formato da auditoria) dos campos editáveis de um registro, ou null se ele não existe (ou foi excluído). */
-export async function valoresAtuais(entidade: EntidadeEdicao, id: number, db = bancoDaLeitura()): Promise<Record<string, unknown> | null> {
+export async function valoresAtuais(entidade: EntidadeEdicao, id: number, db = bancoDaLeitura(), travar = false): Promise<Record<string, unknown> | null> {
+  // Codex (PR #372): na gravação, a linha é lida com FOR UPDATE — quem editar pela tela no meio espera a transação terminar, e a
+  // conferência do valor anterior + a gravação ficam atômicas (sem sobrescrever em silêncio uma edição feita entre as duas).
+  if (travar) {
+    const tabela = { tarefa: tasks, cliente: leads, obra: constructionProjects, etapa: constructionStages }[entidade];
+    if (tabela) await db.execute(sql`SELECT 1 FROM ${tabela} WHERE ${tabela.id} = ${id} FOR UPDATE`);
+  }
   switch (entidade) {
     case "tarefa": {
       const [t] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
@@ -78,7 +84,7 @@ const texto = (v: unknown, max: number, campo: string, vazioVira: "null" | "recu
  * O que gravar na coluna, para um campo da lista permitida — com as MESMAS validações da tela. Campo fora da lista → recusa (nunca
  * grava). Devolve o pedaço do `set` daquela tabela.
  */
-async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora: Date): Promise<Record<string, unknown>> {
+async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora: Date, desfazendo = false): Promise<Record<string, unknown>> {
   if (!campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
   const v = m.novo;
   switch (`${m.entidade}.${m.campo}`) {
@@ -86,6 +92,13 @@ async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora:
     case "tarefa.prazo": return { dueAt: data(v, "o prazo") };
     case "tarefa.responsavel": {
       const r = (v ?? {}) as { id?: unknown; nome?: unknown };
+      // Codex (PR #372): tarefa anterior à migração 0181 só tem o nome (id null). No DESFAZER (valor que veio da auditoria, nunca do
+      // modelo) o responsável antigo volta como estava; em qualquer outra edição o responsável tem de ser um usuário ativo.
+      if (desfazendo && (r.id === null || r.id === undefined)) {
+        const nome = r.nome === null || r.nome === undefined ? "" : String(r.nome).trim().slice(0, 100);
+        if (!nome) throw new RecusaAcao("Não sei quem era o responsável antes. Nada foi mudado.");
+        return { assignedTo: nome, assignedUserId: null };
+      }
       const id = Number(r.id);
       const u = Number.isSafeInteger(id) && id > 0 ? await getAssignableUserById(id, bancoDaAcao()) : undefined;
       if (!u) throw new RecusaAcao("Esse responsável não está mais ativo na equipe. Nada foi mudado.");
@@ -137,7 +150,7 @@ async function gravarColunas(entidade: EntidadeEdicao, id: number, set: Record<s
  * Aplica as mudanças de UM item aprovado (dentro da transação de escrita aberta por quem chama): confere a lista permitida, confere que
  * o valor de hoje é o que o dono viu, grava e registra cada campo em dolores_edicoes (lote = o item da fila). Tudo ou nada.
  */
-export async function aplicarMudancas(mudancas: readonly Mudanca[], c: { lote: string; aprovacaoId: number | null; mensagemId: number | null; funcao: string; agora: Date }): Promise<void> {
+export async function aplicarMudancas(mudancas: readonly Mudanca[], c: { lote: string; aprovacaoId: number | null; mensagemId: number | null; funcao: string; agora: Date; desfazendo?: boolean }): Promise<void> {
   if (!mudancas.length) throw new RecusaAcao("Não há o que mudar. Nada foi mudado.");
   const porRegistro = new Map<string, Mudanca[]>();
   for (const m of mudancas) {
@@ -147,12 +160,12 @@ export async function aplicarMudancas(mudancas: readonly Mudanca[], c: { lote: s
   }
   for (const lista of Array.from(porRegistro.values())) {
     const { entidade, registroId } = lista[0];
-    const atual = await valoresAtuais(entidade, registroId, bancoDaAcao());
+    const atual = await valoresAtuais(entidade, registroId, bancoDaAcao(), true);
     if (!atual) throw new RecusaAcao("Um dos registros não existe mais. Nada foi mudado.");
     let set: Record<string, unknown> = {};
     for (const m of lista) {
       if (!igual(atual[m.campo], m.anterior)) throw new RecusaAcao("Alguém mudou esse registro depois da pergunta; nada foi mudado. Me peça de novo.");
-      set = { ...set, ...(await colunasDoCampo(m, atual, c.agora)) };
+      set = { ...set, ...(await colunasDoCampo(m, atual, c.agora, c.desfazendo === true)) };
     }
     await gravarColunas(entidade, registroId, set, c.agora);
     await bancoDaAcao().insert(doloresEdicoes).values(lista.map(m => ({
@@ -182,7 +195,7 @@ export async function desfazerLote(linhaIds: readonly number[], c: { lote: strin
   const linhas = (await bancoDaAcao().select().from(doloresEdicoes).where(and(inArray(doloresEdicoes.id, [...linhaIds]), isNull(doloresEdicoes.desfeitaEm)))) as LinhaDaEdicao[];
   if (linhas.length !== linhaIds.length) throw new RecusaAcao("Essa alteração já foi desfeita (ou não existe mais). Nada foi mudado.");
   await aplicarMudancas(linhas.map(l => ({ entidade: l.entidade, registroId: l.registroId, campo: l.campo, anterior: l.valorNovo, novo: l.valorAnterior })),
-    { ...c, funcao: "desfazer_alteracao" });
+    { ...c, funcao: "desfazer_alteracao", desfazendo: true });
   await bancoDaAcao().update(doloresEdicoes).set({ desfeitaEm: c.agora, desfeitaPorAprovacaoId: c.aprovacaoId }).where(inArray(doloresEdicoes.id, linhas.map(l => l.id)));
   return linhas.length;
 }

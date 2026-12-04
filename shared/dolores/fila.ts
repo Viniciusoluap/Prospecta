@@ -74,6 +74,8 @@ const VERBOS_DE_ACAO = new RegExp([
   "fa(?:z|ca|cam)", "bot(?:a|e|ar|em)", "po(?:e|nha|nham)", "mud(?:a|e|ar|em)", "alter\\w*", "edit\\w*", "atualiz\\w*",
   "corrig\\w*", "corrij\\w*", "adi(?:a|e|ar|em)", "adiant(?:a|e|ar)", "desfa(?:z|ca|zer)", "conclu(?:i|a|ir)", "finaliz\\w*",
   "prorrog\\w*", "renome\\w*", "reabr\\w*", "pass(?:a|e|ar)",
+  // Codex (PR #372): "cancela a tarefa do Jefferson" é edição (situação = cancelada) — sem isto as ferramentas nem eram oferecidas.
+  "cancel\\w*",
 ].map(v => `\\b${v}\\b`).join("|"), "i");
 export function intencaoDeAcao(texto: string | null | undefined): boolean {
   // QA R2 N1: o verbo de ação só vale no trecho do DONO (antes de qualquer marca de colagem/citação) — um e-mail colado
