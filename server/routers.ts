@@ -532,6 +532,8 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
+        // EPIC-033 S-7 (revarredura, N4): como o resto dos bilhetes, só a conta de cliente compra (cria cobrança no Asaas).
+        requireRole(ctx, ["cliente"]);
         const draw = await db.getDrawById(input.drawId);
         if (!draw) {
           throw new TRPCError({
@@ -667,6 +669,8 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ input, ctx }) => {
+        // EPIC-033 S-7 (revarredura, N4): como o saldo e o extrato, só a conta de cliente compra (cria cobrança no Asaas).
+        requireRole(ctx, ["cliente"]);
         // 1 UTEF = R$ 1,00
         const totalPrice = input.amount;
         const txId = `UTEF${Date.now()}${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
@@ -1122,13 +1126,14 @@ export const appRouter = router({
       .input(
         z.object({
           userId: z.number().optional(),
-          name: z.string().min(1),
-          email: z.string().email(),
-          phone: z.string().optional(),
-          city: z.string().optional(),
-          projectType: z.string().optional(),
+          // EPIC-033 S-7 (revarredura, segurança N5): formulário público com tamanho máximo (o das colunas; mensagem 5.000).
+          name: z.string().min(1).max(255),
+          email: z.string().email().max(320),
+          phone: z.string().max(20).optional(),
+          city: z.string().max(255).optional(),
+          projectType: z.string().max(100).optional(),
           hasLot: z.enum(["yes", "no", "not_sure"]).optional(),
-          message: z.string().optional(),
+          message: z.string().max(5000).optional(),
         })
       )
       .mutation(async ({ input, ctx }) => {
@@ -1599,13 +1604,14 @@ export const appRouter = router({
     createPublic: publicProcedure
       .input(
         z.object({
-          name: z.string().min(2),
-          phone: z.string().min(8),
-          email: z.string().email().optional(),
-          city: z.string().optional(),
-          state: z.string().optional(),
-          sourceChannel: z.string(),
-          notes: z.string().optional(),
+          // EPIC-033 S-7 (revarredura, segurança N5): formulário público com tamanho máximo (o das colunas; notas 5.000).
+          name: z.string().min(2).max(255),
+          phone: z.string().min(8).max(20),
+          email: z.string().email().max(320).optional(),
+          city: z.string().max(100).optional(),
+          state: z.string().max(2).optional(),
+          sourceChannel: z.string().max(100),
+          notes: z.string().max(5000).optional(),
         })
       )
       .mutation(async ({ input, ctx }) => {
@@ -2498,18 +2504,18 @@ export const appRouter = router({
             ])
             .optional(),
           clienteNome: z.string().optional(),
-          clienteCpf: z.string().optional(),
+          clienteCpf: z.string().nullable().optional(),
           clienteTel: z.string().optional(),
-          clienteEmail: z.string().optional(),
+          clienteEmail: z.string().nullable().optional(),
           endereco: z.string().optional(),
           bairro: z.string().optional(),
           cidade: z.string().optional(),
           estado: z.string().optional(),
-          areaConstruida: z.number().optional(),
-          areaTerreno: z.number().optional(),
-          quartos: z.number().optional(),
-          banheiros: z.number().optional(),
-          vagas: z.number().optional(),
+          areaConstruida: z.number().nullable().optional(), // EPIC-033 S-7: null = apagado na tela
+          areaTerreno: z.number().nullable().optional(),
+          quartos: z.number().nullable().optional(),
+          banheiros: z.number().nullable().optional(),
+          vagas: z.number().nullable().optional(),
           caracteristicas: z.string().optional(),
           metodologia: z.string().optional(),
           valorEstimado: z.number().optional(),
@@ -2521,7 +2527,7 @@ export const appRouter = router({
           laudo: z.string().optional(),
           documentos: z.string().optional(),
           sugestaoJson: z.string().optional(),
-          valorServico: z.number().optional(),
+          valorServico: z.number().nullable().optional(),
           leadId: z.number().optional(),
         })
       )
@@ -2551,10 +2557,10 @@ export const appRouter = router({
           ...data,
           ...(lead ? avaliacaoIdentityFields(lead) : {}),
           ...(lead && vinculandoAgora ? enderecoAoVincular(lead) : {}),
-          areaConstruida: data.areaConstruida?.toString(),
-          areaTerreno: data.areaTerreno?.toString(),
+          areaConstruida: data.areaConstruida === null ? null : data.areaConstruida?.toString(),
+          areaTerreno: data.areaTerreno === null ? null : data.areaTerreno?.toString(),
           valorEstimado: data.valorEstimado?.toString(),
-          valorServico: data.valorServico?.toString(),
+          valorServico: data.valorServico === null ? null : data.valorServico?.toString(),
           dataVistoria: data.dataVistoria === null ? null : data.dataVistoria
             ? dataDaAvaliacao(data.dataVistoria)
             : undefined,

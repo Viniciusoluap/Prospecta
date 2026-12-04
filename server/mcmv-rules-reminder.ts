@@ -1,4 +1,5 @@
 import { getDashboardSetting, saveDashboardSetting } from "./db.js";
+import { erroParaLog } from "./dolores/erro-seguro.js";
 
 /**
  * Lembrete periódico por e-mail: não existe API pública oficial da Caixa/MCMV
@@ -44,7 +45,7 @@ export async function checkAndSendReminder(): Promise<void> {
       console.error("[McmvRulesReminder] Falha ao enviar lembrete; tentará novamente na próxima verificação");
     }
   } catch (error) {
-    console.error("[McmvRulesReminder] Erro ao verificar/enviar lembrete:", error);
+    console.error("[McmvRulesReminder] Erro ao verificar/enviar lembrete:", erroParaLog(error));
   }
 }
 

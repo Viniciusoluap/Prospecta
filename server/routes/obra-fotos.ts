@@ -8,6 +8,7 @@ import { sessaoAindaValida } from "../../shared/session.js";
 import { lerDataUrl, podeGerenciarFotos, podeVerFotosDaObra, validarFotoObra } from "../../shared/obra-fotos.js";
 import { canAccessAdminProcedure } from "../_core/trpc.js";
 import { copiarParaDrive } from "../drive-organizacao.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 // EPIC-020 Lote 4 (item 28) — fotos da obra gravadas no próprio banco.
 // Antes: /api/upload-photo mandava para um storage externo que nunca foi
@@ -99,7 +100,7 @@ router.post("/obras/:projectId/fotos", async (req: Request, res: Response) => {
     await copiarParaDrive("foto_obra", photoId);
     return res.json({ id: photoId, imageUrl, caption: legenda, takenAt: data.toISOString(), includeInReport: includeInReport !== false, medicaoId: progressHistoryId });
   } catch (error) {
-    console.error("[obra-fotos] envio:", error);
+    console.error("[obra-fotos] envio:", erroParaLog(error));
     return res.status(500).json({ error: "Erro ao gravar a foto. Tente novamente." });
   }
 });
@@ -130,7 +131,7 @@ router.get("/obra-foto/:photoId", async (req: Request, res: Response) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     return res.end(corpo);
   } catch (error) {
-    console.error("[obra-fotos] leitura:", error);
+    console.error("[obra-fotos] leitura:", erroParaLog(error));
     return res.status(500).json({ error: "Erro ao carregar a foto." });
   }
 });

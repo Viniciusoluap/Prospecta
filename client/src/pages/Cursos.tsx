@@ -134,7 +134,7 @@ export default function Cursos() {
                       </div>
                       <div>
                         <Label className="text-gray-300">WhatsApp *</Label>
-                        <Input value={telefone} onChange={(e) => setTelefone(e.target.value)} required
+                        <Input value={telefone} onChange={(e) => setTelefone(e.target.value)} required maxLength={20}
                           placeholder="(99) 9 9999-9999"
                           className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1" />
                       </div>

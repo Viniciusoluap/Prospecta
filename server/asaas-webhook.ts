@@ -4,6 +4,7 @@ import { settlePaymentOrder, refundPaymentOrder } from './payment-settlement.js'
 import * as db from './db.js';
 import { decryptSecret } from './_core/secret-vault.js';
 import { sincronizarPorEvento } from './bancos.js';
+import { erroParaLog } from "./dolores/erro-seguro.js";
 
 /**
  * Webhook do Asaas para receber notificações de pagamento
@@ -114,7 +115,7 @@ export async function handleAsaasWebhook(req: Request, res: Response) {
 
     res.status(200).json({ received: true });
   } catch (error) {
-    console.error('[Asaas Webhook] Error processing webhook:', error);
+    console.error('[Asaas Webhook] Error processing webhook:', erroParaLog(error));
     res.status(500).json({ error: 'Internal server error' });
   }
 }

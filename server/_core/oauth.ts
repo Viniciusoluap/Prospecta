@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import * as db from "../db.js";
 import { getSessionCookieOptions } from "./cookies.js";
 import { sdk } from "./sdk.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -46,7 +47,7 @@ export function registerOAuthRoutes(app: Express) {
 
       res.redirect(302, "/");
     } catch (error) {
-      console.error("[OAuth] Callback failed", error);
+      console.error("[OAuth] Callback failed", erroParaLog(error));
       res.status(500).json({ error: "OAuth callback failed" });
     }
   });

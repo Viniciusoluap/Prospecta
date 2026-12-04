@@ -7,6 +7,7 @@ import type { AdminModule } from "../../shared/admin-permissions.js";
 import { buscarCamadasTerreno, idsValidos, validarContorno } from "../_core/geo/camadas-terreno-busca.js";
 import { armazemCamadasBanco } from "../_core/geo/camadas-terreno-armazem.js";
 import { tokenMapbox } from "../_core/geo/mapbox-config.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 // Mapa do terreno da Incorporação (pedido de 11/11): as camadas ambientais e de
 // restrição são buscadas AQUI, no servidor (cache, timeout e espelho por fonte),
@@ -35,7 +36,7 @@ router.post("/incorporacao/camadas-terreno", async (req: Request, res: Response)
     const resposta = await buscarCamadasTerreno(contorno, idsValidos(req.body?.ids), { fetchImpl: (...a) => fetch(...a), armazem: armazemCamadasBanco }, { ignorarCache: req.body?.novamente === true });
     return res.json(resposta);
   } catch (erro) {
-    console.error("[camadas-terreno]", erro);
+    console.error("[camadas-terreno]", erroParaLog(erro));
     return res.status(500).json({ error: "Falha ao buscar as camadas." });
   }
 });

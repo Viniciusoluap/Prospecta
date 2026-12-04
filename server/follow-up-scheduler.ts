@@ -1,6 +1,7 @@
 import { getDb } from "./db.js";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { tasks, users } from "../drizzle/schema.js";
+import { erroParaLog } from "./dolores/erro-seguro.js";
 
 /**
  * EPIC-033 S-6b: responsável do escalonamento — antes era o nome fixo "vinicius" no código. Agora: o administrador ativo cadastrado
@@ -72,7 +73,7 @@ export async function scheduleLeadFollowUps(leadId: number): Promise<void> {
 
     console.log(`[FollowUpScheduler] Scheduled ${rows.length} follow-ups for lead ${leadId}`);
   } catch (error) {
-    console.error("[FollowUpScheduler] Error scheduling follow-ups:", error);
+    console.error("[FollowUpScheduler] Error scheduling follow-ups:", erroParaLog(error));
   }
 }
 
@@ -152,10 +153,10 @@ async function processPendingFollowUps(): Promise<void> {
         await scheduleLeadFollowUps(lead.id);
       }
     } catch (err) {
-      console.error("[FollowUpScheduler] Error checking old rejected leads:", err);
+      console.error("[FollowUpScheduler] Error checking old rejected leads:", erroParaLog(err));
     }
   } catch (error) {
-    console.error("[FollowUpScheduler] Error in processPendingFollowUps:", error);
+    console.error("[FollowUpScheduler] Error in processPendingFollowUps:", erroParaLog(error));
   }
 }
 

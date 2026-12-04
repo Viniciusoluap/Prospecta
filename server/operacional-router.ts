@@ -44,6 +44,7 @@ import {
 import { attachCompletedProcess } from "./lead-services-router.js";
 import { excluirDefinitivo } from "./exclusao-definitiva.js";
 import { refletirProjetoNoEstudo, removerProcessoDoEstudo, vinculoDoProjeto } from "./projeto-incorporacao-sync.js";
+import { erroParaLog } from "./dolores/erro-seguro.js";
 
 const idInput = z.object({ id: z.number().int().positive() });
 function found<T>(row: T | undefined): T {
@@ -770,7 +771,7 @@ export const projetosRouter = router({
           await createNotification({ userId: destinatario.id, title: `Revisão solicitada — ${projeto.name}`, message: `${autor}: ${texto.slice(0, 400)}`, type: "system", relatedId: projeto.id, actionUrl: link });
           notificacao = "enviado";
         } catch (e) {
-          console.error("[projetos.solicitarRevisao] notificação", e);
+          console.error("[projetos.solicitarRevisao] notificação", erroParaLog(e));
           notificacao = "falhou";
         }
         const para = destinatario.email?.trim();

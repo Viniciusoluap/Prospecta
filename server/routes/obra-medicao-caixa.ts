@@ -15,6 +15,7 @@ import type { FotoMedicao, MedicaoHistorica } from "../caixa/medicao-xls.js";
 import { gerarPdfMedicao } from "../caixa/medicao-pdf.js";
 import { tryDriveUpload, uploadArquivoMedicaoObra } from "../drive-documents.js";
 import { createHash } from "node:crypto";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 // Pedido de 18/10 — PCI da CAIXA por obra e arquivo da medição (.pdf para
 // assinatura). Lote 02, correção 01: a medição (PLS, Repactuação e Alteração,
@@ -139,7 +140,7 @@ router.post("/obras/:projectId/pci", async (req: Request, res: Response) => {
     if (body.finalizar === true) await db.execute(sql`DELETE FROM pci_upload_chunks WHERE upload_id = ${String(body.uploadId)} AND user_id = ${userId} AND project_id = ${obraId}`);
     return res.json({ arquivo: nomeArquivo, formato: dados.formato, proponente: dados.identificacao.proponente, somaIncidencia: soma, drive });
   } catch (error) {
-    console.error("[medicao-caixa] envio da PCI:", error);
+    console.error("[medicao-caixa] envio da PCI:", erroParaLog(error));
     return res.status(500).json({ error: "Erro ao gravar a PCI. Tente novamente." });
   }
 });
@@ -164,7 +165,7 @@ router.get("/obras/:projectId/pci", async (req: Request, res: Response) => {
     }
     enviarArquivo(res, pci.bytes, pci.nome, MIME_PCI[pci.dados.formato]);
   } catch (error) {
-    console.error("[medicao-caixa] download da PCI:", error);
+    console.error("[medicao-caixa] download da PCI:", erroParaLog(error));
     return res.status(500).json({ error: "Erro ao baixar a PCI." });
   }
 });
@@ -267,7 +268,7 @@ router.get("/obras/medicoes/:medicaoId/arquivo.:formato(pdf)", async (req: Reque
     if (r.bytes.length > LIMITE_DOWNLOAD) return res.status(413).json({ error: MENSAGEM_LIMITE_DOWNLOAD });
     return enviarArquivo(res, r.bytes, r.nome, r.mime);
   } catch (error) {
-    console.error("[medicao-caixa] geração:", error);
+    console.error("[medicao-caixa] geração:", erroParaLog(error));
     return res.status(500).json({ error: error instanceof Error ? `Não foi possível gerar o arquivo: ${error.message}` : "Não foi possível gerar o arquivo." });
   }
 });

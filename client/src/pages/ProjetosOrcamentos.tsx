@@ -250,6 +250,7 @@ export default function ProjetosOrcamentos() {
                       id="phone"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
+                      maxLength={20}
                       className="border-[#C9A961]/30"
                       placeholder="(11) 98765-4321"
                     />
@@ -305,6 +306,7 @@ export default function ProjetosOrcamentos() {
                     id="message"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
+                    maxLength={5000}
                     className="border-[#C9A961]/30"
                     placeholder="Conte-nos mais sobre seu projeto..."
                     rows={4}

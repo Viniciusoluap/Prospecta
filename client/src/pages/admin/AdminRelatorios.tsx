@@ -49,6 +49,8 @@ function formatCurrencyBR(value: number | string | null | undefined) {
   }).format(num);
 }
 
+// EPIC-033 S-7 (revarredura, NOVO-1): o período vai ao servidor como o texto do campo (AAAA-MM-DD), que ele lê como o
+// dia inteiro de Imperatriz. Converter para ISO (meia-noite UTC) deslocava o período para a véspera às 21h.
 function isoToInputDate(iso: string) {
   return iso.slice(0, 10);
 }
@@ -144,7 +146,7 @@ export default function AdminRelatorios({
               }
               onChange={e =>
                 setFrom(
-                  e.target.value ? new Date(e.target.value).toISOString() : null
+                  e.target.value || null
                 )
               }
               className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1"
@@ -159,7 +161,7 @@ export default function AdminRelatorios({
               }
               onChange={e =>
                 setTo(
-                  e.target.value ? new Date(e.target.value).toISOString() : null
+                  e.target.value || null
                 )
               }
               className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1"
