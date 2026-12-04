@@ -133,3 +133,23 @@ As consultas 3 contam também lançamentos feitos de propósito com a data de am
 - CREATE: `shared/datas.ts` — havia cinco variações espalhadas (`diaFortaleza`, `relogioBrasilia`, `agendaDay`,
   `todayInImperatriz`, `dataBR`) sem cobrir gravação de data só dia nem `datetime-local`; o pacote pedia um conversor único.
   As funções antigas da Dolores/CRM não foram trocadas para não mexer em código já aprovado em portões anteriores.
+
+## Portão de QA (04/12) — CONCERNS → achados tratados
+Relatório do @qa (Quinn): typecheck limpo, 43 arquivos / 503 testes verdes; um achado *important* e oito *nits*.
+
+| achado | tratamento |
+|---|---|
+| **I-1** (important) — `quitar`/`marcar pago` gravam o dia ao meio-dia UTC e os períodos padrão iam até `new Date()`: o pago hoje sumia dos relatórios entre 00:00 e 08:59 | **Corrigido.** `tax.overview` e `relatorios.overview` vão até `fimDeHojeImperatriz()` (23:59:59.999 de Imperatriz). `relatorios.overview` usa `periodoDoRelatorio` (função pura exportada). Testes: `s6-contas-limites` ("às 08h o pago hoje conta, o de amanhã não", PGlite, relógio falso) e `datas-epic033` (período padrão às 08h inclui 12:00Z). |
+| **N-8** — dia final escolhido na tela de Relatórios ("AAAA-MM-DD" → 00:00Z) excluía o próprio dia | **Corrigido** sem mexer em `chaveData`: `limiteDoPeriodo` (`shared/datas.ts`) trata "AAAA-MM-DD" como o dia inteiro de Imperatriz (início 00:00, fim inclusivo); texto inválido → BAD_REQUEST. A resposta devolve `to` = fim do dia final (a tela lê os 10 primeiros caracteres). Teste em `datas-epic033`. |
+| **N-1** — faltava o caso de comissão antiga às 00:00Z | **Feito:** `relatorios-comissoes.test.ts` espera a véspera (21h em Imperatriz, igual à tela de Comissões). |
+| **N-3** — "desde" da sincronização incremental em UTC | **Corrigido:** `server/bancos.ts` usa `somarDias(diaImperatriz(ultimaSincronizacao), -10)`. |
+| **N-5** — data inválida de avaliação virava `undefined` em silêncio | **Corrigido:** `dataDaAvaliacao` em `server/routers.ts` (create e update) → BAD_REQUEST. Teste em `datas-epic033` (inválida recusada sem gravar; válida → 12:00Z). |
+| **N-2** — "pago em" legado entre 00:00–02:59Z passa a aparecer no dia seguinte na lista do BPO | **Pendência (dono):** dado já gravado; contagem na consulta 2 acima. Registrar no HANDOFF como efeito visível. |
+| **N-4** — vencimento Asaas "amanhã" em UTC (`server/routers.ts` ~536/657) | **Pendência** — fora do escopo; outro pacote. |
+| **N-6** — `instanteDeCampoDataHora` pode lançar no onClick de Tarefas sem toast | **Pendência** — não ocorre com `datetime-local` válido. |
+| **N-7** — `instanteDeCampoDataHora` recusa "AAAA-MM-DDTHH:mm:ss.sss" sem fuso | **Pendência** — nenhum chamador envia esse formato. |
+
+Testes após as correções: `npx tsc --noEmit -p .` sem erros. Com `TZ=UTC` e `TZ=America/Fortaleza`: datas, datas-epic033 (14),
+relatorios, relatorios-comissoes (15), relatorios-indicadores, fiscal/s6-contas-limites (10) — todos verdes. Com `TZ=UTC`:
+regressão de avaliações (vinculos-reais, avaliacao-endereco, rbac-legacy-migration, codex-review-round2), admin-workflows,
+bancos (3), fiscal s6-qa/s6-qa4/simples-servidor, operational-consolidation, bpo-lote3, dolores/datas-epic033-cobrancas — 168/168.
