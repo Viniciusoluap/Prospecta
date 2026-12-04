@@ -74,7 +74,9 @@ export default function AdminJuridico() {
   // Codex #362: trocar de conversa enquanto a marcação anterior ainda está em andamento não pode deixar a nova sem marcar —
   // a condição é reavaliada quando a marcação termina; o mesmo pedido (cliente + contagem) não é repetido (salvo se falhou).
   useEffect(() => {
-    if (tab !== "chat" || !chatLeadId || naoLidasAbertas <= 0 || marcarLido.isPending) return;
+    if (tab !== "chat" || !chatLeadId || marcarLido.isPending) return;
+    // Sem não lidas: libera a próxima marcação (mensagem nova depois de zerar volta a ser marcada — Codex #362).
+    if (naoLidasAbertas <= 0) { ultimaMarcacao.current = null; return; }
     const pedido = `${chatLeadId}:${naoLidasAbertas}`;
     if (ultimaMarcacao.current === pedido) return;
     ultimaMarcacao.current = pedido;
