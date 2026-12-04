@@ -3,6 +3,7 @@
 import { Router, type Request, type Response } from "express";
 import { bytesDoLogo } from "../incorporacao-logo-router.js";
 import { usuarioDaIncorporacao } from "./camadas-terreno.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 const router = Router();
 
@@ -27,7 +28,7 @@ router.get("/incorporacao/logo/:studyId", async (req: Request, res: Response) =>
     res.setHeader("Content-Type", "image/png");
     return res.end(logo.dados);
   } catch (erro) {
-    console.error("[incorporacao-logo]", erro);
+    console.error("[incorporacao-logo]", erroParaLog(erro));
     return res.status(500).end();
   }
 });
@@ -47,7 +48,7 @@ router.get("/incorporacao/logo/:studyId/original", async (req: Request, res: Res
     res.setHeader("Cache-Control", "private, no-store");
     return res.end(logo.dados);
   } catch (erro) {
-    console.error("[incorporacao-logo]", erro);
+    console.error("[incorporacao-logo]", erroParaLog(erro));
     return res.status(500).end();
   }
 });

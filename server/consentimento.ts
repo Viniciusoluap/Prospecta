@@ -32,6 +32,7 @@ import { MENSAGEM_SEM_CONSENTIMENTO_ATIVO, VERSAO_DO_TERMO, type CanalDoConsenti
 import { hashPassword } from "./_core/auth-utils.js";
 import { adminProcedure, protectedProcedure, publicProcedure, router } from "./_core/trpc.js";
 import { getDb, type DrizzleDb } from "./db.js";
+import { erroParaLog } from "./dolores/erro-seguro.js";
 
 /** A partir desta data (17/11/2026, 00:00 UTC — 16/11 21:00 em Brasília; a folga só deixa a regra mais rigorosa) toda conta nova passa pelo termo ao criar a senha. */
 export const INICIO_DO_TERMO = new Date("2026-11-17T00:00:00Z");
@@ -112,7 +113,7 @@ export async function semConfundirFalhaDoBanco<T>(rota: string, fn: () => Promis
     return await fn();
   } catch (erro) {
     if (erro instanceof TRPCError) throw erro;
-    console.error(`[consentimento] falha do banco em ${rota}:`, erro);
+    console.error(`[consentimento] falha do banco em ${rota}:`, erroParaLog(erro));
     throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: MENSAGEM_FALHA_AO_VERIFICAR, cause: erro });
   }
 }

@@ -1,6 +1,7 @@
 import { ENV } from "./env.js";
 import { getPaymentSetting } from "../db.js";
 import { decryptSecret } from "./secret-vault.js";
+import { erroParaLog } from "../dolores/erro-seguro.js";
 
 const ASAAS_URLS = {
   sandbox: "https://sandbox.asaas.com/api/v3",
@@ -282,7 +283,7 @@ export async function getAsaasCustomerByCpfCnpj(
     );
     return response.data[0] || null;
   } catch (error) {
-    console.error("[Asaas] Error fetching customer:", error);
+    console.error("[Asaas] Error fetching customer:", erroParaLog(error));
     return null;
   }
 }

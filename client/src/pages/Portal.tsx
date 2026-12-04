@@ -35,6 +35,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { PortalMaquete } from "@/components/maquete-3d/PortalMaquete";
+// EPIC-033 S-7 (revarredura, NOVO-3): a previsão de término da obra é "só dia" — sem hora e sem fuso do navegador.
+import { formatarDiaSemFuso } from "@shared/datas";
 
 const baseNav = [
   ["/portal", "Início", Home],
@@ -359,7 +361,7 @@ export default function Portal() {
                         {formatarPercentual(progressoDaObra(work.data.project.progressMeasuredPct, work.data.project.progress))} concluído
                       </p>
                       <p className="text-sm text-slate-500">
-                        Previsão: {date(work.data.project.estimatedEndDate)}
+                        Previsão: {formatarDiaSemFuso(work.data.project.estimatedEndDate, "—")}
                       </p>
                     </CardContent>
                   </Card>

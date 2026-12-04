@@ -61,7 +61,7 @@ app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use("/api", async (_req, res, next) => {
   try { await ensureLeadCardDeadlineSchema(); next(); }
-  catch (error) { console.error("[lead-card-deadline-schema]", error); res.status(503).json({ error: "CRM temporariamente indisponível" }); }
+  catch (error) { console.error("[lead-card-deadline-schema]", erroParaLog(error)); res.status(503).json({ error: "CRM temporariamente indisponível" }); }
 });
 
 // ── Health ────────────────────────────────────
@@ -112,8 +112,8 @@ app.get("/api/cron/mcmv-reminder", async (req, res) => {
 
 app.get("/api/cron/lead-card-due", async (req, res) => {
   const inicio = Date.now();
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ error: "Não autorizado" });
+  // EPIC-033 S-7 (revarredura, N3): o mesmo conferidor dos outros crons (tempo constante; sem segredo, recusa).
+  if (!cronAutorizado(req.headers.authorization)) return res.status(401).json({ error: "Não autorizado" });
   try {
     const avisos = await sendLeadCardDueDigests();
     // Pedido de 25/10: sincronização diária das contas bancárias (Asaas/Pluggy) no mesmo cron diário.
@@ -147,7 +147,7 @@ app.get("/api/cron/lead-card-due", async (req, res) => {
     const juridico = await revalidarPendentes(Math.min(10_000, 57_000 - (Date.now() - inicio)));
     return res.json({ ok: true, ...avisos, bancos, drive, centralVendas, fiscal, fiscalRecebidas, juridico });
   }
-  catch (error) { console.error("[cron/lead-card-due]", error); return res.status(500).json({ error: "Falha ao processar avisos" }); }
+  catch (error) { console.error("[cron/lead-card-due]", erroParaLog(error)); return res.status(500).json({ error: "Falha ao processar avisos" }); }
 });
 
 /** EPIC-033 S-6a: a fila dos documentos usa o tempo do cron até aqui (a função tem 60 s; ficam 6 s de margem). */

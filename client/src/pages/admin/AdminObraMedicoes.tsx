@@ -15,6 +15,8 @@ import {
   ArrowLeft, Plus, Building2, DollarSign, TrendingUp, CheckCircle2,
   Clock, AlertCircle, Loader2, HardHat, BarChart3
 } from "lucide-react";
+import { dataSemFusoParaGravar, formatarDiaImperatriz, formatarDiaSemFuso } from "@shared/datas";
+import { parseNumeroBR } from "@shared/numero-br";
 
 const MEDICAO_TIPOS = [
   { key: "pls", label: "PLS (Por foto)" },
@@ -37,10 +39,13 @@ function fmtBRL(cents: number | null | undefined) {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-function fmtDate(d: Date | string | null | undefined) {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("pt-BR");
-}
+// EPIC-033 S-7 (revarredura, NOVO-2): a data prevista é "só dia" (gravada ao meio-dia UTC, lida em UTC); recebimento e
+// transferência são instantes (o momento do clique), mostrados no dia de Imperatriz.
+const fmtDia = (d: Date | string | null | undefined) => formatarDiaSemFuso(d, "—");
+const fmtInstante = (d: Date | string | null | undefined) => formatarDiaImperatriz(d, "—");
+// EPIC-033 S-7 (revarredura, contrato N2): valor digitado no padrão brasileiro ("45.000,00") em centavos. `parseFloat`
+// lia "45.000,00" como 45 e gravava R$ 45,00 sem aviso.
+const centavosDe = (texto: string) => Math.round(parseNumeroBR(texto.replace(/R\$\s*/i, "")) * 100);
 
 export default function AdminObraMedicoes() {
   const { id } = useParams<{ id: string }>();
@@ -205,8 +210,8 @@ export default function AdminObraMedicoes() {
                         createMutation.mutate({
                           projectId,
                           tipo: newMed.tipo as any,
-                          dataPrevista: newMed.dataPrevista ? new Date(newMed.dataPrevista) : undefined,
-                          valorCef: newMed.valorCef ? Math.round(parseFloat(newMed.valorCef) * 100) : undefined,
+                          dataPrevista: dataSemFusoParaGravar(newMed.dataPrevista) ?? undefined,
+                          valorCef: newMed.valorCef ? centavosDe(newMed.valorCef) : undefined,
                           notes: newMed.notes || undefined,
                         });
                       }}
@@ -289,10 +294,10 @@ export default function AdminObraMedicoes() {
                       return (
                         <tr key={m.id} className="border-b border-[#C9A961]/10 hover:bg-[#C9A961]/5 transition-colors">
                           <td className="py-3 px-3 font-medium text-white">{tipoLabel}</td>
-                          <td className="py-3 px-3 text-gray-300">{fmtDate(m.dataPrevista)}</td>
-                          <td className="py-3 px-3 text-gray-300">{fmtDate(m.dataRecebimentoCef)}</td>
+                          <td className="py-3 px-3 text-gray-300">{fmtDia(m.dataPrevista)}</td>
+                          <td className="py-3 px-3 text-gray-300">{fmtInstante(m.dataRecebimentoCef)}</td>
                           <td className="py-3 px-3 text-right text-gray-300">{fmtBRL(m.valorCef)}</td>
-                          <td className="py-3 px-3 text-gray-300">{fmtDate(m.dataTransferencia)}</td>
+                          <td className="py-3 px-3 text-gray-300">{fmtInstante(m.dataTransferencia)}</td>
                           <td className="py-3 px-3 text-right text-green-400 font-medium">{fmtBRL(m.valorTransferido)}</td>
                           <td className="py-3 px-3">
                             <Badge className={`${statusInfo.color} flex items-center gap-1 w-fit text-xs`}>
@@ -308,11 +313,14 @@ export default function AdminObraMedicoes() {
                                   size="sm"
                                   className="bg-green-700 hover:bg-green-600 text-white text-xs h-7"
                                   onClick={() => {
-                                    const transferValue = prompt("Valor transferido pelo cliente (R$):");
+                                    const transferValue = prompt("Valor transferido pelo cliente (R$), ex.: 45.000,00:");
                                     if (!transferValue) return;
+                                    const valorTransferido = centavosDe(transferValue);
+                                    if (valorTransferido <= 0) { toast.error("Valor inválido. Digite, por exemplo, 45.000,00."); return; }
+                                    if (!confirm(`Confirmar o recebimento de ${fmtBRL(valorTransferido)}?`)) return;
                                     confirmReceiptMutation.mutate({
                                       id: m.id,
-                                      valorTransferido: Math.round(parseFloat(transferValue) * 100),
+                                      valorTransferido,
                                       dataTransferencia: new Date(),
                                     });
                                   }}
@@ -371,7 +379,7 @@ export default function AdminObraMedicoes() {
                                           onClick={() => {
                                             payContractorMutation.mutate({
                                               id: m.id,
-                                              valorPagoEmpreiteiro: Math.round(parseFloat(payAmount) * 100),
+                                              valorPagoEmpreiteiro: centavosDe(payAmount),
                                             });
                                           }}
                                         >
