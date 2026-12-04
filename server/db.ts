@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { neon, Pool, neonConfig } from "@neondatabase/serverless";
 import { LEAD_FINALIZED_STAGE, LEAD_PIPELINE_STAGES, LEGACY_STAGE_LABELS, leadAceitaVencimento } from "../shared/lead-pipeline.js";
 import { rotulo } from "../shared/rotulos.js";
+import { dataSemFusoParaGravar, hojeImperatriz } from "../shared/datas.js";
 import { VINCULOS_LEAD, type VinculosLead } from "../shared/lead-exclusao-definitiva.js";
 
 import {
@@ -1241,7 +1242,7 @@ export async function createFinancialTransaction(data: InsertFinancialTransactio
 export async function updateFinancialTransactionStatus(id: number, status: "pending" | "paid" | "cancelled"): Promise<void> {
   const db = getDb();
   await db.update(financialTransactions)
-    .set({ status, paidAt: status === "paid" ? new Date() : null, updatedAt: new Date() })
+    .set({ status, paidAt: status === "paid" ? dataSemFusoParaGravar(hojeImperatriz()) : null, updatedAt: new Date() })
     .where(eq(financialTransactions.id, id));
 }
 
@@ -1563,7 +1564,7 @@ export async function createBpoLancamento(data: InsertBpoLancamento): Promise<Bp
 
 export async function marcarBpoLancamentoPago(id: number): Promise<void> {
   const db = getDb();
-  await db.update(bpoLancamentos).set({ pago: true, pagoEm: new Date(), valorRecebido: sql`${bpoLancamentos.valor}`, aClassificar: false }).where(and(eq(bpoLancamentos.id, id), isNull(bpoLancamentos.combinadaEmId), isNull(bpoLancamentos.exclusaoLoteBackupId)));
+  await db.update(bpoLancamentos).set({ pago: true, pagoEm: dataSemFusoParaGravar(hojeImperatriz()), valorRecebido: sql`${bpoLancamentos.valor}`, aClassificar: false }).where(and(eq(bpoLancamentos.id, id), isNull(bpoLancamentos.combinadaEmId), isNull(bpoLancamentos.exclusaoLoteBackupId)));
 }
 
 // ========== Pluggy (integração bancária — credenciais) ==========

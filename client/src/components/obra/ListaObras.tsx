@@ -1,4 +1,5 @@
 import { formatarPercentual, progressoDaObra } from "@shared/financeiro/progresso";
+import { formatarDiaSemFuso } from "@shared/datas";
 import { obraStatusLabel, OBRA_STATUS_TODOS } from "@shared/obra-status";
 import { FILTROS_OBRAS_VAZIOS, filtrarObras, filtrosAtivos, type FiltrosObras, type OrdemObras } from "@shared/obras-filtro";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,7 @@ export function ListaObras({ projects, caminhoEditar, caminhoDetalhes, filtroRes
                     <div className="flex items-center gap-2 text-gray-300">
                       <Calendar className="h-4 w-4 text-[#C9A961]" />
                       <span className="text-sm">
-                        {project.startDate ? new Date(project.startDate).toLocaleDateString("pt-BR") : "Sem data"}
+                        {formatarDiaSemFuso(project.startDate, "Sem data")}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 text-gray-300">

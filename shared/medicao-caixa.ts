@@ -7,6 +7,7 @@
 // servidor (server/caixa/).
 
 import { opcoesPci } from "./pci-listas.js";
+import { hojeImperatriz } from "./datas.js";
 
 export type TipoMedicao = "pls" | "repactuacao" | "alteracao";
 
@@ -115,8 +116,9 @@ export const MAX_ETAPAS = 48;
 export const MAX_ADICIONAIS = 4;
 export const SERVICOS_ALTERACAO = 19;
 
+/** "Hoje" em Imperatriz (EPIC-033 S-3, suspeito S3): depois das 21h não vira amanhã, igual ao servidor (`dataIso`). */
 export function hojeIso(agora = new Date()): string {
-  return agora.toISOString().slice(0, 10);
+  return hojeImperatriz(agora);
 }
 
 export function dadosPlsPadrao(opcoes: Partial<DadosFixosPls> & { seloCasaAzul?: boolean } = {}): DadosPls {

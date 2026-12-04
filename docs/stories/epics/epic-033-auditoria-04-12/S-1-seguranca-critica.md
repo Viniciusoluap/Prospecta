@@ -1,6 +1,6 @@
 # S-1 — Segurança crítica (A1–A4)
 
-**Status:** InReview · Epic: EPIC-033
+**Status:** Done (PR #358, 04/12) · Epic: EPIC-033
 
 ## Critérios de aceite
 - [x] A1 (SEG-01): templates de e-mail escapam todo dado de usuário; Admin › E-mails mostra o corpo em `<iframe sandbox>` sem scripts.

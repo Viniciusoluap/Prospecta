@@ -1,4 +1,5 @@
 import type { RelatorioObra } from "@shared/relatorio-obra";
+import { dataInstanteBR } from "@shared/relatorio-obra";
 
 /** As abas são montadas do mesmo objeto que alimenta o PDF. Dados ausentes
  * permanecem explicitamente identificados, sem estimativas adicionais. */
@@ -33,7 +34,7 @@ export async function gerarExcelRelatorioObra(
   }
   const referencias = XLSX.utils.aoa_to_sheet([
     ["Foto", "Legenda", "Data", "Referência"],
-    ...fotos.map((f, i) => [i + 1, f.legenda || "Sem legenda", new Date(f.data).toLocaleDateString("pt-BR"), f.url]),
+    ...fotos.map((f, i) => [i + 1, f.legenda || "Sem legenda", dataInstanteBR(f.data), f.url]),
   ]);
   referencias["!cols"] = [{ wch: 10 }, { wch: 42 }, { wch: 16 }, { wch: 70 }];
   if (fotos.length) referencias["!autofilter"] = { ref: `A1:D${fotos.length + 1}` };
