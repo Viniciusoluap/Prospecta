@@ -95,7 +95,12 @@ aditiva)"); 22/11 item 3 ("botão novo só se nenhum existente servir"); item 9 
 - `server/s4-c9-tarefa-vinculo.test.ts` — C9 vínculo da tarefa.
 - Ajustados ao novo formato: `server/whatsapp-noite.test.ts` (banco falso com as consultas novas do histórico) e
   `server/lote1-crm-obras.test.ts` (campo `tipoInformado`).
-- `npx tsc --noEmit -p .` sem erros; suíte completa: ver relatório da entrega.
+- `npx tsc --noEmit -p .` sem erros.
+- Regressão (`TZ=UTC`, 51 arquivos: os 4 novos + todos os testes que chamam portal, jurídico, WhatsApp/Central, leads, obras,
+  imóveis, avaliação, incorporação, tarefas, BPO e financeiro da obra): 680 testes, 679 passam. A única falha
+  (`server/dolores/e8-respostas-e-custo.test.ts`, "preços por modelo e cotação") NÃO é desta story: o teste grava consumo fixo
+  no mês '2026-11' e a tela lê o mês corrente — quebra desde 01/12 (nenhum arquivo de `server/dolores` foi tocado).
+  A suíte inteira (395 arquivos) não coube no limite de memória/tempo desta sessão: 115 arquivos rodaram sem falha antes de parar.
 
 **(b) Manuais** — nenhum nesta etapa (sem ambiente de tela nesta sessão).
 
