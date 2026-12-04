@@ -42,7 +42,7 @@ e o texto cru da YCloud, em inglês; a tela agrupava pelo par código + texto.
 
 ## E5 — Tarefas com responsável sem usuário
 
-- [x] Migração aditiva `drizzle/0180_tasks_assigned_user_id.sql`: `tasks.assigned_user_id` (NULL nas antigas). Criar e editar
+- [x] Migração aditiva `drizzle/0181_tasks_assigned_user_id.sql`: `tasks.assigned_user_id` (NULL nas antigas). Criar e editar
       pela tela, e a tarefa ditada à Dolores, gravam o id junto com o nome.
 - [x] Cobrança automática da Dolores (E10): com o id gravado, vale o id (renomear o usuário não tira a tarefa dele); sem id, a
       regra do nome de sempre.
@@ -89,7 +89,7 @@ e o texto cru da YCloud, em inglês; a tela agrupava pelo par código + texto.
 - `client/src/components/maquete-3d/AndamentoLeitura.tsx`
 - `server/_core/ycloud.ts`
 - `server/ycloud/campanhas.ts`
-- `drizzle/0180_tasks_assigned_user_id.sql` (novo)
+- `drizzle/0181_tasks_assigned_user_id.sql` (novo)
 - `drizzle/schema.ts`
 - `server/db.ts`
 - `server/routers.ts`
