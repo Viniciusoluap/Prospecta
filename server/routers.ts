@@ -117,6 +117,7 @@ import { prepararLotesAvulsosParaGravar } from "../shared/incorporacao/lotes-avu
 import { excluirDefinitivo } from "./exclusao-definitiva.js";
 import { arquivosDoLeadNoDrive, atualizarPlanilhaOrcamentoNoDrive, lixeiraDoLead } from "./drive-organizacao.js";
 import { bpoRouter } from "./bpo-router.js";
+import { ocultarSegredosDoLog } from "./_core/email-smtp.js";
 
 async function validateStudySchedule(dataJson: string, key: "medicoes" | "marcos") {
   if (dataJson.length > 150_000) throw new TRPCError({ code: "BAD_REQUEST", message: "Cronograma muito extenso" });
@@ -190,6 +191,17 @@ function exigirAdministrador(user: { role?: string | null } | null | undefined) 
   if (user?.role !== "admin") throw new TRPCError({ code: "FORBIDDEN", message: "Só o administrador pode excluir um lead definitivamente." });
 }
 
+/** Histórico de e-mails: só o admin (auditoria 04/12, SEG-02). */
+function exigirAdminDosEmails(ctx: { user: { role: string; active?: boolean | null } }) {
+  if (ctx.user.role !== "admin" || ctx.user.active === false) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Somente o administrador vê o histórico de e-mails" });
+  }
+}
+
+function ocultarSegredosDoRegistro<T extends { htmlContent: string }>(email: T): T {
+  return { ...email, htmlContent: ocultarSegredosDoLog(email.htmlContent) };
+}
+
 export const appRouter = router({
   system: systemRouter,
   paymentSettings: paymentSettingsRouter,
@@ -238,7 +250,12 @@ export const appRouter = router({
   pciModelos: pciModelosRouter,
   empreiteiro: empreiteiroRouter,
   auth: router({
-    me: publicProcedure.query(opts => opts.ctx.user),
+    // Auditoria 04/12 (SEG-04): o navegador nunca recebe o hash da senha nem o token de primeiro acesso.
+    me: publicProcedure.query(opts => {
+      if (!opts.ctx.user) return opts.ctx.user;
+      const { passwordHash: _hash, tokenPrimeiroAcesso: _token, tokenPrimeiroAcessoExpiraEm: _expira, ...publico } = opts.ctx.user;
+      return publico;
+    }),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -1258,27 +1275,25 @@ export const appRouter = router({
       }),
   }),
 
-  // Email Logs Router
+  // Email Logs Router — só o admin (auditoria 04/12, SEG-02): o histórico mostra e-mails de outras pessoas.
+  // O link de definir senha sai oculto também nos registros antigos (só na leitura; nada é alterado no banco).
   emails: router({
-    // Listar todos os emails (apenas admin)
     getAll: protectedProcedure.query(async ({ ctx }) => {
-      requireModule(ctx, []);
-      return db.getAllEmailLogs();
+      exigirAdminDosEmails(ctx);
+      return (await db.getAllEmailLogs()).map(ocultarSegredosDoRegistro);
     }),
 
-    // Listar emails recentes (apenas admin)
     getRecent: protectedProcedure
       .input(z.object({ limit: z.number().optional() }))
       .query(async ({ input, ctx }) => {
-        requireModule(ctx, []);
-        return db.getRecentEmailLogs(input.limit);
+        exigirAdminDosEmails(ctx);
+        return (await db.getRecentEmailLogs(input.limit)).map(ocultarSegredosDoRegistro);
       }),
 
-    // Obter email por ID (apenas admin)
     getById: protectedProcedure
       .input(z.object({ id: z.number() }))
       .query(async ({ input, ctx }) => {
-        requireModule(ctx, []);
+        exigirAdminDosEmails(ctx);
         const email = await db.getEmailLogById(input.id);
         if (!email) {
           throw new TRPCError({
@@ -1286,7 +1301,7 @@ export const appRouter = router({
             message: "Email não encontrado",
           });
         }
-        return email;
+        return ocultarSegredosDoRegistro(email);
       }),
   }),
 

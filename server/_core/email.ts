@@ -1,5 +1,6 @@
 import { getDb } from "../db.js";
 import { emailLogs, InsertEmailLog } from "../../drizzle/schema.js";
+import { escapeHtml, ocultarSegredosDoLog } from "./email-smtp.js";
 import { rodapeEmail } from "../../shared/email-identidade.js";
 
 /**
@@ -28,7 +29,7 @@ export const emailTemplates = {
               <h1>Bem-vindo ao Ecossistema VFX Capital!</h1>
             </div>
             <div class="content">
-              <p>Olá, <strong>${name}</strong>!</p>
+              <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
               <p>É um prazer tê-lo(a) conosco. O Ecossistema VFX Capital oferece:</p>
               <ul>
                 <li>🎁 <strong>Sorteios</strong> com prêmios em UTEFs</li>
@@ -72,11 +73,11 @@ export const emailTemplates = {
               <h1>✅ Orçamento Recebido!</h1>
             </div>
             <div class="content">
-              <p>Olá, <strong>${name}</strong>!</p>
+              <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
               <p>Recebemos sua solicitação de orçamento com sucesso.</p>
               <div class="info-box">
-                <p><strong>Tipo de Projeto:</strong> ${projectType}</p>
-                <p><strong>Cidade:</strong> ${city}</p>
+                <p><strong>Tipo de Projeto:</strong> ${escapeHtml(projectType)}</p>
+                <p><strong>Cidade:</strong> ${escapeHtml(city)}</p>
               </div>
               <p>Nossa equipe entrará em contato em breve para discutir os detalhes do seu projeto.</p>
               <p><strong>Próximos passos:</strong></p>
@@ -118,10 +119,10 @@ export const emailTemplates = {
               <h1>📋 Atualização do Orçamento</h1>
             </div>
             <div class="content">
-              <p>Olá, <strong>${name}</strong>!</p>
+              <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
               <p>Há uma atualização sobre o seu orçamento:</p>
-              <p><span class="status-badge">${status}</span></p>
-              ${notes ? `<p><strong>Observações:</strong><br>${notes}</p>` : ''}
+              <p><span class="status-badge">${escapeHtml(status)}</span></p>
+              ${notes ? `<p><strong>Observações:</strong><br>${escapeHtml(notes)}</p>` : ''}
               <p>Para mais informações, entre em contato conosco.</p>
             </div>
             <div class="footer">
@@ -156,9 +157,9 @@ export const emailTemplates = {
               <h1>🎉 PARABÉNS, VOCÊ GANHOU! 🎉</h1>
             </div>
             <div class="content">
-              <p>Olá, <strong>${name}</strong>!</p>
+              <p>Olá, <strong>${escapeHtml(name)}</strong>!</p>
               <p>Você foi sorteado(a) no sorteio:</p>
-              <h2>${drawTitle}</h2>
+              <h2>${escapeHtml(drawTitle)}</h2>
               <div class="prize">${prizeAmount.toLocaleString('pt-BR')} UTEFs</div>
               <p>Seu saldo já foi creditado e você pode convertê-lo em produtos incríveis!</p>
               <a href="https://prospectaconstrucoes.com/produtos" class="button">Ver Produtos Disponíveis</a>
@@ -230,7 +231,7 @@ export async function logEmail(data: {
       recipientName: data.recipientName,
       subject: data.subject,
       templateType: data.templateType,
-      htmlContent: data.htmlContent,
+      htmlContent: ocultarSegredosDoLog(data.htmlContent),
       status: "pending", // Em produção: "sent" após envio bem-sucedido
       metadata: data.metadata ? JSON.stringify(data.metadata) : undefined,
     };
