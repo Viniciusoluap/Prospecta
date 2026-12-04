@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { campoDataHoraImperatriz, formatarDataHoraImperatriz, instanteDeCampoDataHora } from "@shared/datas";
 import { OPCOES_FILTRO_TAREFA, passaFiltroTarefa, tarefaAtrasada, type FiltroStatusTarefa } from "@shared/tarefas-filtro";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -65,9 +66,10 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelada",
 };
 
+/** EPIC-033 S-3 (B1): o prazo da tarefa tem hora; mostra data e hora no relógio de Imperatriz. */
 function formatDate(d: string | Date | null | undefined) {
   if (!d) return null;
-  return new Date(d).toLocaleDateString("pt-BR");
+  return formatarDataHoraImperatriz(d) || null;
 }
 
 export default function AdminTarefas({
@@ -117,7 +119,7 @@ export default function AdminTarefas({
     setForm({
       title: task.title, description: task.description || "",
       assignedTo: currentAssignee ? String(currentAssignee.id) : "",
-      priority: task.priority, dueAt: task.dueAt ? new Date(task.dueAt).toISOString().slice(0, 16) : "",
+      priority: task.priority, dueAt: campoDataHoraImperatriz(task.dueAt),
       slaHours: task.slaHours ? String(task.slaHours) : "", status: task.status,
       relatedType: task.relatedType || "none", relatedId: task.relatedId ? String(task.relatedId) : "none",
     });
@@ -276,7 +278,7 @@ export default function AdminTarefas({
                   <Button
                     onClick={() => editingId
                       ? updateMutation.mutate({ id: editingId, title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: form.dueAt || null })
-                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: form.dueAt ? new Date(form.dueAt) : undefined, slaHours: form.slaHours ? Number(form.slaHours) : undefined, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
+                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: instanteDeCampoDataHora(form.dueAt) ?? undefined, slaHours: form.slaHours ? Number(form.slaHours) : undefined, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
                     }
                     disabled={createMutation.isPending || updateMutation.isPending || form.title.trim().length < 2 || !form.assignedTo || (form.relatedType !== "none" && form.relatedId === "none")}
                     className="w-full bg-[#C9A961] hover:bg-[#B8985A] text-[#1A2332] font-bold"

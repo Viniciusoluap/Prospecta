@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { campoDataSemFuso } from "@shared/datas";
 import { Link, useParams, useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -46,8 +47,8 @@ export default function AdminAvaliacaoEditar() {
         endereco: avaliacao.endereco, bairro: avaliacao.bairro, cidade: avaliacao.cidade, estado: avaliacao.estado,
         areaConstruida: avaliacao.areaConstruida?.toString() ?? "", areaTerreno: avaliacao.areaTerreno?.toString() ?? "",
         quartos: avaliacao.quartos?.toString() ?? "", banheiros: avaliacao.banheiros?.toString() ?? "", vagas: avaliacao.vagas?.toString() ?? "",
-        dataVistoria: avaliacao.dataVistoria ? new Date(avaliacao.dataVistoria).toISOString().slice(0, 10) : "",
-        prazoEntrega: avaliacao.prazoEntrega ? new Date(avaliacao.prazoEntrega).toISOString().slice(0, 10) : "",
+        dataVistoria: campoDataSemFuso(avaliacao.dataVistoria),
+        prazoEntrega: campoDataSemFuso(avaliacao.prazoEntrega),
         valorServico: avaliacao.valorServico?.toString() ?? "",
         observacoes: avaliacao.observacoes ?? "",
         leadId: avaliacao.leadId ? String(avaliacao.leadId) : "none",

@@ -246,11 +246,19 @@ describe("EPIC-012 S-11 (C1) - buildComissoesExportNovas", () => {
 
   it("usa data de pagamento quando existe, senao a data de vencimento", () => {
     const rows: ComissaoNovaFullRow[] = [
-      { brokerName: "Diego", beneficiary: "corretor", property: "Imovel 1", amount: "1000", status: "paga", dueDate: new Date("2026-01-01"), paidAt: new Date("2026-02-15") },
-      { brokerName: "Elisa", beneficiary: "corretor", property: "Imovel 2", amount: "500", status: "pendente", dueDate: new Date("2026-03-10"), paidAt: null },
+      // EPIC-033 S-3: vencimento e pagamento da comissão são instantes (datetime-local / new Date()); o dia é o de Imperatriz.
+      { brokerName: "Diego", beneficiary: "corretor", property: "Imovel 1", amount: "1000", status: "paga", dueDate: new Date("2026-01-01T15:00:00Z"), paidAt: new Date("2026-02-15T15:00:00Z") },
+      { brokerName: "Elisa", beneficiary: "corretor", property: "Imovel 2", amount: "500", status: "pendente", dueDate: new Date("2026-03-10T15:00:00Z"), paidAt: null },
     ];
     const exportado = buildComissoesExportNovas(rows);
     expect(exportado[0].data).toBe("2026-02-15");
     expect(exportado[1].data).toBe("2026-03-10");
+  });
+
+  it("EPIC-033 S-3 (QA N-1): comissão antiga gravada às 00:00Z é 21h da véspera em Imperatriz — sai na véspera, como na tela", () => {
+    const [row] = buildComissoesExportNovas([
+      { brokerName: "Corretor Fictício", beneficiary: "corretor", property: "Imovel 9", amount: "100", status: "paga", dueDate: new Date("2026-02-15T00:00:00Z"), paidAt: new Date("2026-02-15T00:00:00Z") },
+    ]);
+    expect(row.data).toBe("2026-02-14");
   });
 });

@@ -5,6 +5,7 @@
 // o crédito do extrato do Asaas e a cobrança são o MESMO lançamento: pelo id do pagamento que o
 // extrato traz ou, sem ele, pelo valor (bruto ou líquido) e data próximos — nunca dois lançamentos.
 import { sugerirClientePorTitular, type ClienteParaSugestao } from "./bpo-extrato.js";
+import { prazoVencido } from "../datas.js";
 
 export type SituacaoCobranca = "pago" | "aberto" | "vencido";
 
@@ -22,10 +23,10 @@ export function situacaoCobrancaAsaas(status: string | null | undefined): Situac
 }
 
 /** Situação exibida de qualquer lançamento: pago, vencido (não pago e vencimento passado) ou em aberto. */
+// EPIC-033 S-3 (B3): "hoje" é o dia de Imperatriz — às 21h30 a cobrança que vence hoje ainda está em aberto.
 export function situacaoDoLancamento(l: { pago: boolean; vencimento: Date | string }, hoje = new Date()): SituacaoCobranca {
   if (l.pago) return "pago";
-  const venc = (typeof l.vencimento === "string" ? l.vencimento : l.vencimento.toISOString()).slice(0, 10);
-  return venc < hoje.toISOString().slice(0, 10) ? "vencido" : "aberto";
+  return prazoVencido(l.vencimento, hoje) ? "vencido" : "aberto";
 }
 
 export type CobrancaAsaas = {

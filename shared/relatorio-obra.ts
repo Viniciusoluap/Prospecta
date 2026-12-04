@@ -9,6 +9,7 @@
 import type { Indicador, ResultadoObra } from "./financeiro/obra.js";
 import type { ComissaoObraCalculada } from "./financeiro/comissao.js";
 import { formatarPercentual, type ResultadoProgresso } from "./financeiro/progresso.js";
+import { formatarDiaImperatriz } from "./datas.js";
 
 export interface MovimentoRelatorio {
   data: string;
@@ -108,6 +109,13 @@ export function dataBR(v: string | Date | null | undefined): string {
   }
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? NAO_INFORMADO : d.toLocaleDateString("pt-BR", { timeZone: "UTC" });
+}
+/**
+ * Dia de um INSTANTE (ex.: foto tirada às 22h) no relógio de Imperatriz — EPIC-033 S-3 (B7). `dataBR` lê em UTC e serve só
+ * para datas sem hora; para a foto ele trazia o dia seguinte no PDF. O PDF e o Excel usam esta mesma função.
+ */
+export function dataInstanteBR(v: string | Date | null | undefined): string {
+  return formatarDiaImperatriz(v, NAO_INFORMADO);
 }
 function pct(v: string | number | null | undefined, casas = 2): string {
   if (v === null || v === undefined || v === "") return NAO_INFORMADO;

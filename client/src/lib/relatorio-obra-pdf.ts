@@ -5,7 +5,7 @@
 // "Página X de Y". Textos longos quebram linha (nada é cortado).
 
 import type { GraficoRelatorio, RelatorioObra } from "@shared/relatorio-obra";
-import { dataBR } from "@shared/relatorio-obra";
+import { dataInstanteBR } from "@shared/relatorio-obra";
 
 type RGB = [number, number, number];
 export interface TemaRelatorio { empresa: string; logoUrl: string; primaria: RGB; escura: RGB }
@@ -172,7 +172,7 @@ export async function gerarPdfRelatorioObra(rel: RelatorioObra, tema: TemaRelato
         largura = f.img ? (f.img.largura / f.img.altura) * altura : larguraMax;
       }
       doc.setFont("helvetica", "normal").setFontSize(9);
-      const legenda = doc.splitTextToSize(`${dataBR(f.data)} — ${f.legenda || "Sem legenda"}`, larguraMax);
+      const legenda = doc.splitTextToSize(`${dataInstanteBR(f.data)} — ${f.legenda || "Sem legenda"}`, larguraMax);
       // Reserva a imagem + a legenda inteira (legendas longas quebram em várias linhas).
       y = garantir(y, altura + 4 + legenda.length * 4 + 6);
       if (f.img) doc.addImage(f.img.dataUrl, f.img.formato, margem + (larguraMax - largura) / 2, y, largura, altura);

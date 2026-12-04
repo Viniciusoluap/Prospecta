@@ -1,4 +1,5 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import { campoDataSemFuso, dataSemFusoParaGravar } from "@shared/datas";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -128,9 +129,9 @@ export default function AdminEditarObra({ modo = "admin" }: { modo?: "admin" | "
       setAddress(project.address || "");
       setTotalArea(project.totalArea?.toString() || "");
       setStatus(project.status);
-      setStartDate(project.startDate ? new Date(project.startDate).toISOString().split("T")[0] : "");
-      setEstimatedEndDate(project.estimatedEndDate ? new Date(project.estimatedEndDate).toISOString().split("T")[0] : "");
-      setActualEndDate(project.actualEndDate ? new Date(project.actualEndDate).toISOString().split("T")[0] : "");
+      setStartDate(campoDataSemFuso(project.startDate));
+      setEstimatedEndDate(campoDataSemFuso(project.estimatedEndDate));
+      setActualEndDate(campoDataSemFuso(project.actualEndDate));
       const historicalNotes = project.notes || "";
       const legacyMatch = historicalNotes.match(/\n__MCMV_META__:[\s\S]+$/);
       setLegacyMcmvSuffix(legacyMatch?.[0] ?? "");
@@ -157,9 +158,9 @@ export default function AdminEditarObra({ modo = "admin" }: { modo?: "admin" | "
       address,
       totalArea: totalArea ? Number(totalArea) : undefined,
       status: status as never,
-      startDate: startDate ? new Date(startDate) : undefined,
-      estimatedEndDate: estimatedEndDate ? new Date(estimatedEndDate) : undefined,
-      actualEndDate: actualEndDate ? new Date(actualEndDate) : undefined,
+      startDate: dataSemFusoParaGravar(startDate) ?? undefined,
+      estimatedEndDate: dataSemFusoParaGravar(estimatedEndDate) ?? undefined,
+      actualEndDate: dataSemFusoParaGravar(actualEndDate) ?? undefined,
       notes: notes + legacyMcmvSuffix,
       cefBranch: cefBranch.trim() || null,
     };

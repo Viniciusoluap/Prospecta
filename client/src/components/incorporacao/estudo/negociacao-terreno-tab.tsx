@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { hojeImperatriz } from "@shared/datas";
 import { Plus, Trash2, Save, Loader2, CheckCircle2, Handshake, BadgeCheck, AlertTriangle } from "lucide-react";
 import {
   estimarProposta,
@@ -54,7 +55,7 @@ function defaults(): DadosNegociacao {
 function novaProposta(): Proposta {
   return {
     id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`,
-    data: new Date().toISOString().slice(0, 10),
+    data: hojeImperatriz(), // EPIC-033 S-3 (B7)
     autor: "grupo",
     tipo: "compra_avista",
     status: "enviada",
