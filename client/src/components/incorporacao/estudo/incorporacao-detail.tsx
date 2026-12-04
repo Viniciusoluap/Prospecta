@@ -302,7 +302,7 @@ export function IncorporacaoDetail({ estudo, dadosGerais, temUnidades }: { estud
     <div className="incorporacao-workspace">
       <header className="incorporacao-intro flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Desenvolvimento imobiliário</p><h2 className="mt-1 break-words text-xl font-black">{estudo.nome}</h2><p className="mt-1 text-sm text-gray-600">{estudo.municipio}/{estudo.estado}{estudo.responsavel ? ` · ${estudo.responsavel}` : ""}</p></div>
-        <span className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold">{progresso.geral.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% concluído</span>
+        <span className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-bold">{progresso.geral}% concluído</span>
       </header>
       {/* Progresso — auto-computado, sem checklist manual */}
       <div className="bg-white border border-gray-100 p-3 mb-3">

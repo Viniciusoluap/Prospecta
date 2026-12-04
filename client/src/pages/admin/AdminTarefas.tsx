@@ -106,6 +106,13 @@ export default function AdminTarefas({
   );
 
   const defaultAssignee = () => (assignableUsers[0] ? String(assignableUsers[0].id) : "");
+  // EPIC-033 S-4 (C9): só manda o vínculo quando ele mudou na edição (lead/obra ou "Tarefa avulsa").
+  const [vinculoOriginal, setVinculoOriginal] = useState({ relatedType: "none", relatedId: "none" });
+  const vinculoEditado = () => {
+    if (form.relatedType === vinculoOriginal.relatedType && form.relatedId === vinculoOriginal.relatedId) return {};
+    if (form.relatedType !== "lead" && form.relatedType !== "obra") return { relatedType: null, relatedId: null };
+    return { relatedType: form.relatedType as "lead" | "obra", relatedId: Number(form.relatedId) };
+  };
   const resetForm = () => {
     setEditingId(null);
     setForm({ title: "", description: "", assignedTo: defaultAssignee(), priority: "medium", dueAt: "", slaHours: "", status: "pending", relatedType: "none", relatedId: "none" });
@@ -123,6 +130,7 @@ export default function AdminTarefas({
       slaHours: task.slaHours ? String(task.slaHours) : "", status: task.status,
       relatedType: task.relatedType || "none", relatedId: task.relatedId ? String(task.relatedId) : "none",
     });
+    setVinculoOriginal({ relatedType: task.relatedType || "none", relatedId: task.relatedId ? String(task.relatedId) : "none" });
     setOpen(true);
   };
 
@@ -272,15 +280,17 @@ export default function AdminTarefas({
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div><Label className="text-gray-200">Status</Label><Select value={form.status} onValueChange={value => setForm(f => ({ ...f, status: value as typeof f.status }))}><SelectTrigger className="bg-[#2C3E50] text-white mt-1"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
-                    {!editingId && <div><Label className="text-gray-200">Vincular a</Label><Select value={form.relatedType} onValueChange={value => setForm(f => ({ ...f, relatedType: value, relatedId: "none" }))}><SelectTrigger className="bg-[#2C3E50] text-white mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Tarefa avulsa</SelectItem><SelectItem value="lead">Lead / cliente</SelectItem><SelectItem value="obra">Obra</SelectItem></SelectContent></Select></div>}
+                    <div><Label className="text-gray-200">Vincular a</Label><Select value={form.relatedType} onValueChange={value => setForm(f => ({ ...f, relatedType: value, relatedId: "none" }))}><SelectTrigger className="bg-[#2C3E50] text-white mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Tarefa avulsa</SelectItem><SelectItem value="lead">Lead / cliente</SelectItem><SelectItem value="obra">Obra</SelectItem></SelectContent></Select></div>
                   </div>
-                  {!editingId && form.relatedType !== "none" && <div><Label className="text-gray-200">Registro vinculado</Label><Select value={form.relatedId} onValueChange={value => setForm(f => ({ ...f, relatedId: value }))}><SelectTrigger className="bg-[#2C3E50] text-white mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger><SelectContent><SelectItem value="none">Selecione</SelectItem>{form.relatedType === "lead" ? leads.map(lead => <SelectItem key={lead.id} value={String(lead.id)}>{lead.name} (#{lead.id})</SelectItem>) : projects.map(project => <SelectItem key={project.id} value={String(project.id)}>{project.title} (#{project.id})</SelectItem>)}</SelectContent></Select></div>}
+                  {/* EPIC-033 S-4 (C9): o vínculo também pode ser corrigido na edição. Decisão do dono (04/12): o SLA é editável. */}
+                  <div><Label htmlFor="tarefa-sla" className="text-gray-200">SLA (horas)</Label><Input id="tarefa-sla" type="number" min={1} max={720} step={1} inputMode="numeric" placeholder="Sem SLA" value={form.slaHours} onChange={e => setForm(f => ({ ...f, slaHours: e.target.value }))} className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1" /></div>
+                  {(form.relatedType === "lead" || form.relatedType === "obra") && <div><Label className="text-gray-200">Registro vinculado</Label><Select value={form.relatedId} onValueChange={value => setForm(f => ({ ...f, relatedId: value }))}><SelectTrigger className="bg-[#2C3E50] text-white mt-1"><SelectValue placeholder="Selecione" /></SelectTrigger><SelectContent><SelectItem value="none">Selecione</SelectItem>{form.relatedType === "lead" ? leads.map(lead => <SelectItem key={lead.id} value={String(lead.id)}>{lead.name} (#{lead.id})</SelectItem>) : projects.map(project => <SelectItem key={project.id} value={String(project.id)}>{project.title} (#{project.id})</SelectItem>)}</SelectContent></Select></div>}
                   <Button
                     onClick={() => editingId
-                      ? updateMutation.mutate({ id: editingId, title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: form.dueAt || null })
-                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: instanteDeCampoDataHora(form.dueAt) ?? undefined, slaHours: form.slaHours ? Number(form.slaHours) : undefined, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
+                      ? updateMutation.mutate({ id: editingId, title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: form.dueAt || null, slaHours: form.slaHours ? Math.round(Number(form.slaHours)) : null, ...vinculoEditado() })
+                      : createMutation.mutate({ title: form.title, description: form.description, assignedTo: Number(form.assignedTo), priority: form.priority, status: form.status, dueAt: instanteDeCampoDataHora(form.dueAt) ?? undefined, slaHours: form.slaHours ? Math.round(Number(form.slaHours)) : undefined, relatedType: form.relatedType === "none" ? undefined : form.relatedType as "lead" | "obra", relatedId: form.relatedId === "none" ? undefined : Number(form.relatedId) })
                     }
-                    disabled={createMutation.isPending || updateMutation.isPending || form.title.trim().length < 2 || !form.assignedTo || (form.relatedType !== "none" && form.relatedId === "none")}
+                    disabled={createMutation.isPending || updateMutation.isPending || form.title.trim().length < 2 || !form.assignedTo || ((form.relatedType === "lead" || form.relatedType === "obra") && form.relatedId === "none")}
                     className="w-full bg-[#C9A961] hover:bg-[#B8985A] text-[#1A2332] font-bold"
                   >
                     {editingId ? "Salvar Tarefa" : "Criar Tarefa"}

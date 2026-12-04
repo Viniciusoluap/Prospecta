@@ -185,9 +185,11 @@ export default function AdminRegularizacoes() {
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div><p className="text-xs text-gray-300">Cliente</p><p>{selected.clientName}{selected.clientPhone ? ` · ${selected.clientPhone}` : ""}</p></div>
-                    <div><p className="text-xs text-gray-300">Tipo / responsável</p><p>{selected.type || "—"} · {selected.responsible || "—"}</p></div>
-                    <div><p className="text-xs text-gray-300">Imóvel</p><p>{selected.address || "—"}</p></div>
-                    <div><p className="text-xs text-gray-300">Matrícula / cartório</p><p>{selected.registration || "—"} · {selected.registryOffice || "—"}</p></div>
+                    {/* EPIC-033 S-4 (C9): estes campos saíram da edição em 16/10 (decisão registrada); só aparecem quando têm valor
+                        gravado, em vez de mostrar "—" sem ter onde preencher. */}
+                    {(selected.type || selected.responsible) && <div><p className="text-xs text-gray-300">Tipo / responsável</p><p>{[selected.type, selected.responsible].filter(Boolean).join(" · ")}</p></div>}
+                    {selected.address && <div><p className="text-xs text-gray-300">Imóvel</p><p>{selected.address}</p></div>}
+                    {(selected.registration || selected.registryOffice) && <div><p className="text-xs text-gray-300">Matrícula / cartório</p><p>{[selected.registration, selected.registryOffice].filter(Boolean).join(" · ")}</p></div>}
                     <Field label="Status do processo">
                       <Select value={selected.status} onValueChange={status => updateMutation.mutate({ id: selected.id, status: status as Status })}>
                         <SelectTrigger className="bg-[#1A2332]"><SelectValue>{rotuloStatusProcesso(selected.status)}</SelectValue></SelectTrigger>

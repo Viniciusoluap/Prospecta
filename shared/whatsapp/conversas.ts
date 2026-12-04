@@ -29,6 +29,9 @@ export function chaveDaConversa(x: string | null | undefined): string {
   return idSemNumero(x) ?? chaveTelefone(x);
 }
 
+/** EPIC-033 S-4 (C4): tamanho da página do histórico de uma conversa na Central (as mais recentes; "Carregar anteriores"). */
+export const PAGINA_CONVERSA = 100;
+
 export type OrigemVinculo = "manual" | "telefone" | "mensagem";
 
 /**

@@ -13,6 +13,11 @@ export interface ObraDadosCrm {
   projectType: string | null;
   /** "crm" quando vem do lead/serviço; "legado" quando a obra não tem vínculo e mostra o valor antigo gravado. */
   projectTypeOrigem: "crm" | "legado" | null;
+  /**
+   * EPIC-033 S-4 (C8): o "Tipo de projeto" digitado na Nova Obra (ex.: "Residencial") quando a categoria do serviço do CRM
+   * ("Obra / reforma") é outra. A edição da obra mostra o que foi digitado, em vez de descartá-lo.
+   */
+  tipoInformado: string | null;
 }
 
 export function montarDadosCrmObra(input: {
@@ -29,5 +34,6 @@ export function montarDadosCrmObra(input: {
     brokerName: input.brokerName?.trim() || null,
     projectType: tipoCrm ?? tipoLegado,
     projectTypeOrigem: tipoCrm ? "crm" : tipoLegado ? "legado" : null,
+    tipoInformado: tipoCrm && tipoLegado && tipoLegado !== tipoCrm ? tipoLegado : null,
   };
 }

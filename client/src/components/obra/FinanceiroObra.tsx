@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { hojeImperatriz } from "@shared/datas";
 import { toast } from "sonner";
-import { AlertTriangle, Plus, Trash2, UserPlus } from "lucide-react";
+import { AlertTriangle, MoreVertical, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -190,6 +191,13 @@ function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos
     onSuccess: () => { toast.success("Lançamento excluído."); setExcluindo(null); onMudou(); },
     onError: (e) => toast.error(e.message),
   });
+  // EPIC-033 S-4 (C9): corrigir um lançamento (o servidor já tinha "editarMovimento"; faltava onde clicar). Fica no mesmo
+  // botão do lançamento, que virou um menu com "Editar" e "Excluir" (regra do dono: sem botão novo).
+  const [editando, setEditando] = useState<{ mov: Movimento; descricao: string; valor: string | null; data: string; observacao: string } | null>(null);
+  const editar = trpc.obraFinanceiro.editarMovimento.useMutation({
+    onSuccess: () => { toast.success("Lançamento corrigido."); setEditando(null); onMudou(); },
+    onError: (e) => toast.error(e.message),
+  });
   return (
     <div className="space-y-2">
       <p className="text-sm font-semibold text-gray-200">{titulo}</p>
@@ -215,9 +223,21 @@ function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos
                   <td className="p-2 text-gray-400">{ORIGEM_LABEL[m.origem]}</td>
                   <td className="p-2 text-right text-gray-100 whitespace-nowrap">{brlDecimal(m.valor)}</td>
                   <td className="p-2 text-right whitespace-nowrap">
-                    <Button size="sm" variant="ghost" className="text-red-300 hover:text-red-200" onClick={() => setExcluindo(m)} aria-label={`Excluir ${m.descricao}`}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" variant="ghost" className="text-gray-300 hover:text-white" aria-label={`Ações de ${m.descricao}`}>
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => setEditando({ mov: m, descricao: m.descricao, valor: m.valor, data: m.data, observacao: m.observacao ?? "" })}>
+                          <Pencil className="mr-2 h-4 w-4" />Editar
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="text-red-600" onSelect={() => setExcluindo(m)}>
+                          <Trash2 className="mr-2 h-4 w-4" />Excluir
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </td>
                 </tr>
               ))}
@@ -225,6 +245,33 @@ function Historico({ titulo, movimentos, onMudou }: { titulo: string; movimentos
           </table>
         </div>
       )}
+      <Dialog open={!!editando} onOpenChange={(o) => !o && setEditando(null)}>
+        <DialogContent className="bg-[#1A2332] border-[#C9A961]/30 text-white max-w-lg">
+          <DialogHeader><DialogTitle className="text-[#C9A961]">Editar lançamento</DialogTitle></DialogHeader>
+          {editando && (
+            <div className="space-y-3">
+              <div><Label htmlFor="mov-editar-descricao" className="text-gray-300">Descrição</Label><Input id="mov-editar-descricao" value={editando.descricao} onChange={(e) => setEditando({ ...editando, descricao: e.target.value })} className={campo} /></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="mov-editar-valor" className="text-gray-300">Valor</Label>
+                  {editando.mov.origem === "bpo"
+                    ? <><Input id="mov-editar-valor" value={brlDecimal(editando.valor)} disabled className={campo} /><p className="mt-1 text-xs text-gray-400">O valor de um lançamento do BPO só muda no próprio BPO.</p></>
+                    : <CampoDecimal id="mov-editar-valor" valor={editando.valor} onChange={(v) => setEditando({ ...editando, valor: v })} prefixo="R$" placeholder="0,00" />}
+                </div>
+                <div><Label htmlFor="mov-editar-data" className="text-gray-300">Data</Label><Input id="mov-editar-data" type="date" value={editando.data} onChange={(e) => setEditando({ ...editando, data: e.target.value })} className={campo} /></div>
+              </div>
+              <div><Label htmlFor="mov-editar-observacao" className="text-gray-300">Observação (opcional)</Label><Textarea id="mov-editar-observacao" value={editando.observacao} onChange={(e) => setEditando({ ...editando, observacao: e.target.value })} className={campo} rows={2} /></div>
+              <Button
+                className="w-full bg-[#C9A961] hover:bg-[#B8985A] text-[#1A2332]"
+                disabled={editar.isPending || !editando.valor || Number(editando.valor) <= 0 || editando.descricao.trim().length < 2 || !editando.data}
+                onClick={() => editar.mutate({ id: editando.mov.id, descricao: editando.descricao, valor: editando.valor!, data: editando.data, observacao: editando.observacao || undefined })}
+              >
+                Salvar alterações
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!excluindo} onOpenChange={(o) => !o && setExcluindo(null)}>
         <DialogContent className="bg-[#1A2332] border-[#C9A961]/30 text-white">
           <DialogHeader><DialogTitle className="text-[#C9A961]">Excluir lançamento</DialogTitle></DialogHeader>

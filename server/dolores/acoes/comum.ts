@@ -105,6 +105,10 @@ export type FuncaoAcao = {
   executarAprovado?: (args: never, ctx: ContextoAcao) => Promise<ResultadoAcao>;
   /** O item aprovado roda na transação de escrita mínima? (o gerador de PCI grava pelas próprias funções) */
   aprovadoEmTransacao?: boolean;
+  /** EPIC-025 E13: o que fazer quando o dono RECUSA o item (nunca lança; falha só vai ao log). */
+  aoRecusar?: (args: unknown) => Promise<void>;
+  /** EPIC-025 E13: proposta só do SISTEMA — nunca oferecida ao modelo como ferramenta (o `preparar` também recusa). */
+  soDoSistema?: boolean;
 };
 
 /** Autoria: o registro criado pela Dolores, ligado ao pedido e ao item aprovado. Sempre na mesma transação da gravação. */

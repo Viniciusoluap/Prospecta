@@ -420,7 +420,7 @@ export default function AdminWhatsApp() {
                   <CardContent className="p-5">
                     <div className="mb-2 flex items-start justify-between gap-2">
                       <div><p className="text-sm font-bold text-white">{t.name}</p><span className="rounded bg-[#C9A961]/20 px-2 py-0.5 text-[10px] font-bold uppercase text-[#C9A961]">{t.category}</span></div>
-                      <Button size="sm" variant="outline" onClick={() => { const o = oficialDoTemplate(t.id); setEditor({ id: /^\d+$/.test(t.id) ? Number(t.id) : undefined, nome: t.name, categoria: t.category, conteudo: t.body, ...(o ? { apiOficial: { categoria: o.categoria } } : {}) }); }}>Editar</Button>
+                      <Button size="sm" variant="outline" className="border-[#C9A961] bg-transparent text-[#C9A961] hover:bg-[#C9A961] hover:text-[#1A2332]" onClick={() => { const o = oficialDoTemplate(t.id); setEditor({ id: /^\d+$/.test(t.id) ? Number(t.id) : undefined, nome: t.name, categoria: t.category, conteudo: t.body, ...(o ? { apiOficial: { categoria: o.categoria } } : {}) }); }}>Editar</Button>
                     </div>
                     <p className="mt-3 whitespace-pre-line text-xs leading-relaxed text-gray-400">{t.body}</p>
                     {(() => {

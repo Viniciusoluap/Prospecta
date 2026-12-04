@@ -261,55 +261,55 @@ export default function AdminCRM() {
                 <div className="space-y-4 pt-2">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label className="text-gray-300">Nome *</Label>
-                      <Input value={newLead.name} onChange={e => setNewLead(p => ({ ...p, name: e.target.value }))}
+                      <Label htmlFor="novo-lead-nome" className="text-gray-300">Nome *</Label>
+                      <Input id="novo-lead-nome" type="text" value={newLead.name} onChange={e => setNewLead(p => ({ ...p, name: e.target.value }))}
                         placeholder="Nome completo" className="bg-white/10 border-white/20 text-white" />
                     </div>
                     <div>
-                      <Label className="text-gray-300">Telefone</Label>
-                      <Input value={newLead.phone} onChange={e => setNewLead(p => ({ ...p, phone: e.target.value }))}
+                      <Label htmlFor="novo-lead-telefone" className="text-gray-300">Telefone</Label>
+                      <Input id="novo-lead-telefone" type="tel" value={newLead.phone} onChange={e => setNewLead(p => ({ ...p, phone: e.target.value }))}
                         placeholder="(99) 99999-9999" className="bg-white/10 border-white/20 text-white" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label className="text-gray-300">Email</Label>
-                      <Input value={newLead.email} onChange={e => setNewLead(p => ({ ...p, email: e.target.value }))}
+                      <Label htmlFor="novo-lead-email" className="text-gray-300">Email</Label>
+                      <Input id="novo-lead-email" type="email" value={newLead.email} onChange={e => setNewLead(p => ({ ...p, email: e.target.value }))}
                         placeholder="email@exemplo.com" className="bg-white/10 border-white/20 text-white" />
                     </div>
                     <div>
-                      <Label className="text-gray-300">CPF</Label>
-                      <Input value={newLead.cpf} onChange={e => setNewLead(p => ({ ...p, cpf: e.target.value }))}
+                      <Label htmlFor="novo-lead-cpf" className="text-gray-300">CPF</Label>
+                      <Input id="novo-lead-cpf" type="text" inputMode="numeric" value={newLead.cpf} onChange={e => setNewLead(p => ({ ...p, cpf: e.target.value }))}
                         placeholder="000.000.000-00" maxLength={14} className="bg-white/10 border-white/20 text-white" />
                     </div>
                   </div>
                   <div>
-                    <Label className="text-gray-300">Endereço</Label>
-                    <Input value={newLead.address} onChange={e => setNewLead(p => ({ ...p, address: e.target.value }))}
+                    <Label htmlFor="novo-lead-endereco" className="text-gray-300">Endereço</Label>
+                    <Input id="novo-lead-endereco" type="text" value={newLead.address} onChange={e => setNewLead(p => ({ ...p, address: e.target.value }))}
                       placeholder="Rua, número, complemento" className="bg-white/10 border-white/20 text-white" />
                   </div>
                   <div className="grid grid-cols-[1fr_1fr_4rem] gap-3">
                     <div>
-                      <Label className="text-gray-300">Bairro</Label>
-                      <Input value={newLead.neighborhood} onChange={e => setNewLead(p => ({ ...p, neighborhood: e.target.value }))}
+                      <Label htmlFor="novo-lead-bairro" className="text-gray-300">Bairro</Label>
+                      <Input id="novo-lead-bairro" type="text" value={newLead.neighborhood} onChange={e => setNewLead(p => ({ ...p, neighborhood: e.target.value }))}
                         className="bg-white/10 border-white/20 text-white" />
                     </div>
                     <div>
-                      <Label className="text-gray-300">Cidade</Label>
-                      <Input value={newLead.city} onChange={e => setNewLead(p => ({ ...p, city: e.target.value }))}
+                      <Label htmlFor="novo-lead-cidade" className="text-gray-300">Cidade</Label>
+                      <Input id="novo-lead-cidade" type="text" value={newLead.city} onChange={e => setNewLead(p => ({ ...p, city: e.target.value }))}
                         placeholder="Imperatriz" className="bg-white/10 border-white/20 text-white" />
                     </div>
                     <div>
-                      <Label className="text-gray-300">UF</Label>
-                      <Input value={newLead.state} onChange={e => setNewLead(p => ({ ...p, state: e.target.value.toUpperCase() }))}
+                      <Label htmlFor="novo-lead-uf" className="text-gray-300">UF</Label>
+                      <Input id="novo-lead-uf" type="text" value={newLead.state} onChange={e => setNewLead(p => ({ ...p, state: e.target.value.toUpperCase() }))}
                         placeholder="MA" maxLength={2} className="bg-white/10 border-white/20 text-white" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label className="text-gray-300">Responsável</Label>
+                      <Label htmlFor="novo-lead-responsavel" className="text-gray-300">Responsável</Label>
                       <Select value={newLead.responsibleUserId} onValueChange={v => setNewLead(p => ({ ...p, responsibleUserId: v }))}>
-                        <SelectTrigger className="bg-white/10 border-white/20 text-white"><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="novo-lead-responsavel" className="bg-white/10 border-white/20 text-white"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value={NONE}>Automático (por cidade)</SelectItem>
                           {assignment?.responsibles.map(item => (
@@ -319,9 +319,9 @@ export default function AdminCRM() {
                       </Select>
                     </div>
                     <div>
-                      <Label className="text-gray-300">Corretor</Label>
+                      <Label htmlFor="novo-lead-corretor" className="text-gray-300">Corretor</Label>
                       <Select value={newLead.brokerId} onValueChange={v => setNewLead(p => ({ ...p, brokerId: v }))}>
-                        <SelectTrigger className="bg-white/10 border-white/20 text-white"><SelectValue /></SelectTrigger>
+                        <SelectTrigger id="novo-lead-corretor" className="bg-white/10 border-white/20 text-white"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value={NONE}>Nenhum</SelectItem>
                           {assignment?.brokers.map(item => (
@@ -332,9 +332,9 @@ export default function AdminCRM() {
                     </div>
                   </div>
                   <div>
-                    <Label className="text-gray-300">Temperatura</Label>
+                    <Label htmlFor="novo-lead-temperatura" className="text-gray-300">Temperatura</Label>
                     <Select value={newLead.temperature} onValueChange={v => setNewLead(p => ({ ...p, temperature: v as LeadTemperatura }))}>
-                      <SelectTrigger className="bg-white/10 border-white/20 text-white">
+                      <SelectTrigger id="novo-lead-temperatura" className="bg-white/10 border-white/20 text-white">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -394,8 +394,8 @@ export default function AdminCRM() {
                     </div>
                   </div>
                   <div>
-                    <Label className="text-gray-300">Observações</Label>
-                    <Textarea value={newLead.notes} onChange={e => setNewLead(p => ({ ...p, notes: e.target.value }))}
+                    <Label htmlFor="novo-lead-observacoes" className="text-gray-300">Observações</Label>
+                    <Textarea id="novo-lead-observacoes" value={newLead.notes} onChange={e => setNewLead(p => ({ ...p, notes: e.target.value }))}
                       placeholder="Informações adicionais..." rows={3}
                       className="bg-white/10 border-white/20 text-white" />
                   </div>

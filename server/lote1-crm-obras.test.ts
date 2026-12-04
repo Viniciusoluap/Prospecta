@@ -77,9 +77,9 @@ describe("itens 08, 09 e 24 — dados da obra vindos do CRM", () => {
     expect(tipoProjetoDoServico(null)).toBeNull();
 
     expect(montarDadosCrmObra({ leadName: "Maria", brokerName: "Chaleilson", serviceType: "obra_cliente", projectTypeGravado: "Vistoria e medição" }))
-      .toEqual({ vinculada: true, clientName: "Maria", brokerName: "Chaleilson", projectType: "Obra / reforma", projectTypeOrigem: "crm" });
+      .toEqual({ vinculada: true, clientName: "Maria", brokerName: "Chaleilson", projectType: "Obra / reforma", projectTypeOrigem: "crm", tipoInformado: "Vistoria e medição" });
     expect(montarDadosCrmObra({ leadName: null, brokerName: null, serviceType: null, projectTypeGravado: "Casa 47m²" }))
-      .toEqual({ vinculada: false, clientName: null, brokerName: null, projectType: "Casa 47m²", projectTypeOrigem: "legado" });
+      .toEqual({ vinculada: false, clientName: null, brokerName: null, projectType: "Casa 47m²", projectTypeOrigem: "legado", tipoInformado: null });
   });
 
   it("corretor ausente fica nulo (campo oculto na tela)", () => {

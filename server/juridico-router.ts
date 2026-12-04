@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { imoveis, leads, portalChatMessages, portalContractDocuments, portalContracts } from "../drizzle/schema.js";
 import { ASSINATURA_STATUS, CONTRATO_STATUS, contratoInputSchema } from "../shared/juridico.js";
@@ -18,6 +18,7 @@ import { readPrivateDbFile } from "./private-document-files.js";
 import { listarValidacoes, proximaTentativa, relatorioEmpresa, resumir, sqlInserirValidacao, tabelaValidacoes } from "./juridico-validacao.js";
 import { revalidarDocumento } from "./juridico-revalidacao.js";
 import { montarCadeiaPublica } from "./juridico-cadeia.js";
+import { entradaPaginaChat, paginaChatDoPortal } from "./chat-paginado.js";
 
 const documentType = z.enum(["contrato_gerado", "assinado", "anexo", "assinatura_digital"]);
 
@@ -251,9 +252,29 @@ export const juridicoRouter = router({
     return { success: true } as const;
   }),
 
-  chats: adminProcedure.query(async () => getDb().select({ message: portalChatMessages, leadName: leads.name })
-    .from(portalChatMessages).innerJoin(leads, eq(portalChatMessages.leadId, leads.id))
-    .orderBy(asc(portalChatMessages.createdAt)).limit(500)),
+  // EPIC-033 S-4 (C3): antes vinham as 500 PRIMEIRAS mensagens somando todos os clientes (as novas sumiam). Agora: uma linha
+  // por cliente (última mensagem e não lidas do cliente), agrupada no banco, e o histórico de cada um em páginas (chatMessages).
+  chats: adminProcedure.query(async () => {
+    const db = getDb();
+    const resumo = await db.select({
+      leadId: portalChatMessages.leadId,
+      ultimaId: max(portalChatMessages.id),
+      naoLidas: sql<number>`count(*) filter (where ${portalChatMessages.sender} = 'cliente' and not ${portalChatMessages.read})`.mapWith(Number),
+    }).from(portalChatMessages).groupBy(portalChatMessages.leadId);
+    const ids = resumo.map(r => r.ultimaId).filter((id): id is number => id != null);
+    if (!ids.length) return [];
+    const ultimas = await db.select({ message: portalChatMessages, leadName: leads.name })
+      .from(portalChatMessages).innerJoin(leads, eq(portalChatMessages.leadId, leads.id))
+      .where(inArray(portalChatMessages.id, ids));
+    const naoLidas = new Map(resumo.map(r => [r.leadId, r.naoLidas]));
+    return ultimas
+      .map(u => ({ leadId: u.message.leadId, leadName: u.leadName, ultima: u.message, naoLidas: naoLidas.get(u.message.leadId) ?? 0 }))
+      .sort((a, b) => b.ultima.createdAt.getTime() - a.ultima.createdAt.getTime() || b.ultima.id - a.ultima.id);
+  }),
+
+  chatMessages: adminProcedure
+    .input(entradaPaginaChat.extend({ leadId: z.number().int().positive() }))
+    .query(({ input }) => paginaChatDoPortal(input.leadId, input)),
 
   sendMessage: adminProcedure.input(z.object({ leadId: z.number().int().positive(), text: z.string().trim().min(1).max(2000) }))
     .mutation(async ({ input }) => {

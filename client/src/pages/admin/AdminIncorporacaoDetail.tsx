@@ -98,12 +98,13 @@ function DetalheEstudo({ id }: { id: string }) {
   const updateMutation = trpc.incorporacao.update.useMutation();
   const { salvar: handleSave, pending: salvandoDados, alterado: dadosAlterados } = useSalvamento(rascunho, async (snapshot, anterior) => {
     if (!snapshot.name.trim() || !snapshot.city.trim()) throw new Error("Preencha o nome do empreendimento e a cidade.");
-    if (snapshot.state && snapshot.state.length !== 2) throw new Error("Informe a UF com duas letras.");
+    // EPIC-033 S-4 (C6): a UF do estudo é obrigatória no banco; apagada, a tela avisa em vez de manter a antiga em silêncio.
+    if (snapshot.state.trim().length !== 2) throw new Error("Informe a UF com duas letras.");
     await updateMutation.mutateAsync({
       id: Number(id),
       name: snapshot.name !== anterior.name ? snapshot.name : undefined,
       city: snapshot.city !== anterior.city ? snapshot.city : undefined,
-      state: snapshot.state !== anterior.state ? snapshot.state || undefined : undefined,
+      state: snapshot.state !== anterior.state ? snapshot.state.trim().toUpperCase() : undefined,
       address: snapshot.address !== anterior.address ? snapshot.address : undefined,
       responsibleUserId: snapshot.responsibleUserId !== anterior.responsibleUserId
         ? (snapshot.responsibleUserId === SEM_RESPONSAVEL ? null : Number(snapshot.responsibleUserId))
