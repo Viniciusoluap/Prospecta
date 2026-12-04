@@ -5,7 +5,8 @@
 // - Só admin e colaborador (por PAPEL, com o módulo WhatsApp), na conexão da EMPRESA. Corretor: nada (a conexão dele não tem Dolores).
 // - Nunca a conversa do dono, a do próprio número da empresa, grupo nem número não identificado ("@lid"); só conversa que existe na
 //   Central da empresa e que a Dolores atenderia (UM cliente do CRM, identificado pelo número como no webhook, e o atendimento a
-//   cliente LIGADO). Com o atendimento desligado, recusa: nada é ligado.
+//   cliente LIGADO; ou contato novo — número de nenhum cadastro — com o atendimento a contatos novos LIGADO, EPIC-025 E13). Com o
+//   interruptor correspondente desligado, recusa: nada é ligado.
 // - O botão nunca chama a IA nem envia mensagem: só grava quem atende a conversa (whatsapp_atendimento_modo) e, ao devolver,
 //   encerra o silêncio automático daquele momento. Tetos, pausa geral, interruptor e filtros da Dolores continuam como estão.
 // - Auditoria em dolores_acoes ("atendimento_conversa"): quem, quando, id da conversa e do lead. Nunca o telefone.
@@ -83,9 +84,14 @@ async function conferir(user: Usuario, numero: string, exigir: boolean): Promise
   const config = await lerConfigAtendimento();
   // a MESMA identificação do webhook (por código, pelo número): só UM cliente do CRM é atendido pela Dolores
   const quem = await identificarRemetente(comDdi(numero)).catch(() => ({ categoria: "varios" as const, leadId: null }));
-  const motivo = quem.categoria !== "cliente" || !quem.leadId
-    ? MOTIVO_NAO_ELEGIVEL[quem.categoria === "cliente" ? "cadastro" : quem.categoria]
-    : !config.clienteLigado ? MOTIVO_NAO_ELEGIVEL.desligado : null;
+  // EPIC-025 E13 (revisão do Codex, PR #357, 3ª rodada, P2): contato novo (número DESCONHECIDO) que a Dolores atende sob o interruptor
+  // PRÓPRIO (`novos_ligado`) também pode ser assumido/devolvido — senão a conversa passada à equipe sem dados para lead ficava com a
+  // equipe para sempre. Com o interruptor de contatos novos desligado, recusa (devolver nunca liga a Dolores para esse número).
+  const motivo = quem.categoria === "desconhecido"
+    ? !config.novosLigado ? MOTIVO_NAO_ELEGIVEL.desconhecido : null
+    : quem.categoria !== "cliente" || !quem.leadId
+      ? MOTIVO_NAO_ELEGIVEL[quem.categoria === "cliente" ? "cadastro" : quem.categoria]
+      : !config.clienteLigado ? MOTIVO_NAO_ELEGIVEL.desligado : null;
   return { instancia: cfg.instancia, chave, leadId: quem.categoria === "cliente" ? quem.leadId : null, elegivel: !motivo, motivo, connId: conn.id };
 }
 

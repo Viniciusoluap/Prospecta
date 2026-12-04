@@ -169,6 +169,9 @@ async function recusarUm(codigo: string, d: Decisor, autor: number | null): Prom
     .set({ situacao: "recusada", decididoEm: d.agora, decididoVia: d.via, decididoPorUserId: d.userId, motivo: d.motivo ? sanitizarTexto(d.motivo).slice(0, 300) : "recusado pelo dono" })
     .where(and(eq(doloresAprovacoes.codigo, codigo), eq(doloresAprovacoes.situacao, "aguardando"))).returning();
   if (!i) return explicar(codigo, d.agora);
+  // EPIC-025 E13: a ação pode ter um desfecho para a recusa (ex.: troca de telefone recusada → conversa com a equipe)
+  const aoRecusar = acaoPorNome(i.funcao)?.aoRecusar;
+  if (aoRecusar) await aoRecusar(i.argumentos).catch(e => console.error("[dolores/fila] falha no desfecho da recusa", erroParaLog(e)));
   await registrarAcao({ funcao: i.funcao, argumentos: i.argumentos, resultado: "recusada", motivo: `item ${codigo} recusado pelo dono (${d.via})`,
     autorUserId: autor, canal: d.via, pedidoId: `fila:${codigo}`, resumo: { aprovacao: codigo, decisao: "recusar" } });
   return { codigo, ok: true, situacao: "recusada", texto: `[${codigo}] recusado; nada foi feito.` };

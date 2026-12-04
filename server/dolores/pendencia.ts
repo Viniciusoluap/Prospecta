@@ -39,6 +39,9 @@ export const JANELA_JA_DECIDIDA_MS = 15 * 60_000;
 /** Proposta vencida há menos que isto: o "pode" recebe "venceu"; mais antiga, segue como conversa comum. */
 export const JANELA_VENCIDA_MS = 60 * 60_000;
 
+/** Funções que nunca entram no "pode todos" (cada uma só com o "pode" à pergunta dela ou nomeada). */
+export const FORA_DO_TODOS: ReadonlySet<string> = new Set(["trocar_telefone_cliente"]);
+
 type ItemDaPendencia = { id: number; codigo: string; funcao: string; argumentos: unknown; resumo: string; situacao: string; venceEm: Date };
 
 const auditar = (resultado: "ok" | "recusada" | "erro", motivo: string, resumo: Record<string, unknown>, c: { mensagemId: number | null; autor: number | null; pedidoId?: string }) =>
@@ -395,7 +398,9 @@ export async function tratarConfirmacaoNomeada(c: ConfirmacaoNomeada, ctx: Conte
   let escolhidos: ItemDaPendencia[];
   if (c.todos) {
     // "pode todos"/"confirmo todos": só os de REGISTRO da proposta aberta (sério nunca vai em lote; de proposta substituída, nunca)
-    const doLote = c.entidade ? candidatos.filter(i => funcaoDaEntidade(i.funcao, c.entidade!)) : candidatos;
+    // EPIC-025 E13 (portão, 2ª passada): a troca de telefone de cliente nunca vai em lote — só com o "pode" à pergunta dela
+    const semLote = candidatos.filter(i => !FORA_DO_TODOS.has(i.funcao));
+    const doLote = c.entidade ? semLote.filter(i => funcaoDaEntidade(i.funcao, c.entidade!)) : semLote;
     escolhidos = doLote.filter(i => daAberta.has(i.id) && nivelDoItem(i.funcao, i.argumentos) === "registro");
     if (!escolhidos.length) {
       const serios = doLote.filter(i => daAberta.has(i.id));

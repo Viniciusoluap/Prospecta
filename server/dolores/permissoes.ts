@@ -112,7 +112,13 @@ export const LIBERADAS_ETAPA_7_FISCAL = ["listar_notas_fiscais", "ver_nota_fisca
  */
 export const LIBERADAS_ETAPA_7_LIMITES = ["consultar_limites_receita"] as const;
 
-const LIBERADAS: Record<number, readonly string[]> = { 1: LIBERADAS_ETAPA_1, 2: LIBERADAS_ETAPA_2, 3: LIBERADAS_ETAPA_3, 4: LIBERADAS_ETAPA_4, 5: LIBERADAS_ETAPA_5, 6: LIBERADAS_ETAPA_6, 7: [...LIBERADAS_ETAPA_7, ...LIBERADAS_ETAPA_7_MEMORIA, ...LIBERADAS_ETAPA_7_MAQUETE, ...LIBERADAS_ETAPA_7_MESAS, ...LIBERADAS_ETAPA_7_AVISOS, ...LIBERADAS_ETAPA_7_REURB, ...LIBERADAS_ETAPA_7_FISCAL, ...LIBERADAS_ETAPA_7_LIMITES] };
+/**
+ * Etapa 7 (cont.) — EPIC-025 E13 (decisão do dono de 03/12: "Troca só com o seu pode"): trocar o telefone de um cadastro pelo número que
+ * se identificou com nome completo + CPF. Proposta SÓ do sistema (nunca ferramenta do modelo: `soDoSistema`); executa com o "pode" do dono.
+ */
+export const LIBERADAS_ETAPA_7_CONTATOS = ["trocar_telefone_cliente"] as const;
+
+const LIBERADAS: Record<number, readonly string[]> = { 1: LIBERADAS_ETAPA_1, 2: LIBERADAS_ETAPA_2, 3: LIBERADAS_ETAPA_3, 4: LIBERADAS_ETAPA_4, 5: LIBERADAS_ETAPA_5, 6: LIBERADAS_ETAPA_6, 7: [...LIBERADAS_ETAPA_7, ...LIBERADAS_ETAPA_7_MEMORIA, ...LIBERADAS_ETAPA_7_MAQUETE, ...LIBERADAS_ETAPA_7_MESAS, ...LIBERADAS_ETAPA_7_AVISOS, ...LIBERADAS_ETAPA_7_REURB, ...LIBERADAS_ETAPA_7_FISCAL, ...LIBERADAS_ETAPA_7_LIMITES, ...LIBERADAS_ETAPA_7_CONTATOS] };
 
 /** Funções previstas para etapas seguintes (ainda não liberadas): a recusa diz quando chegam. Nenhuma depois da etapa 6. */
 export const PREVISTAS: Record<string, number> = {};
