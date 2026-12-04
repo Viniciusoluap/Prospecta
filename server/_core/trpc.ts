@@ -24,12 +24,21 @@ const t = initTRPC.context<TrpcContext>().create({
 export const router = t.router;
 export const publicProcedure = t.procedure;
 
+/**
+ * EPIC-033 S-5 (SEG-08, decisão 8 do dono): termo de consentimento exigido NO SERVIDOR em toda rota logada, não só no
+ * modal do navegador. Regra e rotas livres em server/consentimento.ts (import tardio: aquele arquivo importa este).
+ */
+async function exigirTermo(user: { id: number; createdAt: Date | string | null }, path: string) {
+  await (await import("../consentimento.js")).exigirTermoNoServidor(user, path);
+}
+
 const requireUser = t.middleware(async opts => {
   const { ctx, next } = opts;
 
   if (!ctx.user) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
   }
+  await exigirTermo(ctx.user, opts.path);
 
   return next({
     ctx: {
@@ -58,7 +67,7 @@ const procedureModules: Record<string, AdminModule | AdminModule[]> = {
   // Lote 2, correção 03: Gerador de PCI. `pciModelos` fica fora do mapa (só admin).
   pciGerador: "obras",
   budgetRequests: "projetos",
-  analytics: [],
+  analytics: "painelGerencial",
   emails: [],
   leads: "crm",
   portal: "crm",
@@ -145,6 +154,7 @@ export const adminProcedure = t.procedure.use(
         message: "Sem permissão para este módulo",
       });
     }
+    await exigirTermo(ctx.user, opts.path);
 
     return next({
       ctx: {

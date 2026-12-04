@@ -436,8 +436,11 @@ export const whatsappRouter = router({
     return { status, numero };
   }),
 
+  // EPIC-033 S-5 (A9/SEG-16, decisão 7 do dono): nome e WhatsApp dos corretores só para o admin (papel), nunca para o
+  // colaborador, mesmo com o módulo WhatsApp.
   conexoesCorretores: protectedProcedure.query(async ({ ctx }) => {
     requireModule(ctx, "whatsapp");
+    if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN", message: "Só o administrador vê as conexões dos corretores." });
     const db = getDb();
     const corretores = await db.select({ id: users.id, name: users.name }).from(users).where(eq(users.role, "corretor"));
     if (corretores.length === 0) return [];

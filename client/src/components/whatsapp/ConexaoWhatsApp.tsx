@@ -28,7 +28,7 @@ export function ConexaoWhatsApp({ role, mostrarCorretores = true }: { role: stri
   const [businessPhoneId, setBusinessPhoneId] = useState("");
   const [businessNumero, setBusinessNumero] = useState("");
   const conexao = trpc.whatsapp.minhaConexao.useQuery();
-  const conexoesCorretores = trpc.whatsapp.conexoesCorretores.useQuery(undefined, { enabled: mostrarCorretores && (role === "admin" || role === "colaborador") });
+  const conexoesCorretores = trpc.whatsapp.conexoesCorretores.useQuery(undefined, { enabled: mostrarCorretores && role === "admin" });
   const salvarConexao = trpc.whatsapp.salvarConexao.useMutation({
     onSuccess: () => {
       toast.success("WhatsApp Business configurado com sucesso!");
@@ -95,7 +95,8 @@ export function ConexaoWhatsApp({ role, mostrarCorretores = true }: { role: stri
           </Card>
         )}
 
-        {mostrarCorretores && (role === "admin" || role === "colaborador") && (
+        {/* EPIC-033 S-5: nome e WhatsApp dos corretores só para o admin (decisão 7 do dono). */}
+        {mostrarCorretores && role === "admin" && (
           <Card className={cardCls}>
             <CardHeader><CardTitle className="text-sm text-gray-300">Conexões dos Corretores {conexoesCorretores.data && conexoesCorretores.data.length > 0 && `(${conexoesCorretores.data.length})`}</CardTitle></CardHeader>
             <CardContent>

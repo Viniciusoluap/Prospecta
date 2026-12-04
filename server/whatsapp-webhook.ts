@@ -1,8 +1,7 @@
 // Webhook do WhatsApp Business Cloud API — recebe atualizações assíncronas de
 // status de entrega/leitura. Porta direta de `api/whatsapp/webhook/route.ts`
-// do Grupo Santa Fé, incluindo a verificação HMAC opcional
-// (WHATSAPP_WEBHOOK_SECRET) e a variante sem verificação quando a env não
-// está configurada — mesmo comportamento da origem.
+// do Grupo Santa Fé, com a verificação HMAC (WHATSAPP_WEBHOOK_SECRET).
+// EPIC-033 S-5: sem a variável, o aviso é recusado (a variante sem verificação saiu).
 
 import { Request, Response } from "express";
 import { createHmac, timingSafeEqual } from "crypto";
@@ -31,24 +30,21 @@ async function processarEvento(body: WebhookBody): Promise<void> {
 export async function handleWhatsappWebhook(req: Request, res: Response): Promise<void> {
   const webhookSecret = process.env.WHATSAPP_WEBHOOK_SECRET;
 
-  if (webhookSecret) {
-    const rawBody = req.body instanceof Buffer ? req.body.toString("utf8") : JSON.stringify(req.body);
-    const sig = (req.headers["x-hub-signature-256"] as string | undefined)?.replace("sha256=", "") ?? "";
-    if (!verifyHmac(rawBody, sig, webhookSecret)) {
-      res.status(401).json({ error: "Assinatura inválida" });
-      return;
-    }
-    try {
-      await processarEvento(JSON.parse(rawBody) as WebhookBody);
-    } catch {
-      // ignora payload malformado
-    }
-    res.json({ ok: true });
+  // EPIC-033 S-5 (A9/SEG-11): sem o segredo configurado, recusa (antes aceitava qualquer aviso sem assinatura e deixava
+  // qualquer pessoa marcar mensagens como lidas/falhas no painel de envios).
+  if (!webhookSecret) {
+    res.status(401).json({ error: "Webhook não configurado" });
     return;
   }
 
+  const rawBody = req.body instanceof Buffer ? req.body.toString("utf8") : JSON.stringify(req.body);
+  const sig = (req.headers["x-hub-signature-256"] as string | undefined)?.replace("sha256=", "") ?? "";
+  if (!verifyHmac(rawBody, sig, webhookSecret)) {
+    res.status(401).json({ error: "Assinatura inválida" });
+    return;
+  }
   try {
-    await processarEvento(req.body as WebhookBody);
+    await processarEvento(JSON.parse(rawBody) as WebhookBody);
   } catch {
     // ignora payload malformado
   }

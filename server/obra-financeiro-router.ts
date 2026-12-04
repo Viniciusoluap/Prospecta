@@ -213,8 +213,27 @@ async function exigirEmpreiteiro(id: number | null) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione um empreiteiro cadastrado e ativo." });
 }
 
+type ResumoObra = Awaited<ReturnType<typeof calcularResumoObra>>;
+
+/**
+ * EPIC-033 S-5 (A5/SEG-06, decisão 5 do dono): o empreiteiro não vê investidores. Para os números da tela continuarem
+ * certos (Base e Lucro do Empreiteiro dependem do percentual total dos investidores), cada participação vira
+ * "Investidor" sem id real, nome, documento ou contato. A tela do empreiteiro mostra só o total.
+ */
+export function resumoParaEmpreiteiro(r: ResumoObra): ResumoObra {
+  const anonimo = (i: number) => -(i + 1);
+  return {
+    ...r,
+    investidores: r.investidores.map((inv, i) => ({ ...inv, investidorId: anonimo(i), nome: "Investidor" })),
+    calculo: { ...r.calculo, investidores: r.calculo.investidores.map((inv, i) => ({ ...inv, id: anonimo(i) })) },
+  };
+}
+
 export const obraFinanceiroRouter = router({
-  resumo: adminProcedure.input(z.object({ projectId: z.number().int().positive() })).query(({ input }) => calcularResumoObra(input.projectId)),
+  resumo: adminProcedure.input(z.object({ projectId: z.number().int().positive() })).query(async ({ input, ctx }) => {
+    const r = await calcularResumoObra(input.projectId);
+    return ctx.user.role === "empreiteiro" ? resumoParaEmpreiteiro(r) : r;
+  }),
 
   salvarValores: adminProcedure.input(z.object({
     projectId: z.number().int().positive(),
@@ -268,8 +287,11 @@ export const obraFinanceiroRouter = router({
     return { success: true };
   }),
 
-  listarInvestidores: adminProcedure.query(() =>
-    getDb().select().from(investidores).where(eq(investidores.ativo, true)).orderBy(asc(investidores.nome))),
+  // EPIC-033 S-5 (A5): o empreiteiro não recebe a lista de investidores (documento, telefone e e-mail).
+  listarInvestidores: adminProcedure.query(({ ctx }) => {
+    if (ctx.user.role === "empreiteiro") return [];
+    return getDb().select().from(investidores).where(eq(investidores.ativo, true)).orderBy(asc(investidores.nome));
+  }),
 
   criarInvestidor: adminProcedure.input(z.object({
     nome: z.string().trim().min(2).max(255),
@@ -309,9 +331,13 @@ export const obraFinanceiroRouter = router({
     return { success: true };
   }),
 
-  listarEmpreiteiros: adminProcedure.query(() =>
+  // EPIC-033 S-5 (A5): o empreiteiro só recebe a si mesmo (nada de nome ou e-mail de outros empreiteiros).
+  listarEmpreiteiros: adminProcedure.query(({ ctx }) =>
     getDb().select({ id: users.id, name: users.name, email: users.email }).from(users)
-      .where(and(eq(users.role, "empreiteiro"), eq(users.active, true))).orderBy(asc(users.name))),
+      .where(and(
+        eq(users.role, "empreiteiro"), eq(users.active, true),
+        ctx.user.role === "empreiteiro" ? eq(users.id, ctx.user.id) : undefined,
+      )).orderBy(asc(users.name))),
 
   bpoDisponiveis: adminProcedure.input(z.object({ natureza: z.enum(NATUREZAS) })).query(async ({ input }) => {
     const db = getDb();

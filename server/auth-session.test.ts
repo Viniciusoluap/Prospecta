@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import jwt from "jsonwebtoken";
 import type { Request } from "express";
 import { COOKIE_NAME } from "../shared/const.js";
@@ -9,6 +9,9 @@ import {
   verifySessionToken,
 } from "./_core/auth-utils.js";
 import { getSessionCookieOptions } from "./_core/cookies.js";
+
+// EPIC-033 S-5 (A8): sem JWT_SECRET o segredo das sessões é aleatório por processo; o teste do token legado precisa saber qual é.
+vi.hoisted(() => { process.env.JWT_SECRET ||= "segredo-so-de-teste-com-mais-de-32-caracteres"; });
 
 function request(headers: Record<string, string> = {}, protocol = "http") {
   return { headers, protocol } as Request;
@@ -66,7 +69,7 @@ describe("session revocation via sessionVersion", () => {
   it("normalizes a pre-existing token without the sessionVersion claim to 0", async () => {
     // Simula um token emitido antes desta mudanca (sem o claim sessionVersion) -
     // nao deve quebrar, deve ser tratado como versao 0.
-    const legacyToken = jwt.sign({ userId: 1, name: "Legado" }, process.env.JWT_SECRET ?? "change-me-in-production");
+    const legacyToken = jwt.sign({ userId: 1, name: "Legado" }, process.env.JWT_SECRET!);
     const payload = await verifySessionToken(legacyToken);
     expect(payload).toEqual({ userId: 1, name: "Legado", sessionVersion: 0 });
   });

@@ -216,7 +216,7 @@ function Router() {
         </AdminRoute>
       </Route>
       <Route path="/admin/dashboard">
-        <AdminRoute allowStaffHome>
+        <AdminRoute module="painelGerencial">
           <AdminDashboard />
         </AdminRoute>
       </Route>

@@ -15,7 +15,10 @@ describe("Permissões administrativas", () => {
     expect([...ADMIN_MODULES]).toEqual([
       "crm", "obras", "agenda", "regularizacao", "comissoes", "projetos", "mapa",
       "avaliacoes", "imoveis", "incorporacao", "whatsapp", "bpo", "financiamentos", "juridico", "maquete3d", "sorteios",
+      // EPIC-033 S-5 (decisão 7 do dono): módulo próprio do Painel gerencial.
+      "painelGerencial",
     ]);
+    expect(ADMIN_MODULE_LABELS.painelGerencial).toBe("Painel gerencial");
     expect(ADMIN_MODULE_LABELS.sorteios).toBe("Ecossistema de Sorteio");
   });
 
@@ -26,7 +29,9 @@ describe("Permissões administrativas", () => {
 
   it("colaborador: home e telas comuns abertas; API Contas, usuários e Drive só do admin", () => {
     const tudo = { role: "colaborador", permissions: JSON.stringify(ADMIN_MODULES) };
-    expect(canAccessAdminProcedure({ role: "colaborador", permissions: "[]" }, "analytics.getStats")).toBe(true);
+    // EPIC-033 S-5 (decisão 7 do dono): o Painel gerencial deixou de ser tela comum — só com o módulo próprio.
+    expect(canAccessAdminProcedure({ role: "colaborador", permissions: "[]" }, "analytics.getStats")).toBe(false);
+    expect(canAccessAdminProcedure({ role: "colaborador", permissions: '["painelGerencial"]' }, "analytics.getStats")).toBe(true);
     for (const p of ["paymentSettings.get", "configuracoes.listUsers", "pluggySettings.status", "bancario.sincronizar", "googleDrive.status"])
       expect(canAccessAdminProcedure(tudo, p), p).toBe(false);
     for (const p of ["draws.create", "products.create", "obraFinanceiro.resumo", "incorporacao.list", "leadDocuments.request"])
