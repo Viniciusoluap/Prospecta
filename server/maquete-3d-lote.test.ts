@@ -342,6 +342,46 @@ describe("EPIC-027 C1 — leitura em segundo plano (router, banco em memória, l
       envio: "pdf_original", envioMotivo: "Não foi possível separar só a página 2 (a cópia da página não abriu no leitor de PDF): o arquivo foi inteiro à IA, com a instrução de ler só essa página.",
     });
   });
+
+  // EPIC-033 S-6b (E3): maquete presa em "lendo o projeto" (produção, maquete 14 desde 20/11).
+  it("lote que não termina em 26 h vira erro para tentar de novo, sem cobrar: cancelamento pedido e confirmação devolvida", async () => {
+    const id = await prontoParaIA();
+    emAndamento = 1_000; // a Anthropic nunca termina
+    await colaborador().avancarLeitura({ id });
+    expect(await contador(id)).toBe(1);
+    expect((await colaborador().avancarLeitura({ id })).aguardando?.motivo).toBe("lote"); // dentro do prazo: segue consultando
+    expect(sim.cancelamentos).toEqual([]);
+    relogio = new Date(relogio.getTime() + 26 * 3600_000 + 60_000);
+    const r = await colaborador().avancarLeitura({ id });
+    expect(r.erro).toContain("não devolveu a leitura desta prancha em 26 horas");
+    expect(r.erro).toContain("nada foi cobrado e a confirmação foi devolvida");
+    expect(sim.cancelamentos).toEqual(["msgbatch_simulado_1"]);
+    expect(await contador(id)).toBe(0);
+    const d = await admin().detalhe({ id });
+    expect(d.ia).toMatchObject({ emCurso: false, usadas: 0, lidasNaMaquete: 0 });
+    expect(d.passos.find(p => p.tipo === "prancha_ia")).toMatchObject({ estado: "erro", lote: null });
+    // A lista mostra a leitura parada com erro (e não "Lendo o projeto"); "Tentar de novo" envia outro lote sem pedir confirmação.
+    const linha = (await colaborador().listar()).find(m => m.id === id)!;
+    expect(linha.leituraSituacao).toMatchObject({ codigo: "erro", rotulo: "Leitura parada (erro)" });
+    emAndamento = 0;
+    await colaborador().avancarLeitura({ id });
+    expect(await colaborador().avancarLeitura({ id })).toMatchObject({ erro: null, proximo: { tipo: "montagem" } });
+    expect(enviados).toHaveLength(2);
+  });
+
+  it("lista: leitura com a página fechada aparece como parada (ou na IA a conferir), nunca como lendo para sempre", async () => {
+    const id = await prontoParaIA();
+    expect((await colaborador().listar()).find(m => m.id === id)!.leituraSituacao).toMatchObject({ codigo: "lendo" });
+    emAndamento = 1_000;
+    await colaborador().avancarLeitura({ id });
+    relogio = new Date(relogio.getTime() + 2 * 3600_000);
+    expect((await colaborador().listar()).find(m => m.id === id)!.leituraSituacao).toMatchObject({ codigo: "na_ia", rotulo: "Na IA — abrir para conferir" });
+    relogio = new Date(relogio.getTime() + 25 * 3600_000);
+    expect((await colaborador().listar()).find(m => m.id === id)!.leituraSituacao).toMatchObject({ codigo: "sem_retorno" });
+    // Fora de leitura, nada.
+    const outra = await colaborador().criar({ origem: "projeto", alvoId: 1, tipo: "casa", faixaPreco: "acima_150_ou_sobrado", documentos: [VET] });
+    expect((await colaborador().listar()).find(m => m.id === outra.id)!.leituraSituacao).toBeNull();
+  });
 });
 
 describe("EPIC-027 C1 — adaptador da Message Batches API (SDK simulado)", () => {

@@ -192,6 +192,56 @@ export const progressoLeitura = (e: EstadoLeitura) => ({
   proximo: e.passos.find(p => p.estado !== "feito") ?? null,
 });
 
+// ── EPIC-033 S-6b (E3): a situação REAL de uma leitura "em_leitura" ──
+// A leitura só anda quando a página da maquete está aberta (a tela chama "avançar"); o lote da prancha na IA corre na
+// Anthropic, mas o resultado só é buscado quando alguém abre a maquete de novo. Sem isso, um passo com erro, esperando
+// confirmação ou com a página fechada ficava como "Lendo o projeto" para sempre na lista (maquete 14, desde 20/11).
+
+/** Sem nenhuma gravação na leitura por este tempo, a leitura está parada (ninguém com a página aberta). */
+export const PRAZO_LEITURA_PARADA_MS = 30 * 60 * 1000;
+/**
+ * O lote da Anthropic expira em 24 h (o que não foi lido até lá não é cobrado). Passado este prazo desde o envio, o lote
+ * que ainda não terminou é dado como vencido: o passo vira erro para tentar de novo, com a confirmação devolvida.
+ */
+export const PRAZO_MAXIMO_LOTE_MS = 26 * 60 * 60 * 1000;
+
+export type CodigoSituacaoLeitura = "lendo" | "na_ia" | "aguardando" | "erro" | "parada" | "sem_retorno";
+export type SituacaoLeitura = { codigo: CodigoSituacaoLeitura; rotulo: string; aviso: string | null };
+
+/** O que a lista e a ficha mostram de uma maquete em leitura (sem dado pessoal: só o estado dos passos e as datas). */
+export function situacaoDaLeitura(estado: EstadoLeitura, ultimaAtividade: Date | string | null | undefined, agoraMs: number): SituacaoLeitura {
+  const ultima = ultimaAtividade ? new Date(ultimaAtividade).getTime() : NaN;
+  const velha = !Number.isFinite(ultima) || agoraMs - ultima > PRAZO_LEITURA_PARADA_MS;
+  const parada: SituacaoLeitura = {
+    codigo: "parada", rotulo: "Leitura parada",
+    aviso: "A leitura parou no meio (a página foi fechada antes do fim) e só continua com a maquete aberta. Abra a maquete e clique em “Continuar leitura”.",
+  };
+  const lendo: SituacaoLeitura = { codigo: "lendo", rotulo: ROTULOS_STATUS.em_leitura, aviso: null };
+  const p = estado.passos.find(x => x.estado !== "feito");
+  if (!p) return velha ? parada : lendo;
+  if (p.estado === "erro") {
+    return { codigo: "erro", rotulo: "Leitura parada (erro)",
+      aviso: "Um passo da leitura falhou e ela está parada esperando alguém. Abra a maquete e clique em “Tentar de novo este passo”, “Continuar sem a IA” ou “Ler de novo do zero”." };
+  }
+  if (p.estado === "aguardando") {
+    return { codigo: "aguardando", rotulo: p.aguardando === "chave" ? "Aguardando a chave da IA" : "Aguardando confirmação da IA",
+      aviso: p.aguardando === "chave"
+        ? "A leitura está parada esperando a chave da IA (Integrações → Anthropic). Depois, abra a maquete e clique em “Continuar leitura” — ou siga sem a IA."
+        : "A leitura está parada esperando a confirmação do custo da IA pelo administrador — ou que alguém escolha “Continuar sem a IA”." };
+  }
+  if (p.estado === "executando" && (p.lote || p.loteAProcurar)) {
+    const desde = new Date(p.lote?.enviadoEm ?? p.loteAProcurar?.desde ?? "").getTime();
+    if (Number.isFinite(desde) && agoraMs - desde > PRAZO_MAXIMO_LOTE_MS) {
+      return { codigo: "sem_retorno", rotulo: "Leitura parada (sem retorno da IA)",
+        aviso: "A IA não devolveu a leitura desta prancha no prazo. Abra a maquete: a tela confere o lote na Anthropic e, se a IA não leu, o passo fica para tentar de novo sem cobrança." };
+    }
+    return velha
+      ? { codigo: "na_ia", rotulo: "Na IA — abrir para conferir", aviso: "A prancha foi enviada à IA. O resultado só é buscado com esta maquete aberta: abra a maquete para a tela conferir a resposta." }
+      : { codigo: "na_ia", rotulo: "Lendo pela IA", aviso: null };
+  }
+  return velha ? parada : lendo;
+}
+
 /** PDF escolhido para a leitura. `fonte` diz em que tabela o arquivo está cadastrado ("avulso" = enviado direto no pedido). */
 export const documentoSchema = z.object({
   fonte: z.enum(["projeto", "incorporacao", "avulso"]),

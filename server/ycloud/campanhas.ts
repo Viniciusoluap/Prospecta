@@ -20,7 +20,7 @@ import {
   nomeSeguroParaVariavel, preencherPosicionais, problemaDoParametro, problemaDoTextoFixoDaEquipe, situacaoConvergente, statusNaCentral, telefoneMascarado, telefoneE164,
   textoComparavel, type FonteVariavel,
 } from "../../shared/whatsapp/ycloud.js";
-import { ErroYcloud, criarDescadastroYcloud, enfileirarModeloYcloud } from "../_core/ycloud.js";
+import { ErroYcloud, criarDescadastroYcloud, enfileirarModeloYcloud, explicacaoDoCodigoYcloud } from "../_core/ycloud.js";
 import { getDb } from "../db.js";
 import { auditarYcloud, chaveYcloud, depsYcloud, lerConfigYcloud, segredoWebhookYcloud, type AutorYcloud } from "./config.js";
 import { conferirNumeroYcloud, modelosDaConta, type ConferenciaNumero, type ModeloNaTela } from "./conta.js";
@@ -708,16 +708,50 @@ export async function painelCampanhas() {
   });
 }
 
+/**
+ * EPIC-033 S-6b (E4): o que fazer com cada falha, em português, para a tela da campanha. Produção (23/11): 87 de 88 falhas vieram
+ * do aviso de entrega com `BALANCE_INSUFFICIENT` e o texto em inglês da YCloud — a tela mostrava o texto cru. Códigos da Meta
+ * (numéricos) e da YCloud conhecidos viram um texto fixo (sem dado pessoal); os demais mantêm o motivo gravado (já sem números longos).
+ */
+const FALHAS_CONHECIDAS: Record<string, string> = {
+  BALANCE_INSUFFICIENT: "Saldo insuficiente na YCloud — recarregue o saldo e crie a campanha de novo (quem não recebeu entra outra vez).",
+  "131026": "O número não pode receber a mensagem (sem WhatsApp, aplicativo desatualizado ou sem aceitar os termos do WhatsApp).",
+  "131042": "Problema de pagamento na conta do WhatsApp Business (Meta) — confira a forma de pagamento.",
+  "131047": "Fora da janela de 24 horas: só um modelo aprovado pode ser enviado.",
+  "131048": "O número atingiu o limite de mensagens por spam — aguarde antes de enviar de novo.",
+  "131049": "A Meta não entregou para preservar a experiência da pessoa (limite de mensagens de marketing por pessoa).",
+  "131056": "Mensagens demais seguidas para o mesmo número — aguarde antes de enviar de novo.",
+  "132000": "As variáveis enviadas não conferem com o modelo aprovado.",
+  "132001": "O modelo não existe ou não está aprovado neste idioma.",
+};
+
+export function motivoDaFalha(codigo: string | null | undefined, motivo: string | null | undefined): string {
+  if (codigo && FALHAS_CONHECIDAS[codigo]) return FALHAS_CONHECIDAS[codigo];
+  if (codigo === "OPTOUT" || codigo === "REPETIDO" || codigo === CODIGO_CANCELADA_EM_PAUSA_ADMIN) return motivo ?? "Sem motivo informado";
+  const daYcloud = explicacaoDoCodigoYcloud(codigo);
+  if (daYcloud && !/^A YCloud respondeu/.test(motivo ?? "")) return `${daYcloud.charAt(0).toUpperCase()}${daYcloud.slice(1)}.`;
+  return motivo ?? "Sem motivo informado";
+}
+
 export async function detalheCampanha(campanhaId: number) {
   const db = getDb();
-  const motivos = await db.select({ codigo: ycloudEnvios.erroCodigo, motivo: ycloudEnvios.motivo, n: sql<number>`count(*)`.mapWith(Number) }).from(ycloudEnvios)
+  const brutos = await db.select({ codigo: ycloudEnvios.erroCodigo, motivo: ycloudEnvios.motivo, n: sql<number>`count(*)`.mapWith(Number) }).from(ycloudEnvios)
     .where(and(eq(ycloudEnvios.campanhaId, campanhaId), eq(ycloudEnvios.status, "falhou"))).groupBy(ycloudEnvios.erroCodigo, ycloudEnvios.motivo)
-    .orderBy(desc(sql`count(*)`)).limit(20);
+    .orderBy(desc(sql`count(*)`)).limit(200);
+  // Agrupado pelo motivo explicado: o mesmo código com textos diferentes da YCloud conta numa linha só.
+  const porMotivo = new Map<string, { codigo: string | null; motivo: string; quantidade: number }>();
+  for (const m of brutos) {
+    const motivo = motivoDaFalha(m.codigo, m.motivo);
+    const chave = `${m.codigo ?? ""}\u0000${motivo}`;
+    const atual = porMotivo.get(chave);
+    if (atual) atual.quantidade += m.n; else porMotivo.set(chave, { codigo: m.codigo, motivo, quantidade: m.n });
+  }
+  const motivos = Array.from(porMotivo.values()).sort((a, b) => b.quantidade - a.quantidade).slice(0, 20);
   const falhas = await db.select({ id: ycloudEnvios.id, nome: ycloudEnvios.nome, telefone: ycloudEnvios.telefone, status: ycloudEnvios.status, motivo: ycloudEnvios.motivo, codigo: ycloudEnvios.erroCodigo })
     .from(ycloudEnvios).where(and(eq(ycloudEnvios.campanhaId, campanhaId), inArray(ycloudEnvios.status, ["falhou", "incerto"]))).orderBy(ycloudEnvios.id).limit(200);
   return {
-    motivos: motivos.map(m => ({ codigo: m.codigo, motivo: m.motivo ?? "Sem motivo informado", quantidade: m.n })),
-    falhas: falhas.map(f => ({ id: f.id, nome: f.nome, telefone: telefoneMascarado(f.telefone), status: f.status, motivo: f.motivo, codigo: f.codigo })),
+    motivos,
+    falhas: falhas.map(f => ({ id: f.id, nome: f.nome, telefone: telefoneMascarado(f.telefone), status: f.status, motivo: f.status === "falhou" ? motivoDaFalha(f.codigo, f.motivo) : f.motivo, codigo: f.codigo })),
   };
 }
 

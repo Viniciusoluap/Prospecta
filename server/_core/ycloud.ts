@@ -62,6 +62,9 @@ const MENSAGEM_POR_CODIGO: Record<string, string> = {
   SERVICE_UNAVAILABLE: "YCloud temporariamente indisponível",
 };
 
+/** EPIC-033 S-6b (E4): explicação curta (pt-BR) de um código de erro da YCloud; null quando o código não é conhecido. */
+export const explicacaoDoCodigoYcloud = (codigo: string | null | undefined): string | null => (codigo && MENSAGEM_POR_CODIGO[codigo]) || null;
+
 /** Texto da Meta para quem configura (ex.: "o modelo tem variáveis demais"): sem a chave, sem sequências de dígitos, sem controle, curto. */
 function explicacaoSegura(v: unknown, apiKey: string): string | null {
   if (typeof v !== "string" || !v.trim()) return null;

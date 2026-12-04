@@ -1152,6 +1152,11 @@ export async function getAssignableUsers(conexao: DrizzleDb = getDb()): Promise<
     .orderBy(users.name);
 }
 
+/** EPIC-033 S-6b (E5): usuários ativos (qualquer papel), só id e nome — para conferir o responsável gravado nas tarefas. */
+export async function getActiveUserNames(conexao: DrizzleDb = getDb()): Promise<{ id: number; name: string | null }[]> {
+  return conexao.select({ id: users.id, name: users.name }).from(users).where(eq(users.active, true));
+}
+
 export async function getAssignableUserById(
   id: number,
   conexao: DrizzleDb = getDb()

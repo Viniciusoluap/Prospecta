@@ -1,5 +1,34 @@
 import { getDb } from "./db.js";
-import { sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { tasks, users } from "../drizzle/schema.js";
+
+/**
+ * EPIC-033 S-6b: responsável do escalonamento — antes era o nome fixo "vinicius" no código. Agora: o administrador ativo cadastrado
+ * mais antigo (o dono), resolvido no banco, sem nome no código. Sem administrador ativo, null (a tarefa não é criada).
+ */
+export async function responsavelDoEscalonamento(): Promise<{ id: number; name: string | null } | null> {
+  const [admin] = await getDb().select({ id: users.id, name: users.name }).from(users)
+    .where(and(eq(users.role, "admin"), eq(users.active, true))).orderBy(asc(users.id)).limit(1);
+  return admin ?? null;
+}
+
+/** Tarefa de escalonamento do lead que não respondeu às 10 tentativas (vinculada ao lead, com o id e o nome do responsável). */
+export async function criarTarefaDeEscalonamento(leadId: number, leadName: string | null): Promise<boolean> {
+  const responsavel = await responsavelDoEscalonamento();
+  if (!responsavel) {
+    console.warn(`[FollowUpScheduler] Lead ${leadId}: sem administrador ativo para receber o escalonamento.`);
+    return false;
+  }
+  await getDb().insert(tasks).values({
+    title: "ESCALONAMENTO: Lead sem resposta após 10 tentativas",
+    description: `Lead "${leadName ?? ""}" (ID: ${leadId}) não respondeu após 10 tentativas de follow-up. Ação manual necessária.`,
+    assignedTo: (responsavel.name || `Usuário #${responsavel.id}`).slice(0, 100),
+    assignedUserId: responsavel.id,
+    relatedType: "lead", relatedId: leadId,
+    priority: "critical", status: "pending", dueAt: new Date(),
+  });
+  return true;
+}
 
 /**
  * Schedule 10 attempts × 3 sub-attempts = 30 follow-up rows for a new lead.
@@ -82,20 +111,7 @@ async function processPendingFollowUps(): Promise<void> {
 
         // If this is the 10th attempt (last one), escalate
         if (fu.attempt === 10 && fu.sub_attempt === 3) {
-          await db.execute(sql`
-            INSERT INTO tasks (title, description, assigned_to, priority, status, due_date, lead_id, created_at, updated_at)
-            VALUES (
-              ${`ESCALONAMENTO: Lead sem resposta após 10 tentativas`},
-              ${`Lead "${fu.lead_name}" (ID: ${fu.lead_id}) não respondeu após 10 tentativas de follow-up. Ação manual necessária.`},
-              'vinicius',
-              'critical',
-              'pending',
-              NOW(),
-              ${fu.lead_id},
-              NOW(),
-              NOW()
-            )
-          `);
+          await criarTarefaDeEscalonamento(Number(fu.lead_id), fu.lead_name ?? null);
           console.log(`[FollowUpScheduler] Escalation task created for lead ${fu.lead_id}`);
         }
 
@@ -118,7 +134,7 @@ async function processPendingFollowUps(): Promise<void> {
         SELECT l.id, l.name
         FROM leads l
         WHERE l.stage = 'rejected'
-          AND l.updated_at <= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+          AND l.updated_at <= NOW() - INTERVAL '6 months'
           AND NOT EXISTS (
             SELECT 1 FROM lead_follow_ups lf2
             WHERE lf2.lead_id = l.id

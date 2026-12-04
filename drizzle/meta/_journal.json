@@ -1191,6 +1191,13 @@
       "when": 1796400909001,
       "tag": "0180_controle_migracoes",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796400909002,
+      "tag": "0181_tasks_assigned_user_id",
+      "breakpoints": true
     }
   ]
 }

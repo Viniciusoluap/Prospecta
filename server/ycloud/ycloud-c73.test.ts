@@ -23,7 +23,7 @@ import { ENV } from "../_core/env.js";
 import { getDb } from "../db.js";
 import { appRouter } from "../routers.js";
 import { CHAVE_SEGREDO_WEBHOOK_YCLOUD, CHAVE_SEGREDO_YCLOUD, definirDependenciasYcloud } from "./config.js";
-import { AVISO_AJUSTE_ADMIN, AVISO_NAO_CONCLUIDO, CODIGO_CANCELADA_EM_PAUSA_ADMIN, ehEcoDeCampanhaOficial, expirarReservas, motivoParaEquipe, podeContinuarPausa, textoEhDaCampanha } from "./campanhas.js";
+import { AVISO_AJUSTE_ADMIN, AVISO_NAO_CONCLUIDO, CODIGO_CANCELADA_EM_PAUSA_ADMIN, ehEcoDeCampanhaOficial, expirarReservas, motivoDaFalha, motivoParaEquipe, podeContinuarPausa, textoEhDaCampanha } from "./campanhas.js";
 import { detalheComPapel, separarPapel } from "./config.js";
 import { problemaDoTextoFixoDaEquipe, textoFixoNormalizado } from "../../shared/whatsapp/ycloud.js";
 import { tratarWebhookYcloud, verificarAssinaturaYcloud } from "./webhook.js";
@@ -358,5 +358,36 @@ describe("C7.3 item 5 — frase neutra para o colaborador", () => {
     const doColab = await colab().whatsappOficial.detalheCampanha({ campanhaId });
     expect(doColab.falhas[0].motivo).toBe(AVISO_NAO_CONCLUIDO);
     expect(doColab.motivos.map(m => m.motivo)).toEqual([AVISO_NAO_CONCLUIDO]);
+  });
+});
+
+// ── EPIC-033 S-6b (E4): campanha de 23/11 com 87 falhas por saldo insuficiente (texto cru da YCloud na tela) ──
+describe("EPIC-033 S-6b E4 — motivo da falha claro e agrupado na tela da campanha", () => {
+  it("saldo insuficiente (textos diferentes da YCloud) vira UMA linha em português com o que fazer; código da Meta explicado; sem dado pessoal", async () => {
+    await configurarTudo();
+    const { campanhaId } = await campanha([1, 2, 3]);
+    await admin().whatsappOficial.enviarLote({ campanhaId });
+    const [a, b, c] = await envios();
+    expect(await aviso(evStatus({ id: a.ycloud_id, externalId: a.external_id, status: "failed", errorCode: "BALANCE_INSUFFICIENT", errorMessage: "Insufficient balance." }))).toBeLessThan(300);
+    expect(await aviso(evStatus({ id: b.ycloud_id, externalId: b.external_id, status: "failed", errorCode: "BALANCE_INSUFFICIENT", errorMessage: "Your balance is insufficient for +5599977772222" }))).toBeLessThan(300);
+    expect(await aviso(evStatus({ id: c.ycloud_id, externalId: c.external_id, status: "failed", errorCode: "131026", errorMessage: "Message undeliverable" }))).toBeLessThan(300);
+    const d = await admin().whatsappOficial.detalheCampanha({ campanhaId });
+    expect(d.motivos).toEqual([
+      { codigo: "BALANCE_INSUFFICIENT", motivo: "Saldo insuficiente na YCloud — recarregue o saldo e crie a campanha de novo (quem não recebeu entra outra vez).", quantidade: 2 },
+      { codigo: "131026", motivo: expect.stringContaining("O número não pode receber a mensagem"), quantidade: 1 },
+    ]);
+    expect(d.falhas.map(f => f.motivo)).toEqual([expect.stringContaining("Saldo insuficiente"), expect.stringContaining("Saldo insuficiente"), expect.stringContaining("não pode receber")]);
+    expect(JSON.stringify(d.motivos)).not.toMatch(/99977772222|Maria|João/);
+    // O colaborador vê o mesmo texto (não tem número): sabe que é saldo e que o admin recarrega.
+    await colabNoBanco();
+    const doColab = await colab().whatsappOficial.detalheCampanha({ campanhaId });
+    expect(doColab.motivos[0]).toMatchObject({ codigo: "BALANCE_INSUFFICIENT", quantidade: 2, motivo: expect.stringContaining("Saldo insuficiente na YCloud") });
+  });
+
+  it("motivoDaFalha: códigos próprios mantêm o texto gravado; código da YCloud conhecido vira explicação; desconhecido mantém o motivo", () => {
+    expect(motivoDaFalha("OPTOUT", "Não enviada: a pessoa pediu para não receber.")).toBe("Não enviada: a pessoa pediu para não receber.");
+    expect(motivoDaFalha("RECIPIENT_IN_BLOCK_LIST", "Recipient blocked")).toBe("O destinatário está bloqueado.");
+    expect(motivoDaFalha("XYZ", "Algo")).toBe("Algo");
+    expect(motivoDaFalha(null, null)).toBe("Sem motivo informado");
   });
 });

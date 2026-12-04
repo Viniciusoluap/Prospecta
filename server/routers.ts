@@ -22,6 +22,7 @@ import {
 } from "./_core/asaas.js";
 import { ENV } from "./_core/env.js";
 import * as db from "./db.js";
+import { responsavelSemUsuario } from "../shared/tarefa-responsavel.js";
 import { TRPCError } from "@trpc/server";
 import { validateCPF, cleanCPF } from "../shared/cpf.js";
 import { OBRA_STATUS_TODOS, validarMudancaStatusObra } from "../shared/obra-status.js";
@@ -1876,8 +1877,10 @@ export const appRouter = router({
       )
       .query(async ({ input, ctx }) => {
         requireModule(ctx, "agenda");
-        const rows = await db.getAllTasks(input?.assignedTo);
-        return input?.status ? rows.filter(task => task.status === input.status) : rows;
+        const [rows, ativos] = await Promise.all([db.getAllTasks(input?.assignedTo), db.getActiveUserNames()]);
+        // EPIC-033 S-6b (E5): avisa na tela quando o responsável não é nenhum usuário ativo (fica fora da cobrança automática).
+        const marcadas = rows.map(task => ({ ...task, responsavelSemUsuario: responsavelSemUsuario(task, ativos) }));
+        return input?.status ? marcadas.filter(task => task.status === input.status) : marcadas;
       }),
 
     // Responsáveis selecionáveis: apenas administradores e colaboradores ativos,
@@ -1931,6 +1934,7 @@ export const appRouter = router({
         return db.createTask({
           ...input,
           assignedTo: assignee.name || `Usuário #${assignee.id}`,
+          assignedUserId: assignee.id, // EPIC-033 S-6b (E5): o id vai junto com o nome
           dueAt: horaDaTarefa(input.dueAt) ?? undefined,
           priority: input.priority || "medium",
           status: input.status || "pending",
@@ -1972,6 +1976,7 @@ export const appRouter = router({
           vinculo = relatedType ? { relatedType, relatedId: relatedId! } : { relatedType: null, relatedId: null };
         }
         let resolvedAssignedTo: string | undefined;
+        let resolvedAssignedUserId: number | undefined;
         if (assignedTo !== undefined) {
           const assignee = await db.getAssignableUserById(assignedTo);
           if (!assignee) {
@@ -1981,10 +1986,11 @@ export const appRouter = router({
             });
           }
           resolvedAssignedTo = assignee.name || `Usuário #${assignee.id}`;
+          resolvedAssignedUserId = assignee.id;
         }
         await db.updateTask(id, {
           ...data,
-          ...(resolvedAssignedTo !== undefined ? { assignedTo: resolvedAssignedTo } : {}),
+          ...(resolvedAssignedTo !== undefined ? { assignedTo: resolvedAssignedTo, assignedUserId: resolvedAssignedUserId } : {}),
           ...(vinculo ?? {}),
           dueAt: data.dueAt === null ? null : data.dueAt ? horaDaTarefa(data.dueAt) : undefined,
           completedAt: data.status === "done" ? new Date() : data.status ? null : undefined,

@@ -14,7 +14,7 @@ import { reancorarPortoes, validarComMuro } from "../../shared/maquete-3d/muro.j
 import type { CenarioMassa } from "../../shared/incorporacao/massa.js";
 import {
   FAIXAS_PRECO, MAX_BYTES_PDF_AVULSO, MAX_DOCUMENTOS, ORIGENS_MAQUETE, escopoEnvioMaquete, PODE_REVISAR, comercialSchema, configSchema, documentoSchema, lerComercial, lerEstadoLeitura,
-  motorEfetivo, progressoLeitura, statusInicial, type ConfigMaquete, type DocumentoMaquete, type EstadoLeitura, type OrigemMaquete, type StatusMaquete,
+  motorEfetivo, progressoLeitura, situacaoDaLeitura, statusInicial, type ConfigMaquete, type DocumentoMaquete, type EstadoLeitura, type OrigemMaquete, type StatusMaquete,
 } from "../../shared/maquete-3d/regras.js";
 import { adminProcedure as procedimentoDoPainel, publicProcedure, router } from "../_core/trpc.js";
 import { avisarMaquetePronta, avisarPedidoAprovado, destinatario } from "./avisos.js";
@@ -113,6 +113,8 @@ function paraTela(m: Maquete3d) {
     documentos: lerDocumentos(m.documentos), modeloVersao: m.modeloVersao, revisadoEm: m.revisadoEm, publicadoEm: m.publicadoEm,
     createdAt: m.createdAt, updatedAt: m.updatedAt, token: m.token, comercial: lerComercial(m.comercial),
     progresso: progressoLeitura(leitura),
+    /** EPIC-033 S-6b (E3): em leitura, se ela está andando, parada com erro, esperando alguém ou com a página fechada. */
+    leituraSituacao: m.status === "em_leitura" ? situacaoDaLeitura(leitura, m.updatedAt, agora().getTime()) : null,
     resumo: modelo ? resumoModelo(modelo) : null,
   };
 }
