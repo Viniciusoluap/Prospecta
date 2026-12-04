@@ -1,6 +1,6 @@
 # S-7a — Correções da revarredura final (EPIC-033)
 
-**Status:** InReview
+**Status:** Done
 **Origem:** revarredura S-7 de 04/12 (relatórios em `scratchpad/s7/`: segurança, datas, contrato tela–servidor), na `main` a6170298.
 
 ## Contexto
@@ -52,3 +52,37 @@ corrige os de severidade média e os baixos de correção pequena e segura. Nada
 
 ## Change Log
 - 04/12: criada a partir da revarredura S-7 e implementada (@dev).
+
+## QA Results
+**Portão @qa (Quinn) — 04/12/2026 — veredito: PASS**
+
+Conferência adversarial de cada critério no diff `origin/main...HEAD`:
+- **Relatórios:** o estado guarda "AAAA-MM-DD"; `isoToInputDate` continua coerente com o texto do campo e com o padrão
+  devolvido pelo servidor (`data.from` = início do dia em Imperatriz em ISO; `data.to` com `-03:00`), então a fatia de 10
+  caracteres mostra o dia certo. `periodoDoRelatorio` lê o dia inteiro de Imperatriz (teste em UTC e Fortaleza).
+- **Medições:** `dataSemFusoParaGravar("")` dá `null` → `undefined` (campo opcional); `z.date()` recebe `Date`. O
+  `CurrencyInput` entrega número (no máximo 2 casas) e a tela guarda `String(v)` ("45000.5"), que o `parseNumeroBR` lê como
+  decimal (um ponto + 1–2 dígitos); o `prompt` do recebimento aceita "45.000,00" e "R$ 45.000,00", recusa ≤ 0 e pede
+  confirmação. Instantes no dia de Imperatriz.
+- **Portal:** previsão só com o dia.
+- **Avaliação:** o formulário só aparece depois de carregar o registro, então `null` só sai de campo de fato vazio; colunas
+  `decimal`/`integer` aceitam `null`; com lead vinculado `avaliacaoIdentityFields` sobrescreve CPF/e-mail (o CRM manda).
+- **erroParaLog:** 22 pontos conferidos; `erro-seguro.ts` só importa `shared/dolores/*` e `dados-pessoais.ts` (sem ciclo
+  com `_core`). `cronAutorizado` compara em tempo constante e recusa sem segredo. `requireRole(["cliente"])` nas compras é
+  coerente com "meus bilhetes"/saldo (telas `/comprar-bilhete` e `/comprar-utef` são do cliente logado).
+- **Formulários públicos:** limites iguais às colunas (`leads.phone`/`project_budget_requests.phone` = 20; cidade 100/255);
+  o `errorFormatter` transforma o erro de validação em frase.
+
+**Correção feita pelo QA (commit local):** as telas Contato, Cursos e Projetos/Orçamentos não tinham `maxLength`; um telefone
+com mais de 20 caracteres ou uma mensagem longa só era recusado ao enviar. Incluído `maxLength={20}` nos telefones,
+`maxLength={4500}` na mensagem do Contato (as notas somam o prefixo dos serviços, teto 5.000) e `maxLength={5000}` na
+mensagem do orçamento.
+
+**Observações (informativas, sem bloqueio):**
+- Avaliação com lead cujo cadastro no CRM não tem CPF/e-mail: o `undefined` de `avaliacaoIdentityFields` prevalece sobre o
+  `null` da tela e o valor antigo da avaliação fica (comportamento anterior; o campo está travado na tela nesse caso).
+- "Valor do serviço" igual a 0 vira `null` (o `CurrencyInput` trata zero como vazio).
+
+**Testes (um arquivo por vez):** `s7-revarredura` 9/9 em TZ=UTC e TZ=America/Fortaleza; regressão em UTC:
+`auditoria-seguranca-s5` 29/29, `obra-medicoes-s2` 3/3, `relatorios` 5/5, `avaliacao-endereco` 10/10, `datas-epic033` 16/16,
+`s4-campos-e-autor` 9/9, `vinculos-reais` 10/10, `rbac-legacy-migration` 12/12, `codex-review-round2` 2/2. `tsc --noEmit` sem erros.

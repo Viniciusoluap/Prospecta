@@ -101,7 +101,7 @@ export default function Contato() {
                         </div>
                         <div>
                           <Label className="text-gray-300">Telefone / WhatsApp *</Label>
-                          <Input value={telefone} onChange={(e) => setTelefone(e.target.value)} required
+                          <Input value={telefone} onChange={(e) => setTelefone(e.target.value)} required maxLength={20}
                             placeholder="(99) 9 9999-9999"
                             className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1" />
                         </div>
@@ -124,7 +124,7 @@ export default function Contato() {
                       </div>
                       <div>
                         <Label className="text-gray-300">Mensagem</Label>
-                        <Textarea value={mensagem} onChange={(e) => setMensagem(e.target.value)} rows={4}
+                        <Textarea value={mensagem} onChange={(e) => setMensagem(e.target.value)} rows={4} maxLength={4500}
                           placeholder="Conte-nos mais sobre o que você precisa..."
                           className="bg-[#2C3E50] border-[#C9A961]/30 text-white mt-1" />
                       </div>
