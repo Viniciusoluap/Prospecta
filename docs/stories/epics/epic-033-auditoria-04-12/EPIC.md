@@ -17,7 +17,8 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | S-6a Fila da classificação da Dolores (reprocessar, autorizado pelo dono em 04/12) | E1 (S-2 AC6): a fila anda sozinha nos crons da Dolores que já existem, com as mesmas travas | Done (QA PASS, 04/12) |
 | S-6 Migrações e schema | E2, D1 (banco recriável só com o repositório, conferência automática do schema, controle `prospecta_migracoes`; lista de procedimentos tRPC sem uso) | Done (QA PASS, 04/12) |
 | S-6b Achados da produção (E3–E5) | E3 (maquete presa em leitura), E4 (motivo da falha da campanha YCloud), E5 (responsável da tarefa por id + aviso; escalonamento sem nome fixo) | Done (QA PASS, 04/12) |
-| S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Pendente |
+| S-7a Correções da revarredura | datas (Relatórios, Medições, Portal), valores BR nas Medições, avaliação apaga campos, logs sem dado pessoal, compras só cliente, limites dos formulários públicos, cron com tempo constante | Done (QA PASS, 04/12) |
+| S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Em andamento (segurança, datas e contrato feitos; teste em tela por perfil a seguir) |
 
 Itens detalhados (arquivo:linha, reprodução, correção) estão no `PROMPT.md` e nos relatórios.
 

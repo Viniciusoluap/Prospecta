@@ -67,13 +67,16 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   à fila). Juntada na branch de trabalho; PR em seguida.
 - 3 testes da Dolores falham também na `main` (fora do EPIC-033): `e8-respostas-e-custo` (mês fixo), `c5-e1-voz` e
   `correcoes-e3` (ação `trocar_telefone_cliente`, 26 ações vs 25) — corrigir à parte.
-- Depois: S-7.
+- S-6a PUBLICADA: PR #367 mesclado (a6170298), Codex sem achados. Fila na produção às 19:03Z (16:03 de Imperatriz):
+  212 `a_classificar` + 21 `erro` — conferir a queda depois dos crons.
+- S-7 (revarredura, só leitura, relatórios em scratchpad/s7/): segurança 17/19 corrigidos (2 informativos), datas 14/23
+  corrigidos (3 médios novos), contrato 27/39 corrigidos (2 médios novos). Nada alto/crítico.
+- S-7a (correções da revarredura): QA PASS; PR em seguida. Depois: teste em tela por perfil e tabela final ao dono.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- S-6a: PR, Codex, merge, Vercel; depois conferir no Neon que a contagem `a_classificar`/`erro` de `dolores_grupo_mensagens`
-  cai a cada hora.
-- S-7 (revarredura e tabela final).
+- S-7a: PR, Codex, merge, Vercel. Conferir no Neon a queda da fila (`SELECT situacao, count(*) FROM dolores_grupo_mensagens GROUP BY 1`).
+- S-7: teste em tela por perfil (Postgres local + Playwright, como no relatório 06) e a tabela final item a item ao dono.
