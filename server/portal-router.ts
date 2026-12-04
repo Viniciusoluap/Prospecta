@@ -6,7 +6,7 @@ import { DOCUMENT_LIMIT, readUpload, clearUpload } from "./document-upload-chunk
 import { FINANCING_DOCUMENT_MIMES, saveFinancingDocument } from "./financing-document-upload.js";
 import { FINANCIAMENTO_CHECKLIST_PADRAO } from "../shared/financiamento.js";
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, gt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   imoveis,
@@ -33,6 +33,7 @@ import { agendarVisitaDoLead, opcoesDaVisitaDoLead } from "./operacional-router.
 import { visitInput } from "../shared/operacional.js";
 import { readPrivateDocument, tryDriveUpload, uploadPrivateDocument } from "./drive-documents.js";
 import { readPrivateDbFile } from "./private-document-files.js";
+import { entradaPaginaChat, paginaChatDoPortal } from "./chat-paginado.js";
 import { isClientRole, requireClientContext } from "./profile-context.js";
 
 const visitStatus = z.enum([
@@ -537,23 +538,10 @@ export const portalRouter = router({
       return { fileName: row.document.type === "anexo" ? row.document.name : nomeContrato(row.partyB,row.document.type), base64: data.toString("base64") };
     }),
 
+  // EPIC-033 S-4 (C2): as N mais recentes (antes eram as 100 PRIMEIRAS e as novas sumiam); "antesDe" carrega as anteriores.
   messages: protectedProcedure
-    .input(z.object({ after: z.date().optional() }).optional())
-    .query(async ({ ctx, input }) => {
-      const leadId = clientLeadId(ctx);
-      const where = input?.after
-        ? and(
-            eq(portalChatMessages.leadId, leadId),
-            gt(portalChatMessages.createdAt, input.after)
-          )
-        : eq(portalChatMessages.leadId, leadId);
-      return getDb()
-        .select()
-        .from(portalChatMessages)
-        .where(where)
-        .orderBy(asc(portalChatMessages.createdAt))
-        .limit(100);
-    }),
+    .input(entradaPaginaChat.optional())
+    .query(async ({ ctx, input }) => paginaChatDoPortal(clientLeadId(ctx), input ?? {})),
 
   sendMessage: protectedProcedure
     .input(z.object({ text: z.string().trim().min(1).max(2000) }))
@@ -591,14 +579,14 @@ export const portalRouter = router({
           .from(portalContracts)
           .where(eq(portalContracts.leadId, input.leadId))
           .orderBy(desc(portalContracts.createdAt));
-        const messages = await db
-          .select()
-          .from(portalChatMessages)
-          .where(eq(portalChatMessages.leadId, input.leadId))
-          .orderBy(asc(portalChatMessages.createdAt))
-          .limit(100);
-        return { account: account ?? null, visits, contracts, messages };
+        // EPIC-033 S-4 (C2): a página mais recente do chat; as anteriores vêm por portal.admin.messages.
+        const chat = await paginaChatDoPortal(input.leadId);
+        return { account: account ?? null, visits, contracts, messages: chat.mensagens, mensagensAnteriores: chat.temAnteriores };
       }),
+
+    messages: adminProcedure
+      .input(entradaPaginaChat.extend({ leadId: z.number().int().positive() }))
+      .query(({ input }) => paginaChatDoPortal(input.leadId, input)),
 
     provisionAccess: adminProcedure
       .input(

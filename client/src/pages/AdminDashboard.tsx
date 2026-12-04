@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumeroInput } from "@/components/ui/numero-input";
@@ -153,6 +154,8 @@ export default function AdminDashboard() {
   );
   const saveGoal = trpc.analytics.saveMonthlyGoal.useMutation({
     onSuccess: () => utils.analytics.getManagementDashboard.invalidate(),
+    // EPIC-033 S-4 (C9): falha ao salvar a meta aparece (antes ficava só no console).
+    onError: e => toast.error(e.message || "Não foi possível salvar a meta."),
   });
 
   const metrics = useMemo(() => {

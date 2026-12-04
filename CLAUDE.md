@@ -491,3 +491,6 @@ depois de responder às decisões abaixo. Handoff a cada etapa: `HANDOFF-04-12-A
 9. **Continua exigindo o dono**: apagar/alterar dados existentes (inclusive datas já gravadas erradas, tokens em e-mails antigos,
    maquete presa, tarefas sem responsável), reprocessar a fila de classificação da Dolores (gasta créditos), remover
    tabela/coluna, credenciais, serviço pago e mensagem a cliente/terceiro.
+10. **Respostas do dono em 04/12 às dúvidas da S-4** (não perguntar de novo): o SLA da tarefa passa a ser EDITÁVEL (na
+   criação e no "Editar"); o tipo de projeto continua vindo do CRM (o digitado na obra é só informação); a UF da
+   incorporação continua obrigatória (a tela avisa em vez de deixar apagar).

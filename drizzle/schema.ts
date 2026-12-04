@@ -915,6 +915,9 @@ export const leads = pgTable("leads", {
   incomeType: leadIncomeTypeEnum("income_type"),
   fgtsAmount: decimal("fgts_amount", { precision: 15, scale: 2 }),
   pisFgts: varchar("pis_fgts", { length: 20 }),
+  // EPIC-033 S-4 (C5, migração 0179): FGTS (usa ou não) e Interesse do lead; NULL = não informado.
+  fgts: boolean("fgts"),
+  interest: varchar("interest", { length: 20 }).$type<"house" | "lot" | "financing" | "construction">(),
   hasSpouse: boolean("has_spouse").default(false),
   spouseName: varchar("spouse_name", { length: 255 }),
   incomeComposition: boolean("income_composition").default(false),

@@ -97,8 +97,9 @@ export default function AdminAvaliacaoEditar() {
       quartos: form.quartos ? parseInt(form.quartos) : undefined,
       banheiros: form.banheiros ? parseInt(form.banheiros) : undefined,
       vagas: form.vagas ? parseInt(form.vagas) : undefined,
-      dataVistoria: form.dataVistoria || undefined,
-      prazoEntrega: form.prazoEntrega || undefined,
+      // EPIC-033 S-4 (C6): data apagada vai como null (o servidor grava vazio).
+      dataVistoria: form.dataVistoria || null,
+      prazoEntrega: form.prazoEntrega || null,
       valorServico: form.valorServico ? parseFloat(form.valorServico) : undefined,
       observacoes: form.observacoes,
       leadId: form.leadId !== "none" ? parseInt(form.leadId) : undefined,

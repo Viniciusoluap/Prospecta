@@ -61,7 +61,7 @@ function fakeDb(respostas: Map<Tabela, unknown[][]>) {
     return c;
   };
   const execute = vi.fn(async (_q: unknown) => { escritas.push({ op: "execute" }); return { rows: [] as unknown[] }; });
-  vi.mocked(getDb).mockReturnValue({ select, insert: escrita("insert"), update: escrita("update"), delete: escrita("delete"), execute } as never);
+  vi.mocked(getDb).mockReturnValue({ select, selectDistinct: select, insert: escrita("insert"), update: escrita("update"), delete: escrita("delete"), execute } as never);
   return { escritas, execute };
 }
 const conn = { id: 3, userId: 1, provider: "evolution", instancia: "prospecta-u1", status: "conectado", numero: "5599", tokenEncrypted: null, phoneNumberId: null };
@@ -292,7 +292,8 @@ describe("Item 4 — mídia nas conversas", () => {
   it("lista da conversa informa a mídia e se o arquivo já foi baixado", async () => {
     fakeDb(new Map<Tabela, unknown[][]>([
       [whatsappConnections, [[conn]]],
-      [whatsappMessages, [[
+      // EPIC-033 S-4 (C4): números gravados da conversa, lead gravado mais antigo e a página de mensagens (nessa ordem).
+      [whatsappMessages, [[{ destinatario: "5599981392210" }], [], [
         { id: 11, destinatario: "5599981392210", leadId: null, direcao: "entrada", lida: true, mensagem: "[áudio]", status: "recebida", createdAt: new Date(), midiaTipo: "audio", midiaMime: "audio/ogg", midiaNome: null, midiaTamanho: 10 },
         { id: 12, destinatario: "5599981392210", leadId: null, direcao: "entrada", lida: true, mensagem: "[imagem]", status: "recebida", createdAt: new Date(), midiaTipo: "imagem", midiaMime: "image/jpeg", midiaNome: null, midiaTamanho: 10 },
       ]]],

@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { mutarComProgresso } from "@/lib/envio-progresso";
+import { useChatComAnteriores } from "@/hooks/useChatComAnteriores";
 import { rotulo } from "@shared/rotulos";
 import { ASSINATURA_STATUS, CONTRATO_STATUS, CONTRATO_TIPOS, ContratoInput } from "../../../../shared/juridico";
 
@@ -58,7 +59,32 @@ export default function AdminJuridico() {
   const { data: modelOptions, error: modelOptionsError } = trpc.juridico.modelOptions.useQuery(undefined, { enabled: formOpen && !selectedId });
   const { data: detail } = trpc.juridico.getById.useQuery({ id: selectedId || 0 }, { enabled: !!selectedId });
   const { data: chats = [] } = trpc.juridico.chats.useQuery(undefined, { enabled: tab === "chat" });
-  const invalidate = async () => Promise.all([utils.juridico.list.invalidate(), utils.juridico.getById.invalidate(), utils.juridico.chats.invalidate()]);
+  // EPIC-033 S-4 (C3): uma linha por cliente (última mensagem e não lidas) e o histórico de cada um em páginas.
+  const chatPagina = trpc.juridico.chatMessages.useQuery({ leadId: chatLeadId ?? 0 }, { enabled: tab === "chat" && !!chatLeadId });
+  const chatAberto = useChatComAnteriores({
+    recentes: chatPagina.data,
+    buscarAnteriores: antesDe => utils.juridico.chatMessages.fetch({ leadId: chatLeadId ?? 0, antesDe }),
+    chave: chatLeadId,
+  });
+  const invalidate = async () => Promise.all([utils.juridico.list.invalidate(), utils.juridico.getById.invalidate(), utils.juridico.chats.invalidate(), utils.juridico.chatMessages.invalidate()]);
+  // EPIC-033 S-4 (C9): abrir a conversa marca como lidas as mensagens do cliente (sem botão novo); o contador some da lista.
+  const ultimaMarcacao = useRef<string | null>(null);
+  // Em erro o pedido fica guardado (sem nova tentativa em laço — Codex #362); trocar de conversa ou chegar mensagem nova tenta de novo.
+  const marcarLido = trpc.juridico.markChatRead.useMutation({ onSuccess: () => utils.juridico.chats.invalidate() });
+  useEffect(() => { ultimaMarcacao.current = null; }, [chatLeadId]);
+  const naoLidasAbertas = chats.find(c => c.leadId === chatLeadId)?.naoLidas ?? 0;
+  // Codex #362: trocar de conversa enquanto a marcação anterior ainda está em andamento não pode deixar a nova sem marcar —
+  // a condição é reavaliada quando a marcação termina; o mesmo pedido (cliente + contagem) não é repetido.
+  useEffect(() => {
+    if (tab !== "chat" || !chatLeadId || marcarLido.isPending) return;
+    // Sem não lidas: libera a próxima marcação (mensagem nova depois de zerar volta a ser marcada — Codex #362).
+    if (naoLidasAbertas <= 0) { ultimaMarcacao.current = null; return; }
+    const pedido = `${chatLeadId}:${naoLidasAbertas}`;
+    if (ultimaMarcacao.current === pedido) return;
+    ultimaMarcacao.current = pedido;
+    marcarLido.mutate({ leadId: chatLeadId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, chatLeadId, naoLidasAbertas, marcarLido.isPending]);
   const criar = trpc.juridico.create.useMutation({ onSuccess: async item => { await invalidate(); setFormOpen(false); setSelectedId(item.id); toast.success("Contrato criado"); }, onError: e => toast.error(e.message) });
   const gerar = trpc.juridico.generatePdf.useMutation({ onSuccess: async () => { await invalidate(); toast.success("PDF gerado e salvo nos documentos do contrato"); }, onError: e => toast.error(e.message) });
   const confirmar = trpc.juridico.confirmarAssinaturas.useMutation({onSuccess:async()=>{await invalidate();toast.success("Contrato confirmado como assinado por todos");},onError:e=>toast.error(e.message)});
@@ -113,10 +139,10 @@ export default function AdminJuridico() {
   }
 
   const chatLeads = useMemo(() => {
-    const ids = new Set(chats.map(item => item.message.leadId));
-    return (options?.leads || []).filter(lead => ids.has(lead.id) || lead.id === chatLeadId);
+    const lista = chats.map(item => ({ id: item.leadId, name: item.leadName, naoLidas: item.naoLidas }));
+    const escolhido = chatLeadId && !lista.some(l => l.id === chatLeadId) ? (options?.leads || []).find(lead => lead.id === chatLeadId) : undefined;
+    return escolhido ? [{ id: escolhido.id, name: escolhido.name, naoLidas: 0 }, ...lista] : lista;
   }, [chats, options, chatLeadId]);
-  const activeChat = chats.filter(item => item.message.leadId === chatLeadId);
   const totalActive = contracts.filter(item => item.contract.status === "ativo").reduce((sum, item) => sum + Number(item.contract.value), 0);
 
   function payload(form: HTMLFormElement): ContratoInput {
@@ -154,7 +180,7 @@ export default function AdminJuridico() {
       <div className="flex flex-wrap gap-2"><Button variant={tab === "contratos" ? "default" : "outline"} onClick={() => setTab("contratos")}><FileText className="mr-2 h-4 w-4" />Contratos</Button><Button variant={tab === "chat" ? "default" : "outline"} onClick={() => setTab("chat")}><MessageSquare className="mr-2 h-4 w-4" />Atendimento</Button><Button variant={tab === "certificados" ? "default" : "outline"} onClick={() => setTab("certificados")}>Certificados digitais</Button><Button variant={tab === "assinador" ? "default" : "outline"} onClick={() => setTab("assinador")}><PenLine className="mr-2 h-4 w-4" />Assinador</Button></div>
       {tab === "assinador" ? usuario && <Suspense fallback={<p>Carregando assinador…</p>}><AssinadorJuridico owner={usuario.id} irParaCertificados={() => setTab("certificados")} /></Suspense> : tab === "certificados" ? usuario && <Suspense fallback={<p>Carregando certificados…</p>}><CertificadosJuridico owner={usuario.id} admin={usuario.role === "admin"} fechar={() => {}} concluiu={invalidate} /></Suspense> : tab === "contratos" ? <Card className="border-[#C9A961]/20 bg-[#2C3E50] text-white"><CardContent className="space-y-2 pt-6">{contracts.length === 0 ? <p className="py-10 text-center text-gray-400">Nenhum contrato cadastrado</p> : contracts.map(({ contract, leadName, propertyTitle }) => <button key={contract.id} onClick={() => setSelectedId(contract.id)} className="grid w-full gap-2 rounded-lg bg-[#1A2332] p-4 text-left text-white hover:ring-1 hover:ring-[#C9A961]/50 md:grid-cols-4">
         <div><p className="font-semibold">{tituloContrato(contract.partyB)}</p><p className="text-xs text-gray-400">{labels[contract.type] || contract.type}</p></div><div><p>{contract.partyA || leadName || "Parte não informada"}</p><p className="text-xs text-gray-400">{propertyTitle || "Sem imóvel"}</p></div><div><p className="text-[#C9A961]">{money(contract.value)}</p><p className="text-xs text-gray-300">{rotulo(contract.status)}</p></div><div><p className="text-sm">Assinatura: {rotuloAssinatura(contract.signatureStatus)}</p></div>
-      </button>)}</CardContent></Card> : <div className="grid gap-4 md:grid-cols-[280px_1fr]"><Card className="border-[#C9A961]/20 bg-[#2C3E50] text-white"><CardContent className="space-y-2 pt-6"><Select value={chatLeadId ? String(chatLeadId) : undefined} onValueChange={v => setChatLeadId(Number(v))}><SelectTrigger><SelectValue placeholder="Selecionar cliente" /></SelectTrigger><SelectContent>{(options?.leads || []).map(lead => <SelectItem key={lead.id} value={String(lead.id)}>{lead.name}</SelectItem>)}</SelectContent></Select>{chatLeads.map(lead => <Button key={lead.id} variant="ghost" className="w-full justify-start" onClick={() => setChatLeadId(lead.id)}>{lead.name}</Button>)}</CardContent></Card><Card className="border-[#C9A961]/20 bg-[#2C3E50] text-white"><CardContent className="pt-6"><div className="mb-4 h-[360px] space-y-2 overflow-y-auto rounded bg-[#1A2332] p-3">{activeChat.map(({ message }) => <div key={message.id} className={`max-w-[80%] rounded p-2 text-sm ${message.sender === "cliente" ? "bg-slate-700" : "ml-auto bg-[#C9A961] text-[#1A2332]"}`}><p>{message.text}</p><p className="mt-1 text-[10px] opacity-60">{new Date(message.createdAt).toLocaleString("pt-BR")}</p></div>)}</div><form onSubmit={event => { event.preventDefault(); if (!chatLeadId) return; const data = new FormData(event.currentTarget); send.mutate({ leadId: chatLeadId, text: String(data.get("text")) }); event.currentTarget.reset(); }} className="flex gap-2"><Input name="text" required placeholder="Mensagem ao cliente" /><Button type="submit" disabled={!chatLeadId}><Send className="h-4 w-4" /></Button></form></CardContent></Card></div>}
+      </button>)}</CardContent></Card> : <div className="grid gap-4 md:grid-cols-[280px_1fr]"><Card className="border-[#C9A961]/20 bg-[#2C3E50] text-white"><CardContent className="space-y-2 pt-6"><Select value={chatLeadId ? String(chatLeadId) : undefined} onValueChange={v => setChatLeadId(Number(v))}><SelectTrigger><SelectValue placeholder="Selecionar cliente" /></SelectTrigger><SelectContent>{(options?.leads || []).map(lead => <SelectItem key={lead.id} value={String(lead.id)}>{lead.name}</SelectItem>)}</SelectContent></Select>{chatLeads.map(lead => <Button key={lead.id} variant="ghost" className="w-full justify-between" onClick={() => setChatLeadId(lead.id)}><span className="truncate">{lead.name}</span>{lead.naoLidas > 0 && <span className="ml-2 rounded-full bg-[#C9A961] px-2 text-xs font-bold text-[#1A2332]" aria-label={`${lead.naoLidas} não lida(s)`}>{lead.naoLidas}</span>}</Button>)}</CardContent></Card><Card className="border-[#C9A961]/20 bg-[#2C3E50] text-white"><CardContent className="pt-6"><div className="mb-4 h-[360px] space-y-2 overflow-y-auto rounded bg-[#1A2332] p-3">{chatAberto.temAnteriores && <div className="text-center"><Button type="button" size="sm" variant="outline" disabled={chatAberto.carregando} onClick={() => void chatAberto.carregarAnteriores()}>{chatAberto.carregando ? "Carregando..." : "Carregar anteriores"}</Button>{chatAberto.erro && <p className="mt-1 text-xs text-red-300">{chatAberto.erro}</p>}</div>}{chatAberto.mensagens.map(message => <div key={message.id} className={`max-w-[80%] rounded p-2 text-sm ${message.sender === "cliente" ? "bg-slate-700" : "ml-auto bg-[#C9A961] text-[#1A2332]"}`}><p>{message.text}</p><p className="mt-1 text-[10px] opacity-60">{new Date(message.createdAt).toLocaleString("pt-BR")}</p></div>)}</div><form onSubmit={event => { event.preventDefault(); if (!chatLeadId) return; const data = new FormData(event.currentTarget); send.mutate({ leadId: chatLeadId, text: String(data.get("text")) }); event.currentTarget.reset(); }} className="flex gap-2"><Input name="text" required placeholder="Mensagem ao cliente" /><Button type="submit" disabled={!chatLeadId}><Send className="h-4 w-4" /></Button></form></CardContent></Card></div>}
     </main>
 
     <Dialog open={formOpen} onOpenChange={setFormOpen}><DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto border-[#C9A961]/30 bg-[#1A2332] text-white"><DialogHeader><DialogTitle>{detail ? "Editar contrato" : "Novo contrato"}</DialogTitle></DialogHeader>{detail ? <ContractForm initial={detail.contract} options={options} onSubmit={event => {

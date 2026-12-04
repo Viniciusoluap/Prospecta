@@ -1,6 +1,6 @@
 # S-3 — Datas e horas: conversor único de Imperatriz (EPIC-033)
 
-**Status:** InReview
+**Status:** Done (PR #360, 04/12)
 **Origem:** auditoria de 03–04/12 — Pacote B do `PROMPT.md` (B1–B7) e varredura `relatorios/02-datas-horarios.md` (DH-01 a DH-11, DH-S1 a DH-S6).
 **Branch de trabalho:** `wip-s3` (commits locais; push/PR com o @devops).
 

@@ -28,12 +28,20 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 
 ## Pendências
 - Autorização do dono para reprocessar a fila da classificação da Dolores (195 `a_classificar`, 19 `erro`): gasta créditos.
-- S-3 (datas e horas): implementada (B1–B7, S1–S3), portão de QA CONCERNS → I-1 (relatório sem o que foi quitado de
-  manhã) e N-1/N-3/N-5/N-8 corrigidos; trazida para a branch de trabalho (merge de `wip-s3`); PR aberto, aguardando Codex.
+- S-3 (datas e horas): PUBLICADA — PR #360 mesclado (809f4d81). QA CONCERNS → I-1 e N-1/N-3/N-5/N-8 corrigidos; Codex
+  2 achados reais (pagamento é data só dia no filtro do DRE/receita realizada e no mês do DRE; transação financeira paga
+  passa a gravar o dia ao meio-dia UTC) corrigidos; 3ª revisão "Completed" sem achados.
   Pendências registradas na story: N-2 (pago_em antigo entre 21h e 24h aparece no dia seguinte — corrigir dados é decisão
   do dono), N-4 (vencimento Asaas "amanhã" em UTC), N-6, N-7; DH-10 foi para a S-4; S4 (cron MCMV às 05h) é horário, não fuso.
   Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
-- S-4 (telas C2–C9 + DH-10): em implementação pelo @dev na branch local `wip-s4` (worktree no scratchpad, sem push).
+- S-3 na Vercel: READY (dpl_GfMbzAL9PE2AmSeYSokQ7EXKAcQn), sem erro de execução nas 2 h seguintes.
+- S-4 (telas C2–C9 + DH-10): QA PASS (achados LOW 2 e 3 corrigidos); SLA da tarefa editável (decisão do dono); trazida para a
+  branch de trabalho junto com a `main` (#361); tsc 0 erros. **Migração 0179 APLICADA no Neon** (fgts, interest, CHECK
+  `leads_interest_ck`; 162 leads, todos "não informado"). PR aberto, aguardando o Codex.
+- Fila da classificação da Dolores: o dono AUTORIZOU reprocessar (04/12). Estado: 210 `a_classificar` + 21 `erro` (tentativas 1),
+  teto de 30/dia. Hoje só o botão da tela (3 por clique) e o webhook disparam a classificação; fazer o cron das rondas esvaziar
+  a fila sozinho, dentro do teto e das travas (próxima etapa, junto da S-6).
+- S-5 (A5–A9): em implementação pelo @dev em `wip-s5`.
 - S-5 a S-7.
 
 ## Testes
@@ -41,6 +49,5 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- PR da S-3: esperar o Codex "Completed", corrigir achados reais, mesclar e conferir a Vercel.
 - S-4: receber o relatório do @dev (`wip-s4`), portão de QA, merge na branch de trabalho, PR, Codex, merge, Vercel.
   A S-4 tem migração ADITIVA (colunas FGTS/Interesse do lead): aplicar no Neon antes/junto do merge.
