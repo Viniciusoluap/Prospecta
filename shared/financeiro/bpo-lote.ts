@@ -2,6 +2,7 @@
 // filtros da aba aplicados no servidor e "Combinar pagamentos". Regras puras (sem banco/rede).
 // Gêmeo no Santa Fé: web/src/lib/bpo-lote.ts.
 import { lancamentoNoCentro } from "./centros-custo.js";
+import { prazoVencido } from "../datas.js";
 
 /** Texto exigido para confirmar exclusões (case-sensitive, sem acento). */
 export const CONFIRMACAO_EXCLUSAO = "EXCLUIR";
@@ -105,7 +106,8 @@ export function filtrarLancamentosLote<T extends LancamentoFiltravel>(itens: T[]
     if (f.clienteId != null && f.clienteId !== "" && String(l.clienteId) !== String(f.clienteId)) return false;
     if (f.mes && !l.competencia.endsWith(`-${f.mes}`)) return false;
     if (f.ano && !l.competencia.startsWith(`${f.ano}-`)) return false;
-    const vencido = !l.pago && new Date(l.vencimento) < agora;
+    // EPIC-033 S-3 (B3): compara o DIA do vencimento com o hoje de Imperatriz; no próprio dia ainda não venceu.
+    const vencido = !l.pago && prazoVencido(l.vencimento, agora);
     if (f.status === "pendentes" && (l.pago || vencido)) return false;
     if (f.status === "pagas" && !l.pago) return false;
     if (f.status === "vencidas" && !vencido) return false;

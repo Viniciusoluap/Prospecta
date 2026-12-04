@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { campoDataSemFuso, formatarDiaSemFuso, hojeImperatriz } from "@shared/datas";
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -723,7 +724,7 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
                             ? <p className="text-xs text-gray-400">Nenhum lançamento deste cliente.</p>
                             : lancamentos.filter(l => l.clienteId === c.id).map(l => (
                               <div key={l.id} className="flex justify-between gap-2 text-xs">
-                                <span className="text-gray-200">{new Date(l.vencimento).toLocaleDateString("pt-BR", { timeZone: "UTC" })} • {l.descricao}</span>
+                                <span className="text-gray-200">{formatarDiaSemFuso(l.vencimento)} • {l.descricao}</span>
                                 <span className={`whitespace-nowrap font-bold ${l.tipo === "despesa" ? "text-red-400" : "text-green-400"}`}>
                                   {formatCurrencyBR(l.valor)} <span className={SITUACAO[situacaoDoLancamento(l)].cor}>{SITUACAO[situacaoDoLancamento(l)].texto}</span>
                                 </span>
@@ -788,10 +789,10 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
                             {l.centroCustos ? ` • centro de custo: ${l.centroCustos}` : ""}
                             {l.asaasPaymentId ? " • Asaas" : ""}
                             {l.bankTransactionId ? " • extrato bancário" : ""} • vence{" "}
-                            {new Date(l.vencimento).toLocaleDateString("pt-BR")}{" "}
+                            {formatarDiaSemFuso(l.vencimento)}{" "}
                             • comp. {l.competencia}
                             {l.pago && l.pagoEm
-                              ? ` • pago em ${new Date(l.pagoEm).toLocaleDateString("pt-BR")}`
+                              ? ` • pago em ${formatarDiaSemFuso(l.pagoEm)}`
                               : ""}
                           </p>
                           {l.tipo !== "despesa" && <p className="text-xs text-gray-300">Recebido {formatCurrencyBR(recebidoDoLancamento(l))} · Saldo {formatCurrencyBR(Number(l.valor) - recebidoDoLancamento(l))}</p>}
@@ -810,10 +811,10 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
                             {formatCurrencyBR(l.valor)}
                           </span>
                           <Button size="sm" variant="outline" className="h-7 text-xs border-[#C9A961]/30 text-[#C9A961]"
-                            onClick={() => setEditando({ ...l, valor: String(l.valor), vencimento: new Date(l.vencimento).toISOString().slice(0, 10), motivo: "", observacoes: l.observacoes ?? "" })}>
+                            onClick={() => setEditando({ ...l, valor: String(l.valor), vencimento: campoDataSemFuso(l.vencimento), motivo: "", observacoes: l.observacoes ?? "" })}>
                             <Pencil className="h-3 w-3 mr-1" /> Editar
                           </Button>
-                          {!l.pago && l.tipo !== "despesa" && !l.asaasPaymentId && !l.bankTransactionId && <Button size="sm" onClick={() => setRecebendo({ id: l.id, requestKey: crypto.randomUUID(), valor: Number(l.valor) - recebidoDoLancamento(l), saldo: Number(l.valor) - recebidoDoLancamento(l), recebidoEm: new Date().toISOString().slice(0, 10), observacoes: "" })}>Registrar recebimento</Button>}
+                          {!l.pago && l.tipo !== "despesa" && !l.asaasPaymentId && !l.bankTransactionId && <Button size="sm" onClick={() => setRecebendo({ id: l.id, requestKey: crypto.randomUUID(), valor: Number(l.valor) - recebidoDoLancamento(l), saldo: Number(l.valor) - recebidoDoLancamento(l), recebidoEm: hojeImperatriz(), observacoes: "" })}>Registrar recebimento</Button>}
                           {!l.pago && (l.tipo === "despesa" || l.asaasPaymentId || l.bankTransactionId) && (
                             <Button
                               size="sm"
@@ -968,7 +969,7 @@ export default function AdminBpo({ initialTab }: { initialTab?: Aba } = {}) {
               movimentacoes: ms => filtrarMovimentacoes(ms, filtrosLote),
               lancamentos: ls => filtrarLancamentosLote(ls, filtrosLote),
             }}
-            onReceber={l => setRecebendo({ id: l.id, requestKey: crypto.randomUUID(), valor: Number(l.valor) - Number(l.valorRecebido), saldo: Number(l.valor) - Number(l.valorRecebido), recebidoEm: new Date().toISOString().slice(0, 10), observacoes: "" })}
+            onReceber={l => setRecebendo({ id: l.id, requestKey: crypto.randomUUID(), valor: Number(l.valor) - Number(l.valorRecebido), saldo: Number(l.valor) - Number(l.valorRecebido), recebidoEm: hojeImperatriz(), observacoes: "" })}
             onMarcarPago={id => marcarPago.mutate({ id })}
           />
           </>

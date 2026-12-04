@@ -26,7 +26,9 @@ type Entrada = Date | string | number | null | undefined;
 
 function instante(v: Entrada): Date | null {
   if (v === null || v === undefined || v === "") return null;
-  const d = v instanceof Date ? v : new Date(v);
+  // Texto só no formato ISO (AAAA-MM-DD…): "10/12/2026" seria lido como 12 de outubro pelo JavaScript.
+  if (typeof v === "string" && !/^\d{4}-\d{2}-\d{2}/.test(v.trim())) return null;
+  const d = v instanceof Date ? v : new Date(typeof v === "string" ? v.trim() : v);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 

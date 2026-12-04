@@ -39,6 +39,7 @@ describe("data só dia", () => {
     expect(diaSemFuso("")).toBeNull();
     expect(diaSemFuso(null)).toBeNull();
     expect(diaSemFuso("lixo")).toBeNull();
+    expect(diaSemFuso("10/12/2026")).toBeNull(); // não vira 12 de outubro
     expect(formatarDiaSemFuso(null, "—")).toBe("—");
   });
   it("grava ao meio-dia UTC, que continua no mesmo dia no fuso do navegador", () => {

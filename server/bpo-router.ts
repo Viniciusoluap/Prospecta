@@ -39,6 +39,13 @@ import { mensagemLancamentoCombinado } from "../shared/financeiro/bpo-lote.js";
 import { importarContaAzul, liberarReimportacaoContaAzul, previaContaAzul } from "./bpo-conta-azul.js";
 import { LIMITE_ARQUIVO_CONTA_AZUL } from "../shared/financeiro/conta-azul.js";
 import { filtrarPorCentro } from "../shared/financeiro/bpo-filtros.js";
+import { dataSemFusoParaGravar, hojeImperatriz } from "../shared/datas.js";
+/** EPIC-033 S-3 (B3): vencimento é data só dia — grava ao meio-dia UTC (como o Conta Azul), nunca à meia-noite. */
+function vencimentoParaGravar(v: string | Date): Date {
+  const d = dataSemFusoParaGravar(v);
+  if (!d) throw new TRPCError({ code: "BAD_REQUEST", message: "Vencimento inválido" });
+  return d;
+}
 import {
   abertosParaBaixa, confirmarLancamentos, darBaixaComMovimentacao, contagemAClassificar, criarLancamentosDasMovimentacoes, ignorarMovimentacoes,
   lancamentosAClassificar, movimentacoesAClassificar,
@@ -385,7 +392,7 @@ export const bpoRouter = router({
         categoria: input.categoria ?? categoriaContabilDaOperacional(input.tipo, input.categoriaOperacional, input.tipoDespesaObra),
         descricao: input.descricao,
         valor: input.valor.toFixed(2),
-        vencimento: new Date(input.vencimento),
+        vencimento: vencimentoParaGravar(input.vencimento),
         competencia: input.competencia,
         centroCustos: input.centroCustos || null,
         categoriaOperacional: input.categoriaOperacional,
@@ -407,7 +414,7 @@ export const bpoRouter = router({
       if (l.exclusaoLoteBackupId != null) throw new TRPCError({ code: "BAD_REQUEST", message: "Lançamento excluído na limpeza de ajustes. Restaure o lote antes de alterar." });
       if (l.combinadaEmId) throw new TRPCError({ code: "BAD_REQUEST", message: mensagemLancamentoCombinado(l.combinadaEmId) });
       if (!l.pago && l.tipo !== "despesa" && !l.asaasPaymentId && !l.bankTransactionId) {
-        await registrarRecebimento({ id: l.id, requestKey: `quitar-${l.id}-${l.version}`, valor: Number(l.valor) - Number(l.valorRecebido), recebidoEm: new Date() }, ctx.user.id);
+        await registrarRecebimento({ id: l.id, requestKey: `quitar-${l.id}-${l.version}`, valor: Number(l.valor) - Number(l.valorRecebido), recebidoEm: dataSemFusoParaGravar(hojeImperatriz())! }, ctx.user.id);
         return { success: true };
       }
       await db.marcarBpoLancamentoPago(input.id);
@@ -440,7 +447,7 @@ export const bpoRouter = router({
         rotulo = registro.rotulo;
       } else if (input.vinculoOperacionalId) throw new TRPCError({ code: "BAD_REQUEST", message: "Selecione a categoria operacional." });
       const categoria = input.categoria ?? categoriaNaEdicao(tipo, antes, input);
-      return editarLancamentoAuditavel({ ...input, categoria, vinculoOperacionalRotulo: rotulo, vencimento: new Date(input.vencimento) }, ctx.user.id);
+      return editarLancamentoAuditavel({ ...input, categoria, vinculoOperacionalRotulo: rotulo, vencimento: vencimentoParaGravar(input.vencimento) }, ctx.user.id);
     }),
   }),
 

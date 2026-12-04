@@ -38,3 +38,46 @@ describe("B1 — tarefas: hora digitada é hora de Imperatriz", () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe("B3 — BPO: vencimento é data só dia", async () => {
+  const { filtrarLancamentosLote } = await import("@shared/financeiro/bpo-lote");
+  const { situacaoDoLancamento } = await import("@shared/financeiro/bpo-asaas");
+  const NOITE = new Date("2026-12-11T00:30:00Z"); // 21h30 de 10/12 em Imperatriz
+  const MANHA = new Date("2026-12-10T11:00:00Z"); // 08h de 10/12
+  const lanc = (vencimento: string, extra: Record<string, unknown> = {}) => ({
+    id: 1, tipo: "honorario", descricao: "Teste", valor: "100.00", competencia: "2026-12", pago: false,
+    valorRecebido: "0", clienteId: 1, clienteNome: "Cliente Fictício", categoriaOperacional: null, vinculoOperacionalId: null,
+    centroCustos: null, vencimento, ...extra,
+  });
+
+  it("no próprio dia do vencimento continua em Pendentes (manual 00:00Z e Conta Azul 12:00Z)", () => {
+    for (const agora of [MANHA, NOITE]) {
+      for (const v of ["2026-12-10T00:00:00.000Z", "2026-12-10T12:00:00.000Z"]) {
+        expect(filtrarLancamentosLote([lanc(v)] as never[], { status: "vencidas" }, agora)).toHaveLength(0);
+        expect(filtrarLancamentosLote([lanc(v)] as never[], { status: "pendentes" }, agora)).toHaveLength(1);
+        expect(situacaoDoLancamento({ pago: false, vencimento: new Date(v) }, agora)).toBe("aberto");
+      }
+    }
+  });
+  it("no dia seguinte vira Vencida", () => {
+    const amanha = new Date("2026-12-11T11:00:00Z");
+    expect(filtrarLancamentosLote([lanc("2026-12-10T12:00:00.000Z")] as never[], { status: "vencidas" }, amanha)).toHaveLength(1);
+    expect(situacaoDoLancamento({ pago: false, vencimento: "2026-12-10" }, amanha)).toBe("vencido");
+    expect(situacaoDoLancamento({ pago: true, vencimento: "2026-12-01" }, amanha)).toBe("pago");
+  });
+
+  it("criar lançamento grava o vencimento ao meio-dia UTC (não meia-noite) e recusa data inválida", async () => {
+    let gravado: Record<string, unknown> | null = null;
+    const cadeia = {
+      values: (v: Record<string, unknown>) => { gravado = v; return cadeia; },
+      onConflictDoNothing: () => cadeia,
+      returning: async () => [{ id: 1, ...gravado }],
+    };
+    vi.spyOn(db, "getDb").mockReturnValue({ insert: () => cadeia } as never);
+    const base = { requestKey: "11111111-1111-4111-8111-111111111111", tipo: "despesa" as const, descricao: "Tarifa", valor: 10,
+      competencia: "2026-12", categoriaOperacional: "tarifas_bancarias", clienteNomeLivre: "Fornecedor Fictício" };
+    await admin().bpo.lancamentos.create({ ...base, vencimento: "2026-12-10" });
+    expect((gravado!.vencimento as Date).toISOString()).toBe("2026-12-10T12:00:00.000Z");
+    await expect(admin().bpo.lancamentos.create({ ...base, vencimento: "10/12/2026" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
