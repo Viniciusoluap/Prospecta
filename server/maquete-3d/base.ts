@@ -5,6 +5,7 @@ import { APIConnectionError, APIConnectionTimeoutError, APIError, Authentication
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { projectDocuments } from "../../drizzle/schema.js";
 import { maquete3dConfig } from "../../drizzle/schema-maquete-3d.js";
+import { vencimentoEmDiasImperatriz } from "../../shared/datas.js";
 import { lerConfig, type ConfigMaquete, type DocumentoMaquete } from "../../shared/maquete-3d/regras.js";
 import { configuracaoAnthropicPainel } from "../_core/anthropic-painel.js";
 import { modeloDaFuncao, type ModeloResolvido } from "../_core/modelo-por-funcao.js";
@@ -274,7 +275,8 @@ const cobradorPadrao: Cobrador = {
   criar: async ({ pagador, valor, descricao, referencia, metodo }) => {
     const asaas = await import("../_core/asaas.js");
     const cliente = await asaas.createOrUpdateAsaasCustomer({ name: pagador.name || "Cliente", email: pagador.email || undefined, cpfCnpj: pagador.cpf || undefined, externalReference: `user_${pagador.id}` });
-    const vencimento = new Date(agora().getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
+    // EPIC-033 S-7c (NOVO-6): hoje em Imperatriz + 3 dias (AAAA-MM-DD), não a conta em UTC.
+    const vencimento = vencimentoEmDiasImperatriz(3, agora());
     const pagamento = await asaas.createAsaasPayment({
       customer: cliente.id!, billingType: metodo === "pix" ? "PIX" : metodo === "cartao" ? "CREDIT_CARD" : "BOLETO",
       value: valor, dueDate: vencimento, description: descricao, externalReference: referencia,
