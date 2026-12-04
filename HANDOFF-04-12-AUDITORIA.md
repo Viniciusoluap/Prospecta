@@ -54,13 +54,26 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 - S-6a (fila da Dolores pelos crons): implementada em `wip-s6a` (00971718, worktree scratchpad/wt-s6a); portão de QA em
   andamento. Fila na produção em 04/12: 211 `a_classificar` + 21 `erro`, 14 grupos, mais antigo 22/11 (todos dentro dos 30 dias
   de retenção; vencem a partir de 22/12). Vazão estimada 20–26/dia (manhã + tarde) → ~9–10 dias.
-- Depois: S-6 (E2–E5 + D1) e S-7.
+- S-6 PUBLICADA: PR #365 mesclado (b336d54c). Tabela de controle `prospecta_migracoes` (0180) criada na produção e as 170
+  migrações existentes registradas sem rodar de novo (169 'registrada' + 0180 'aplicada'); `npm run db:conferir` / `db:migrar`;
+  `db:push` desativado. Codex: 1 achado real (CHECK de `dolores_avisos_tipos` perdia `limite_receita` num banco recriado) →
+  0165b; só registrada na produção (o CHECK de lá já é o certo).
+- S-6b PUBLICADA: PR #366 mesclado (a17c9f66), produção dpl_5isQ9YzCndpmo2tw1YHEsmswgxzK READY. 0181 (`tasks.assigned_user_id`)
+  aplicada antes do merge e registrada no controle. Codex: 2 achados reais corrigidos (aviso da tarefa sem responsável descreve
+  o desvio para o cartão do CRM; lote da maquete vencido em 26 h NÃO devolve a reserva e pede confirmação nova).
+  Ações do dono (tela, sem alterar dado por mim): maquete 14 "Ler de novo do zero"; maquete 15 Autorizar/Recusar; tarefas
+  2, 3 e 14 → Editar → responsável; recarregar saldo da YCloud e refazer a campanha.
+- S-6a: QA PASS (2 correções no portão: grupo recusado/aguardando não tem nota lida; `classificando` com reserva vencida volta
+  à fila). Juntada na branch de trabalho; PR em seguida.
+- 3 testes da Dolores falham também na `main` (fora do EPIC-033): `e8-respostas-e-custo` (mês fixo), `c5-e1-voz` e
+  `correcoes-e3` (ação `trocar_telefone_cliente`, 26 ações vs 25) — corrigir à parte.
+- Depois: S-7.
 
 ## Testes
 - (a) automáticos: S-1 — 15 testes (o novo: insistir numa dupla e-mail+IP travada não bloqueia o e-mail em outro IP);
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- S-6a: relatório do QA → juntar `wip-s6a` na branch de trabalho (conflito provável só no EPIC.md), PR, Codex, merge, Vercel;
-  depois conferir no Neon que a contagem `a_classificar`/`erro` de `dolores_grupo_mensagens` cai a cada hora.
-- S-6 (E2–E5 + D1) e S-7 (revarredura e tabela final).
+- S-6a: PR, Codex, merge, Vercel; depois conferir no Neon que a contagem `a_classificar`/`erro` de `dolores_grupo_mensagens`
+  cai a cada hora.
+- S-7 (revarredura e tabela final).
