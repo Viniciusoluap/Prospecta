@@ -17,7 +17,7 @@ import {
   CAMPOS_EDITAVEIS, campoPermitido, dataCurta, datasDitasPeloDono, intencaoDeEdicao, lerDataFalada, linhaDeTarefasIguais, nomeNasPalavrasDoDono,
 } from "../../shared/dolores/edicao.js";
 import { AVISO_PEDIDO_COLADO, AVISO_PEDIDO_CONTAMINADO, intencaoDeAcao } from "../../shared/dolores/fila.js";
-import { entradaEditarCliente, entradaEditarTarefa } from "./acoes/edicoes.js";
+import { entradaEditarCliente, entradaEditarTarefa, textoNovo } from "./acoes/edicoes.js";
 import { RecusaAcao } from "./acoes/comum.js";
 import { definirClienteModelo, type PedidoModelo, type RespostaModelo } from "./cerebro.js";
 import { definirSorteioCodigo } from "./aprovacoes.js";
@@ -287,6 +287,11 @@ describe("E14 — regras puras", () => {
     expect(lerDataFalada("segunda", SEXTA)).toBe("2026-12-07");
     expect(lerDataFalada("próxima segunda", SEXTA)).toBe("2026-12-07");
     expect(lerDataFalada("amanhã", SEXTA)).toBe("2026-12-05");
+    // Codex (PR #372, 3ª rodada): valor curto que o dono digitou inteiro vale ("Ana", "ART"); o que ele não digitou continua recusado
+    expect(textoNovo("Ana", ["muda o nome da cliente para Ana"], 255)).toBe("Ana");
+    expect(textoNovo("ART", ["troca o título da tarefa para ART"], 150)).toBe("ART");
+    expect(() => textoNovo("Eva", ["muda o nome da cliente para Ana"], 255)).toThrow(RecusaAcao);
+    expect(() => textoNovo("An", ["muda o nome da cliente para Ana"], 255)).toThrow(RecusaAcao);
     // Codex (PR #372): "depois de amanhã" não autoriza também "amanhã"
     expect([...datasDitasPeloDono(["adia para depois de amanhã"], SEXTA)]).toEqual(["2026-12-06"]);
     expect(lerDataFalada("sexta", SEXTA)).toBe("2026-12-11");

@@ -62,10 +62,11 @@ function dataDoDono(bruto: string, textos: readonly string[], agora: Date, nome:
 }
 
 /** Texto livre novo (título, nome, observações): inteiro, das palavras dele, sem link/segredo/invisível. */
-function textoNovo(bruto: string, textos: readonly string[], max: number): string {
+export function textoNovo(bruto: string, textos: readonly string[], max: number): string {
   const t = umaLinha(textoDoDono(bruto), max + 1);
   if (t.length > max) throw new RecusaAcao(`O texto passa de ${max} caracteres. Encurte. Nada foi mudado.`);
-  if (!veioDasPalavrasDoDono(t, textos.join("\n"))) throw new RecusaAcao(FRASE_NAO_E_DO_DONO);
+  // Codex (PR #372): valor curto ("Ana", "ART") que está INTEIRO, palavra por palavra, no que o dono digitou vale; o resto segue a regra da memória
+  if (!textoNasPalavrasDoDono(t, textos) && !veioDasPalavrasDoDono(t, textos.join("\n"))) throw new RecusaAcao(FRASE_NAO_E_DO_DONO);
   return t;
 }
 
