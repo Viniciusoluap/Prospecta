@@ -111,7 +111,8 @@ export function resumoDoErroDaApi(e: unknown): string {
   const status = (e as { status?: unknown })?.status;
   const corpo = (e as { error?: { error?: { type?: unknown; message?: unknown } } })?.error?.error;
   const tipo = typeof corpo?.type === "string" ? corpo.type : e instanceof Error ? e.name : "erro";
-  const msg = typeof corpo?.message === "string" ? corpo.message.replace(/\s+/g, " ").slice(0, 200) : "";
+  // QA S-2 (O2): a mensagem também passa pelo filtro do registro (sem dado pessoal nem segredo no log).
+  const msg = typeof corpo?.message === "string" ? sanitizarTexto(corpo.message, FILTRO_DO_REGISTRO).replace(/\s+/g, " ").slice(0, 200) : "";
   return [typeof status === "number" ? status : "sem-status", tipo, msg].filter(Boolean).join(" ");
 }
 

@@ -32,3 +32,9 @@
 - `drizzle/0178_obra_medicoes.sql`, `server/routers.ts` (obraMedicoes.list, `linhasDoResultado`)
 - `server/dolores/classificacao.ts` (`corpoDoPedido`, `resumoDoErroDaApi`)
 - `server/obra-medicoes-s2.test.ts`, `server/dolores/classificacao-pedido-api.test.ts`
+
+## Portão de QA (04/12)
+**PASS** (relatório do @qa). Observações aplicadas: O2 (mensagem da API passa pelo filtro do registro antes do log) e
+O3 (log da leitura de notas usa `resumoDoErroDaApi`). O1 conferido no Neon de produção (só leitura): `obra_medicoes` com
+14 colunas, o índice e os 2 CHECKs. Ficam para story futura (já existiam): O4 — `confirmReceipt`/`payContractor` não
+conferem a obra nem a ordem dos status; O5 — valores em centavos numa coluna `numeric(15,2)`.

@@ -29,7 +29,7 @@ import { registrarAcao } from "./auditoria.js";
 import {
   ArquivoGrandeDemais, MAX_BYTES_IMAGEM_IA, MAX_BYTES_PDF_IA, MAX_PAGINAS_PDF_IA, MAX_TENTATIVAS, RESERVA_ENTRADA_CLASSIFICACAO, baixarArquivo,
   chamarModeloDocumento, classificacaoPausadaPorFalha, classificarDocumentoDoGrupo, contarComPrazo, desligarPorFalhaNoConsumo, excessoDoDia, marcarExcessoDoDia,
-  reservarVagaDoDia, usoDe,
+  reservarVagaDoDia, resumoDoErroDaApi, usoDe,
   MINIMO_PARA_CLASSIFICAR_MS, type BlocoConteudo, type OpcoesClassificacao, type RespostaClassificacao,
 } from "./classificacao.js";
 import { liberarReservaClassificacao, registrarConsumo, registrarConsumoDaClassificacao, reservarClassificacao } from "./consumo.js";
@@ -316,7 +316,7 @@ export async function lerNotaDoGrupo(mensagemId: number, o: ContextoLeitura): Pr
         timeoutMs: Math.max(1_000, Math.min(PRAZO_MODELO_MS, restante() - 3_000)) });
     } catch (e) {
       const status = (e as { status?: unknown })?.status;
-      console.error("[dolores/notas-obra] falha na chamada ao modelo", typeof status === "number" ? status : (e instanceof Error ? e.name : "erro"));
+      console.error("[dolores/notas-obra] falha na chamada ao modelo", resumoDoErroDaApi(e));
       if (typeof status !== "number" || status >= 500 || status === 408) {
         const estimado = { entrada: RESERVA_ENTRADA_NOTA, saida: MAX_TOKENS_NOTA, cacheEscrita: 0, cacheLeitura: 0 };
         await conferirRegistro(
