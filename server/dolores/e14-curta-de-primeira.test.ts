@@ -247,6 +247,32 @@ describe("E14 — segurança", () => {
     expect(depois).toEqual({ assigned_to: "Bianca Antiga", assigned_user_id: null });
   });
 
+  it("Codex (PR #372, 2ª rodada): desfazer a reabertura devolve a data ORIGINAL de conclusão; renomear a obra acompanha o imóvel gerado (e o desfazer volta)", async () => {
+    const { desfazerLote } = await import("./edicoes.js");
+    const ctx = (lote: string) => ({ lote, aprovacaoId: null, mensagemId: null, funcao: "editar_tarefa", agora: SEXTA });
+    await banco.pg.exec(`INSERT INTO tasks (title, assigned_to, status, priority, completed_at, created_at, updated_at)
+      VALUES ('Tarefa feita', 'Yann Costa', 'done', 'medium', '2026-10-01 15:00:00', '2026-09-01', '2026-10-01')`);
+    const [t] = await q<any>("SELECT id FROM tasks WHERE title = 'Tarefa feita'");
+    await emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: t.id, campo: "situacao", anterior: "done", novo: "pending" }], ctx("r1")));
+    expect((await q<any>(`SELECT status, completed_at FROM tasks WHERE id = ${t.id}`))[0]).toMatchObject({ status: "pending", completed_at: null });
+    const linhas = await q<any>("SELECT id FROM dolores_edicoes WHERE lote = 'r1'");
+    await emTransacaoDeEscrita(() => desfazerLote(linhas.map(l => l.id), { lote: "r2", aprovacaoId: null, mensagemId: null, agora: SEXTA }));
+    const [volta] = await q<any>(`SELECT status, completed_at FROM tasks WHERE id = ${t.id}`);
+    expect(volta.status).toBe("done");
+    expect(new Date(volta.completed_at).toISOString()).toBe(new Date("2026-10-01T15:00:00Z").toISOString());
+    // o campo interno nunca é aceito numa edição normal
+    await expect(emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: t.id, campo: "concluidaEm", anterior: null, novo: "2020-01-01T00:00:00.000Z" }], ctx("r3"))))
+      .rejects.toBeInstanceOf(RecusaAcao);
+
+    await banco.pg.exec(`INSERT INTO imoveis (slug, titulo, tipo, preco, cidade) VALUES ('obra-1-casa-ana', 'Obra — Casa Ana', 'casa', '0', 'Imperatriz');
+      UPDATE construction_projects SET imovel_id = (SELECT id FROM imoveis WHERE slug = 'obra-1-casa-ana') WHERE id = 1;`);
+    await emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "obra", registroId: 1, campo: "titulo", anterior: "Casa Ana", novo: "Casa Ana Lima" }], { ...ctx("o1"), funcao: "editar_obra" }));
+    expect((await q<any>("SELECT titulo FROM imoveis WHERE slug = 'obra-1-casa-ana'"))[0].titulo).toBe("Obra — Casa Ana Lima");
+    const lo = await q<any>("SELECT id FROM dolores_edicoes WHERE lote = 'o1'");
+    await emTransacaoDeEscrita(() => desfazerLote(lo.map(l => l.id), { lote: "o2", aprovacaoId: null, mensagemId: null, agora: SEXTA }));
+    expect((await q<any>("SELECT titulo FROM imoveis WHERE slug = 'obra-1-casa-ana'"))[0].titulo).toBe("Obra — Casa Ana");
+  });
+
   it("\"confirmo\" continua obrigatório para o sério (nota fiscal, cobrança); edição é registro (\"pode\")", () => {
     for (const f of ["emitir_nota_fiscal", "cancelar_nota_fiscal", "preparar_cobranca"]) expect(nivelDoItem(f, {}), f).toBe("serio");
     for (const f of ["editar_tarefa", "editar_cliente", "editar_obra", "desfazer_alteracao"]) expect(nivelDoItem(f, {}), f).toBe("registro");
@@ -261,6 +287,8 @@ describe("E14 — regras puras", () => {
     expect(lerDataFalada("segunda", SEXTA)).toBe("2026-12-07");
     expect(lerDataFalada("próxima segunda", SEXTA)).toBe("2026-12-07");
     expect(lerDataFalada("amanhã", SEXTA)).toBe("2026-12-05");
+    // Codex (PR #372): "depois de amanhã" não autoriza também "amanhã"
+    expect([...datasDitasPeloDono(["adia para depois de amanhã"], SEXTA)]).toEqual(["2026-12-06"]);
     expect(lerDataFalada("sexta", SEXTA)).toBe("2026-12-11");
     expect(lerDataFalada("07/12", SEXTA)).toBe("2026-12-07");
     expect(lerDataFalada("31/02", SEXTA)).toBeNull();

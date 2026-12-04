@@ -219,7 +219,8 @@ export function datasDitasPeloDono(textos: readonly string[], agora: Date): Set<
         const frase = ts.slice(i, i + n).join(" ");
         if (n === 1 && ["seg", "ter", "qua", "qui", "sex", "sab"].includes(frase)) continue; // abreviação solta é ambígua ("sex", "qua")
         const d = lerDataFalada(frase, agora);
-        if (d) { achadas.add(d); break; }
+        // Codex (PR #372): a frase inteira é consumida ("depois de amanha" não conta também o "amanha" de dentro)
+        if (d) { achadas.add(d); i += n - 1; break; }
       }
     }
   }

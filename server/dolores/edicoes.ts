@@ -7,8 +7,8 @@
 // - cada campo gravado vira uma linha em dolores_edicoes com o valor ANTERIOR e o NOVO (o "desfazer" usa isso);
 // - na execução, o valor de hoje tem de ser o mesmo que o dono viu na pergunta ("anterior"); se alguém mexeu depois, nada é gravado;
 // - nada aqui apaga registro, mexe em usuário/permissão, credencial, integração, interruptor da Dolores ou financeiro.
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
-import { constructionProjects, constructionStages, leads, tasks } from "../../drizzle/schema.js";
+import { and, desc, eq, gt, inArray, isNull, like, sql } from "drizzle-orm";
+import { constructionProjects, constructionStages, imoveis, leads, tasks } from "../../drizzle/schema.js";
 import { doloresEdicoes } from "../../drizzle/schema-dolores-edicoes.js";
 import { campoPermitido, type EntidadeEdicao } from "../../shared/dolores/edicao.js";
 import { LEAD_TEMPERATURAS } from "../../shared/lead-temperature.js";
@@ -27,6 +27,12 @@ export const JANELA_DO_DESFAZER_MS = 7 * 24 * 60 * 60_000;
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 const igual = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const SIT_TAREFA = ["pending", "in_progress", "done", "cancelled"];
+/**
+ * Codex (PR #372): campo INTERNO que acompanha a situação da tarefa — a data de conclusão. Nunca vem do modelo nem da lista permitida:
+ * é auditado sozinho quando a situação muda e só é regravado no DESFAZER (assim a data original de conclusão volta, em vez da hora do desfazer).
+ */
+export const CAMPO_INTERNO_CONCLUSAO = "concluidaEm";
+const campoInterno = (m: Mudanca) => m.entidade === "tarefa" && m.campo === CAMPO_INTERNO_CONCLUSAO;
 const PRIO_TAREFA = ["low", "medium", "high", "critical"];
 const SIT_ETAPA = ["pending", "in_progress", "completed"];
 
@@ -42,7 +48,7 @@ export async function valoresAtuais(entidade: EntidadeEdicao, id: number, db = b
     case "tarefa": {
       const [t] = await db.select().from(tasks).where(eq(tasks.id, id)).limit(1);
       if (!t) return null;
-      return { titulo: t.title, prazo: iso(t.dueAt), responsavel: { id: t.assignedUserId ?? null, nome: t.assignedTo }, situacao: t.status, prioridade: t.priority };
+      return { titulo: t.title, prazo: iso(t.dueAt), responsavel: { id: t.assignedUserId ?? null, nome: t.assignedTo }, situacao: t.status, prioridade: t.priority, concluidaEm: iso(t.completedAt) };
     }
     case "cliente": {
       const [l] = await db.select().from(leads).where(eq(leads.id, id)).limit(1);
@@ -85,6 +91,7 @@ const texto = (v: unknown, max: number, campo: string, vazioVira: "null" | "recu
  * grava). Devolve o pedaço do `set` daquela tabela.
  */
 async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora: Date, desfazendo = false): Promise<Record<string, unknown>> {
+  if (desfazendo && campoInterno(m)) return { completedAt: data(m.novo, "a data de conclusão") };
   if (!campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
   const v = m.novo;
   switch (`${m.entidade}.${m.campo}`) {
@@ -147,6 +154,19 @@ async function gravarColunas(entidade: EntidadeEdicao, id: number, set: Record<s
 }
 
 /**
+ * Codex (PR #372): a obra com imóvel gerado automaticamente ("Obra — <título>", slug obra-<id>-…) acompanha o novo título, como faz o
+ * `construction.updateProject` (sincronizarImovelGeradoDaObra) — só o título, só quando o do imóvel ainda é o gerado a partir do título
+ * anterior (nome mudado à mão no catálogo fica como está), dentro da mesma transação. O desfazer passa por aqui também.
+ */
+async function renomearImovelGerado(obraId: number, tituloAnterior: string, tituloNovo: string) {
+  const db = bancoDaAcao();
+  const [o] = await db.select({ imovelId: constructionProjects.imovelId }).from(constructionProjects).where(eq(constructionProjects.id, obraId)).limit(1);
+  if (!o?.imovelId) return;
+  await db.update(imoveis).set({ titulo: `Obra — ${tituloNovo}`.slice(0, 255), updatedAt: new Date() })
+    .where(and(eq(imoveis.id, o.imovelId), like(imoveis.slug, `obra-${obraId}-%`), eq(imoveis.titulo, `Obra — ${tituloAnterior}`.slice(0, 255))));
+}
+
+/**
  * Aplica as mudanças de UM item aprovado (dentro da transação de escrita aberta por quem chama): confere a lista permitida, confere que
  * o valor de hoje é o que o dono viu, grava e registra cada campo em dolores_edicoes (lote = o item da fila). Tudo ou nada.
  */
@@ -154,7 +174,7 @@ export async function aplicarMudancas(mudancas: readonly Mudanca[], c: { lote: s
   if (!mudancas.length) throw new RecusaAcao("Não há o que mudar. Nada foi mudado.");
   const porRegistro = new Map<string, Mudanca[]>();
   for (const m of mudancas) {
-    if (!campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
+    if (!(c.desfazendo === true && campoInterno(m)) && !campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
     const k = `${m.entidade}:${m.registroId}`;
     porRegistro.set(k, [...(porRegistro.get(k) ?? []), m]);
   }
@@ -163,12 +183,23 @@ export async function aplicarMudancas(mudancas: readonly Mudanca[], c: { lote: s
     const atual = await valoresAtuais(entidade, registroId, bancoDaAcao(), true);
     if (!atual) throw new RecusaAcao("Um dos registros não existe mais. Nada foi mudado.");
     let set: Record<string, unknown> = {};
-    for (const m of lista) {
+    // o campo interno da conclusão vai por último: ele corrige a data que a situação acabou de pôr
+    const ordem = [...lista.filter(m => !campoInterno(m)), ...lista.filter(campoInterno)];
+    for (const m of ordem) {
       if (!igual(atual[m.campo], m.anterior)) throw new RecusaAcao("Alguém mudou esse registro depois da pergunta; nada foi mudado. Me peça de novo.");
       set = { ...set, ...(await colunasDoCampo(m, atual, c.agora, c.desfazendo === true)) };
     }
+    // a situação mudou a data de conclusão: ela entra na auditoria (só para o desfazer devolver a data original)
+    const auditar = [...ordem];
+    if (entidade === "tarefa" && "completedAt" in set && !ordem.some(campoInterno)) {
+      const novaConclusao = iso(set.completedAt as Date | null);
+      if (!igual(atual[CAMPO_INTERNO_CONCLUSAO], novaConclusao)) {
+        auditar.push({ entidade, registroId, campo: CAMPO_INTERNO_CONCLUSAO, anterior: atual[CAMPO_INTERNO_CONCLUSAO] ?? null, novo: novaConclusao });
+      }
+    }
     await gravarColunas(entidade, registroId, set, c.agora);
-    await bancoDaAcao().insert(doloresEdicoes).values(lista.map(m => ({
+    if (entidade === "obra" && typeof set.title === "string" && atual.titulo !== set.title) await renomearImovelGerado(registroId, String(atual.titulo), set.title);
+    await bancoDaAcao().insert(doloresEdicoes).values(auditar.map(m => ({
       lote: c.lote.slice(0, 40), aprovacaoId: c.aprovacaoId, mensagemId: c.mensagemId, funcao: c.funcao.slice(0, 40), entidade, registroId,
       campo: m.campo, valorAnterior: m.anterior ?? null, valorNovo: m.novo ?? null, criadoEm: c.agora,
     })));

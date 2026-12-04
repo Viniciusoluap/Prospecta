@@ -17,7 +17,7 @@ import { normalizarNome } from "../../../shared/dolores/grupos-tipo.js";
 import { OBRA_STATUS_LABELS, OBRA_STATUS_TODOS, obraStatusLabel } from "../../../shared/obra-status.js";
 import { emTransacaoDeEscrita } from "../escrita.js";
 import { bancoDaLeitura, emTransacaoSomenteLeitura } from "../somente-leitura.js";
-import { aplicarMudancas, desfazerLote, ultimaAlteracao, valoresAtuais, type Mudanca } from "../edicoes.js";
+import { aplicarMudancas, CAMPO_INTERNO_CONCLUSAO, desfazerLote, ultimaAlteracao, valoresAtuais, type Mudanca } from "../edicoes.js";
 import { RecusaAcao, conferirMostrado, registrarAutoria, resumoDaFila, textoDoDono, type ContextoAcao, type Preparo, type ResultadoAcao } from "./comum.js";
 import { alvoDoPedido, resolverResponsavel } from "./tarefas.js";
 
@@ -291,7 +291,8 @@ export async function prepararDesfazer(_args: z.infer<typeof entradaDesfazer>, c
   const linhas = await lerJunto(() => ultimaAlteracao(ctx.agora));
   if (!linhas.length) throw new RecusaAcao("Não achei alteração minha recente para desfazer. Nada foi mudado.");
   const porCampo = new Map<string, typeof linhas>();
-  for (const l of linhas) porCampo.set(`${l.entidade}:${l.campo}`, [...(porCampo.get(`${l.entidade}:${l.campo}`) ?? []), l]);
+  // a data de conclusão é interna (acompanha a situação): volta junto, sem aparecer na pergunta
+  for (const l of linhas.filter(x => !(x.entidade === "tarefa" && x.campo === CAMPO_INTERNO_CONCLUSAO))) porCampo.set(`${l.entidade}:${l.campo}`, [...(porCampo.get(`${l.entidade}:${l.campo}`) ?? []), l]);
   const partes = Array.from(porCampo.values()).map(ls => {
     const { entidade, campo } = ls[0];
     const n = new Set(ls.map(l => l.registroId)).size;
