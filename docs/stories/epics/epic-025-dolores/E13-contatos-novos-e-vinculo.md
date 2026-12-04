@@ -121,7 +121,7 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `drizzle/schema-whatsapp-atendimento.ts` (colunas novas + duas tabelas)
 - `shared/dolores/contatos-novos.ts` (novo — regras puras: CPF, nome, frases, filtro de saída, resumo)
 - `server/dolores/contatos-novos.ts` (novo — `tratarContatoNovo`, identidade, vínculo, ferramentas, passagem para a equipe)
-- `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo")
+- `server/dolores/whatsapp.ts` (roteamento do desconhecido com o interruptor; CPF mascarado na Central; pendente "novo"; reenvio dos avisos de contato novo no fim do aviso)
 - `server/dolores/roteamento.ts` (padrão da configuração; tipo de envio "resposta_contato")
 - `server/dolores/acoes/contatos.ts` (novo — função `trocar_telefone_cliente`, só do sistema)
 - `server/dolores/acoes/registro.ts`, `server/dolores/acoes/comum.ts`, `server/dolores/aprovacoes.ts` (`aoRecusar`), `server/dolores/pendencia.ts` (`FORA_DO_TODOS`), `server/dolores/ponte.ts` (`soDoSistema` fora das ferramentas), `server/dolores/permissoes.ts`, `shared/dolores/confirmacao.ts` (nível "registro")
@@ -129,7 +129,7 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - `server/dolores/atendimento-router.ts` (interruptor e tetos na `salvarConfig`)
 - `client/src/components/admin/AtendimentoEmpresaCard.tsx` (linha "Atender contatos novos" e os dois tetos)
 - `server/dolores/testes-banco.ts` (aplica a 0177 nos testes)
-- `server/dolores/e13-contatos-novos.test.ts` (novo — 38 testes)
+- `server/dolores/e13-contatos-novos.test.ts` (novo — 42 testes)
 
 ## Change Log
 
@@ -137,3 +137,4 @@ leitura da configuração cai no padrão desligado (todo o atendimento pelo núm
 - 03/12/2026 — revisão do Codex (PR #357): P1 gasto de contato novo na fatia de clientes (`parada` "cliente_novo"); P2 reenvio do resumo ao dono pelo cron `/api/cron/dolores` (teto 4, vaga de 10 min). 3 testes novos.
 - 03/12/2026 — portão de segurança (FAIL → correções): achado 1 com a decisão nova do dono ("Troca só com o seu pode"); achados 2 a 6 e CPF com separadores. 9 testes novos.
 - 03/12/2026 — revisão do Codex (número no formato do WhatsApp na reconferência) e 2ª passada do portão (só pelo WhatsApp, FOR UPDATE, fora do "pode todos", 1 proposta/cadastro/dia). 4 testes novos.
+- 04/12/2026 — revisão do Codex (PR #357, 2 achados P2). (1) Avisos automáticos ao dono desta função (resumo, tetos, vínculo, identificação esgotada, reenvio) passam pela trava única `podeEnviarAvisoAgora` (pendencia.ts): com proposta do dono aberta e confirmável o aviso ESPERA sem gastar vaga nem tentativa e sai depois (fim do próximo aviso do WhatsApp ou cron, `reenviarResumosPendentes`, que agora cobre também identificação esgotada e vínculo com `aviso_enviado` nulo; tetos tentam de novo na próxima vez que barram). Só a pergunta da própria proposta de troca passa. (2) Renda com validador próprio (`rendaColhidaSegura`): aceita "R$ 3.000,00", "3 mil", "salários mínimos", faixas; mantém as travas (palavras de ordem, ":", quebra de linha, tamanho 60, 9+ dígitos, valor acima de 999.999). Também coberto por teste o ramo "o número passou a ser de um cadastro durante a identificação" (LOW da conferência final). 4 testes novos.

@@ -127,7 +127,35 @@ export const nomeColhidoSeguro = (n: string | null | undefined): string | null =
   return nomeCompletoValido(t) && !PALAVRAS_DE_ORDEM.test(normalizarNome(t)) ? t : null;
 };
 export const MAX_CIDADE = 60;
-export const MAX_RENDA = 40;
+/** Tamanho máximo da renda colhida (a coluna `renda` tem 60). */
+export const MAX_RENDA = 60;
+/** Maior valor em dinheiro aceito na renda: acima disso é telefone, CPF ou conta, não renda. */
+export const MAX_VALOR_RENDA = 999_999;
+/** Um valor da renda: 3000 · 3.000 · 3.000,00 · 3000,5 · 2.5 (com "mil"). Outra forma de número (ex.: 123.456.789-00) recusa a renda. */
+const FORMA_VALOR_RENDA = /^(?:(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2})$/;
+const valorDaRenda = (tok: string) => /^\d+\.\d{1,2}$/.test(tok) ? Number(tok) : Number(tok.replace(/\./g, "").replace(",", "."));
+
+/**
+ * Revisão do Codex (PR #357, P2): a renda tem validador PRÓPRIO, porque a notação de dinheiro que as pessoas usam ("R$ 3.000,00",
+ * "3 mil", "2 salários mínimos", "de 2 a 3 mil", "R$ 1.500 a R$ 2.000") era recusada pelo `campoColhidoSeguro` (o "$", os pontos de
+ * milhar) e a passagem automática nunca completava. Aceita "R$" (só como "R$"), pontos de milhar, vírgula decimal e palavras; continua
+ * recusando o que imita comando: palavra de ordem, ":", quebra de linha, outro símbolo, texto longo; e o que parece documento ou
+ * telefone: 9+ dígitos seguidos (mesmo com espaço, hífen, barra, ponto ou parêntese entre eles), número fora das formas de valor e
+ * valor acima de MAX_VALOR_RENDA. Devolve o texto com "R$" padronizado (idempotente) ou null (não anota).
+ */
+export function rendaColhidaSegura(bruto: string | null | undefined): string | null {
+  const t = String(bruto ?? "").replace(/[ \t]+/g, " ").trim();
+  if (!t || t.length > MAX_RENDA) return null;
+  if (!/^[A-Za-zÀ-ÖØ-öø-ÿ0-9 ,.\-/()$ºª]+$/.test(t)) return null; // sem ":", quebra de linha, @, link, aspas…
+  if (t.replace(/\br\s*\$/gi, "").includes("$")) return null; // "$" só como "R$"
+  for (const m of Array.from(t.matchAll(/[\d\s\-/().]+/g))) if (m[0].replace(/\D/g, "").length >= 9) return null;
+  for (const m of Array.from(t.matchAll(/\d[\d.,]*/g))) {
+    const tok = m[0].replace(/[.,]+$/, "");
+    if (!FORMA_VALOR_RENDA.test(tok) || !(valorDaRenda(tok) <= MAX_VALOR_RENDA)) return null;
+  }
+  if (PALAVRAS_DE_ORDEM.test(normalizarNome(t))) return null;
+  return t.replace(/\br\s*\$\s*/gi, "R$ ").replace(/\s+/g, " ").trim();
+}
 
 /** Por que a conversa foi passada para a equipe: lista FECHADA (o texto do modelo nunca vai ao dono). */
 export const MOTIVOS_PASSAGEM = ["pediu_atendente", "so_a_equipe_resolve", "nao_quis_informar", "dados_completos", "outro"] as const;
@@ -155,7 +183,7 @@ export function resumoDoContatoNovo(d: DadosDoContato, p: { numero: string; lead
   // os campos colhidos passam DE NOVO pela trava (registro antigo ou gravado por outro caminho não vira texto livre no resumo)
   const nome = nomeColhidoSeguro(d.nome);
   const cidade = campoColhidoSeguro(d.cidade, MAX_CIDADE);
-  const renda = campoColhidoSeguro(d.renda, MAX_RENDA);
+  const renda = rendaColhidaSegura(d.renda);
   const campanha = p.campanha ? String(p.campanha).replace(/\s+/g, " ").slice(0, 120) : null;
   return [
     "Contato novo pelo WhatsApp da empresa (atendido pela Dolores):",
