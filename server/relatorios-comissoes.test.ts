@@ -246,8 +246,9 @@ describe("EPIC-012 S-11 (C1) - buildComissoesExportNovas", () => {
 
   it("usa data de pagamento quando existe, senao a data de vencimento", () => {
     const rows: ComissaoNovaFullRow[] = [
-      { brokerName: "Diego", beneficiary: "corretor", property: "Imovel 1", amount: "1000", status: "paga", dueDate: new Date("2026-01-01"), paidAt: new Date("2026-02-15") },
-      { brokerName: "Elisa", beneficiary: "corretor", property: "Imovel 2", amount: "500", status: "pendente", dueDate: new Date("2026-03-10"), paidAt: null },
+      // EPIC-033 S-3: vencimento e pagamento da comissão são instantes (datetime-local / new Date()); o dia é o de Imperatriz.
+      { brokerName: "Diego", beneficiary: "corretor", property: "Imovel 1", amount: "1000", status: "paga", dueDate: new Date("2026-01-01T15:00:00Z"), paidAt: new Date("2026-02-15T15:00:00Z") },
+      { brokerName: "Elisa", beneficiary: "corretor", property: "Imovel 2", amount: "500", status: "pendente", dueDate: new Date("2026-03-10T15:00:00Z"), paidAt: null },
     ];
     const exportado = buildComissoesExportNovas(rows);
     expect(exportado[0].data).toBe("2026-02-15");

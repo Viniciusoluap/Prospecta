@@ -99,3 +99,19 @@ describe("B7 — 'hoje' depois das 21h e foto no PDF", async () => {
     expect(dadosPlsPadrao().dataLevantamento).toBe("2026-12-10");
   });
 });
+
+describe("suspeito S1 — início do mês dos relatórios em Imperatriz", async () => {
+  const { monthsAgo, buildComissoesExportNovas, montarDreMensal } = await import("./relatorios-router.js");
+  it("1º do mês à 00:00 de Imperatriz (03:00Z), também às 21h30 do último dia do mês", () => {
+    expect(monthsAgo(0, new Date("2026-12-10T12:00:00Z")).toISOString()).toBe("2026-12-01T03:00:00.000Z");
+    expect(monthsAgo(11, new Date("2026-12-10T12:00:00Z")).toISOString()).toBe("2026-01-01T03:00:00.000Z");
+    // 21h30 de 30/11 em Imperatriz = 00h30Z de 01/12: ainda é novembro
+    expect(monthsAgo(0, new Date("2026-12-01T00:30:00Z")).toISOString()).toBe("2026-11-01T03:00:00.000Z");
+  });
+  it("comissão paga às 22h de 30/11 entra em 30/11 (não 01/12) e no DRE de novembro", () => {
+    const pagaNoite = new Date("2026-12-01T01:00:00Z");
+    const [linha] = buildComissoesExportNovas([{ brokerName: "Corretor Fictício", beneficiary: "corretor", property: "Lote 1", amount: "100", status: "paga", dueDate: pagaNoite, paidAt: pagaNoite }]);
+    expect(linha.data).toBe("2026-11-30");
+    expect(montarDreMensal([{ competency: null, paidAt: pagaNoite, type: "income", amount: "100" }])[0].mes).toBe("2026-11");
+  });
+});

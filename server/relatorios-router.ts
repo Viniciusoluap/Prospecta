@@ -10,15 +10,14 @@ import {
   chaveData, funilDeLeads, indicadoresDeObras, noPeriodo, numerosDeObra,
   rankingDeCorretores, unidadesDisponiveis, type Periodo,
 } from "../shared/financeiro/relatorios-indicadores.js";
+import { anoMesImperatriz, diaImperatriz, inicioDoMesImperatriz } from "../shared/datas.js";
 import { getDb } from "./db.js";
 import { adminProcedure, router } from "./_core/trpc.js";
 
-function monthsAgo(n: number): Date {
-  const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - n);
-  d.setHours(0, 0, 0, 0);
-  return d;
+/** 1º dia do mês, N meses atrás, à 00:00 de Imperatriz (EPIC-033 S-3, suspeito S1: o servidor roda em UTC). */
+export function monthsAgo(n: number, agora: Date = new Date()): Date {
+  const { ano, mes } = anoMesImperatriz(agora);
+  return inicioDoMesImperatriz(ano, mes - n);
 }
 
 /**
@@ -101,7 +100,7 @@ export function buildComissoesExportLegado(rows: ComissaoLegadoFullRow[]): Comis
     const valorTotal = Number(r.totalCommission);
     return {
       origem: "legado",
-      data: r.createdAt.toISOString().slice(0, 10),
+      data: diaImperatriz(r.createdAt) ?? "",
       corretor: r.brokerName,
       referencia: r.clientName,
       valorTotal,
@@ -127,7 +126,7 @@ export function buildComissoesExportNovas(rows: ComissaoNovaFullRow[]): Comissao
     const corretor = r.brokerName ?? (r.beneficiary === "empresa" ? "Empresa" : "Corretor sem cadastro");
     return {
       origem: "operacional",
-      data: (r.paidAt ?? r.dueDate).toISOString().slice(0, 10),
+      data: diaImperatriz(r.paidAt ?? r.dueDate) ?? "",
       corretor,
       referencia: r.property,
       valorTotal,
@@ -156,7 +155,7 @@ export function montarDreMensal(
     mapa.set(mes, e);
   };
   for (const t of transacoes) {
-    const mes = t.competency ?? (t.paidAt ? t.paidAt.toISOString().slice(0, 7) : "sem-competencia");
+    const mes = t.competency ?? (t.paidAt ? (diaImperatriz(t.paidAt) ?? "").slice(0, 7) || "sem-competencia" : "sem-competencia");
     somar(mes, t.type === "income" || t.type === "commission", t.amount);
   }
   for (const l of lancamentosBpo) somar(l.competencia, l.tipo !== "despesa", l.valor);
