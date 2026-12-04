@@ -1010,7 +1010,26 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   Testes (a): e13 47/47 (5 novos; 3 deles falham no código anterior), c5-e2-resolve 29, c6-assumir-devolver, c6-qa-seguranca e
   e9-qa-seg: 110/110 nos 5 arquivos; tsc limpo. O projeto não tem script `lint`. (b) manuais: nenhum. (c) produção: contato novo passado
   sem lead → "Devolver" na Central → a próxima mensagem dele é respondida pela Dolores.
-  Pendência observada (fora do escopo dos achados): depois de devolvida, se a Dolores passar o contato de novo e criar o lead nessa 2ª
+  Pendência observada (fora do escopo dos achados; RESOLVIDA em 04/12 pela decisão (b), abaixo): depois de devolvida, se a Dolores passar o contato de novo e criar o lead nessa 2ª
   passagem, o resumo não sai outra vez (`resumo_enviado` já é verdadeiro desde a 1ª). Avaliar com o dono se a 2ª passagem deve mandar
   um resumo novo.
+  Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
+- **04/12 — portão de segurança sobre `b11bf56a`: PASS.** Um achado médio, corrigido em `878530c8`: resumo de contato novo que com
+  certeza não saiu (adiado no meio, pausa geral, conexão caída, sem tempo) devolve também a vaga do teto diário `contato-resumo:<dia>`
+  (atômico, nunca abaixo de zero), além da tentativa. Antes, com a Dolores pausada ou desconectada, cada aviso do WhatsApp gastava uma vaga
+  para o mesmo resumo e esgotava o teto.
+- **04/12 — decisão (b) do dono: "um resumo novo a cada nova passagem do contato à equipe".** Resolve a pendência acima e o achado P2
+  do Codex no PR #357 (`server/dolores/contatos-novos.ts`, passagem à equipe). Antes, depois de a Central devolver a conversa, a 2ª
+  passagem mantinha `resumo_enviado`/`resumo_tentativas`/`resumo_tentado_em` da 1ª, e `enviarAvisoDoEstado` pulava o resumo (ou
+  recusava com as tentativas esgotadas): o dono nunca recebia os dados novos nem a referência do lead criado.
+  Correção (commit novo, sem push): `houveDevolucaoDesdeAPassagem` confere, ANTES de assumir a conversa de novo, se havia passagem
+  anterior (`passado`/`bloqueado`) e a conversa está com modo "dolores" desde ela (`alterado_em >= passado_em`). Só o "Devolver" da
+  Central grava "dolores". Se sim, a passagem zera o estado de entrega do resumo, que sai de novo com os dados atuais e o lead novo.
+  Passagem repetida sem devolução no meio não zera nada. Uma mesma passagem gera no máximo um resumo, e mensagens seguidas não geram
+  outro. As travas continuam iguais: teto diário de resumos, espera por proposta aberta (`podeEnviarAvisoAgora`), espera de 10 min e
+  teto de 4 tentativas.
+  Testes (a): e13 com 3 novos (passagem → devolução → passagem com lead: sai o 2º resumo com o lead; sem devolução: não sai; tentativas
+  esgotadas → devolução → nova passagem: sai). Os 2 casos positivos falham no código anterior. Bateria: e13, c6-assumir-devolver, c6-qa-seguranca, e9-qa-seg e c5-e2-resolve, 115/115 nos 5 arquivos; tsc limpo.
+  (b) manuais: nenhum. (c) produção: contato passado sem dados → "Devolver" na Central → ele manda os dados → o dono recebe o 2º resumo
+  com "CRM #<lead>".
   Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.

@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { leadActivities, leads, whatsappMessages } from "../../drizzle/schema.js";
 import {
-  doloresAtendimentos, doloresContatosNovos, doloresVinculosTelefone, whatsappAtendimentoConfig, whatsappAtendimentoModo, whatsappCampanhas,
+  doloresAtendimentos, doloresContatosNovos, doloresVinculosTelefone, whatsappAtendimentoConfig, whatsappAtendimentoContagem, whatsappAtendimentoModo, whatsappCampanhas,
   type DoloresContatoNovo, type SituacaoAtendimento,
 } from "../../drizzle/schema-whatsapp-atendimento.js";
 import type { DoloresWhatsappConfig } from "../../drizzle/schema-dolores-whatsapp.js";
@@ -673,14 +673,33 @@ async function passarParaEquipe(cfg: DoloresWhatsappConfig, e: EntradaDoContato,
         resumo: { leadId, remetente: mascararNumero(e.numero), interesse: d.interesse } });
     }
   }
+  // revisão do Codex (PR #357, P2; decisão (b) do dono em 04/12/2026: "um resumo novo a cada nova passagem do contato à equipe"):
+  // NOVA passagem depois de a Central devolver a conversa → o estado de entrega do resumo é zerado e ele sai de novo, com os dados
+  // atuais e o lead novo. Checado ANTES de assumir (assumir regrava o modo como "humano").
+  const novaPassagem = await houveDevolucaoDesdeAPassagem(chave, estado);
   await assumirPelaEquipe(cfg.instancia!, chave, leadId).catch(err => console.error("[dolores/contatos-novos] falha ao assumir a conversa", erroParaLog(err)));
-  await atualizarEstado(estado.id, { situacao: "passado", leadId, passadoEm: agoraDoRoteamento(), motivoPassagem: motivo.slice(0, 200) });
+  await atualizarEstado(estado.id, { situacao: "passado", leadId, passadoEm: agoraDoRoteamento(), motivoPassagem: motivo.slice(0, 200),
+    ...(novaPassagem ? { resumoEnviado: null, resumoTentativas: 0, resumoTentadoEm: null } : {}) });
   // a 1ª tentativa do resumo reivindica a vaga (as seguintes, se esta falhar, são do cron: `reenviarResumosPendentes`); teto diário
   // de resumos: passou, fica pendente (o cron manda no dia seguinte) e o dono é avisado uma vez
   // revisão do Codex: com proposta do dono aberta, o resumo fica pendente (sem gastar vaga nem tentativa) e o reenvio manda depois
   const r = await enviarAvisoDoEstado(estado.id, { agora: agoraDoRoteamento(), prazoFinal: o.prazoFinal, autor: o.autor, numero: formatarNumero(e.numero), campanha });
   if (r === "teto") await avisarTetoUmaVez("resumo", dia, o);
   return { leadId };
+}
+
+/**
+ * Decisão (b) do dono (04/12/2026): esta passagem é NOVA — a anterior (`passado`/`bloqueado`) foi seguida de uma devolução real pela
+ * Central? Só o "Devolver para a Dolores" grava o modo "dolores" (modo-conversa.ts); a passagem regrava "humano". Então: há passagem
+ * anterior e a conversa está devolvida desde ela (`alterado_em >= passado_em`). Passagem repetida sem devolução no meio (ex.: o
+ * assumir falhou) → falso, nada é zerado: uma mesma passagem gera no máximo um resumo.
+ */
+async function houveDevolucaoDesdeAPassagem(chave: string, estado: DoloresContatoNovo): Promise<boolean> {
+  if ((estado.situacao !== "passado" && estado.situacao !== "bloqueado") || !estado.passadoEm) return false;
+  const [m] = await getDb().select({ id: whatsappAtendimentoModo.id }).from(whatsappAtendimentoModo)
+    .where(and(eq(whatsappAtendimentoModo.chaveNumero, chave), eq(whatsappAtendimentoModo.modo, "dolores"), sql`${whatsappAtendimentoModo.alteradoEm} >= ${estado.passadoEm}`))
+    .limit(1).catch(() => []);
+  return !!m;
 }
 
 /** Tetos diários da passagem para a equipe (portão E13, achado 3). */
@@ -736,11 +755,17 @@ async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: num
   if (!(await reivindicarResumo(e.id, p.agora))) return "ocupado";
   const devolverTentativa = () => db.update(doloresContatosNovos).set({ resumoTentativas: sql`GREATEST(${doloresContatosNovos.resumoTentativas} - 1, 0)`, resumoTentadoEm: null })
     .where(eq(doloresContatosNovos.id, e.id)).catch(() => undefined);
-  if (e.situacao === "passado" && !(await vagaNoContador(`contato-resumo:${diaDeImperatriz(p.agora)}`, MAX_RESUMOS_DIA).catch(() => false))) {
+  const chaveDoDia = `contato-resumo:${diaDeImperatriz(p.agora)}`;
+  if (e.situacao === "passado" && !(await vagaNoContador(chaveDoDia, MAX_RESUMOS_DIA).catch(() => false))) {
     // teto do dia cheio (nada foi incrementado no contador): a tentativa volta, o resumo fica pendente para o dia seguinte
     await devolverTentativa();
     return "teto";
   }
+  // portão de segurança (b11bf56a): resumo que com certeza não saiu devolve também a vaga do dia (atômico, nunca abaixo de zero).
+  // Antes, com a Dolores pausada ou desconectada, cada aviso do WhatsApp gastava uma vaga para o mesmo resumo e esgotava o teto.
+  const devolverVaga = () => e.situacao !== "passado" ? Promise.resolve(undefined)
+    : db.update(whatsappAtendimentoContagem).set({ total: sql`GREATEST(${whatsappAtendimentoContagem.total} - 1, 0)` })
+      .where(eq(whatsappAtendimentoContagem.chave, chaveDoDia)).catch(() => undefined);
   const lead = !p.numero && e.leadId ? (await db.select({ phone: leads.phone }).from(leads).where(eq(leads.id, e.leadId)).limit(1))[0] : undefined;
   const numero = p.numero ?? (lead?.phone ? formatarNumero(lead.phone) : `${e.remetente ?? "(número na Central)"} (veja a conversa na Central)`);
   const reenvio = !p.numero;
@@ -755,6 +780,7 @@ async function enviarAvisoDoEstado(id: number, p: { agora: Date; prazoFinal: num
   // adiado (corrida) ou recusado antes do envio (pausa geral, desconectada, sem tempo): com certeza não saiu → devolve a tentativa
   if (aviso.adiado || !aviso.tentou) {
     await devolverTentativa();
+    await devolverVaga();
     return "adiado";
   }
   await atualizarEstado(e.id, { resumoEnviado: aviso.ok });

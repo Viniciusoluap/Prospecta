@@ -743,3 +743,109 @@ describe("E13 — revisão do Codex (PR #357, 3ª rodada)", () => {
     await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: DONO, acao: "devolver" })).rejects.toThrow();
   });
 });
+
+describe("E13 — portão de segurança do commit b11bf56a", () => {
+  const vagasDoResumo = async () => Number((await q<{ total: number }>(`SELECT total FROM whatsapp_atendimento_contagem WHERE chave = 'contato-resumo:${diaDeImperatriz(AGORA)}'`))[0]?.total ?? 0);
+  const rodada = (min: number) => reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + min * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+
+  it("resumo recusado antes do envio (Dolores desconectada/pausada) devolve a vaga do teto diário: reenvios seguidos não esgotam o teto", async () => {
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    respostas.push(usar("passar_para_equipe", { motivo: "pediu_atendente" }), texto("Claro!"));
+    await escreve("5599930000070", "Quero falar com uma pessoa");
+    enviarAoDono.mockImplementation(async () => true);
+    expect(await vagasDoResumo()).toBe(1);
+    await banco.pg.exec("UPDATE dolores_whatsapp_config SET status_conexao = 'desconectado' WHERE id = 1");
+    // cada aviso do WhatsApp chama o reenvio: com a Dolores desconectada nada sai e nada do teto diário é gasto
+    for (let i = 0; i < 10; i++) expect(await rodada(15 + i)).toEqual({ reenviados: 0, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(1);
+    expect((await q(`SELECT resumo_tentativas FROM dolores_contatos_novos`))[0].resumo_tentativas).toBe(1);
+    await banco.pg.exec("UPDATE dolores_whatsapp_config SET status_conexao = 'conectado' WHERE id = 1");
+    expect(await rodada(30)).toEqual({ reenviados: 1, falharam: 0 });
+    expect(await vagasDoResumo()).toBe(2);
+  });
+
+  it("número de cadastro em outro formato (com/sem 55, com/sem o 9) não vira contato novo: assumir/devolver segue a regra de cliente", async () => {
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET novos_ligado = true, cliente_ligado = false WHERE id = 1`);
+    const N = "5599981230071";
+    respostas.push(texto("Oi! Me conta o que você procura?"));
+    await escreve(N, "Oi");
+    for (const tel of ["(99) 8123-0071", "+55 (99) 98123-0071", "998123-0071"]) {
+      await banco.pg.exec(`DELETE FROM leads WHERE name = 'Cliente Formato'`);
+      await banco.pg.exec(`INSERT INTO leads (name, phone) VALUES ('Cliente Formato', '${tel}')`);
+      for (const n of [N, "559981230071", "99981230071", "9981230071"]) {
+        await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: n, acao: "devolver" }), `${tel} / ${n}`).rejects.toThrow(/cliente|atendimento automático/);
+        expect(await caller("admin").whatsapp.atendimentoDaConversa({ numero: n })).toMatchObject({ elegivel: false });
+      }
+    }
+    // dois cadastros com o mesmo número (formatos diferentes): continua recusado
+    await banco.pg.exec(`INSERT INTO leads (name, phone) VALUES ('Outro Formato', '99 98123 0071')`);
+    await banco.pg.exec(`UPDATE whatsapp_atendimento_config SET cliente_ligado = true WHERE id = 1`);
+    await expect(caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: "99981230071", acao: "devolver" })).rejects.toThrow(/mais de um cadastro/);
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([]);
+  });
+});
+
+describe("E13 — revisão do Codex (PR #357, P2): um resumo novo a cada nova passagem à equipe (decisão (b) do dono, 04/12/2026)", () => {
+  const resumos = () => avisosAoDono().filter(t => t.startsWith("Contato novo"));
+  const passarSemDados = async (N: string) => {
+    respostas.push(usar("passar_para_equipe", { motivo: "pediu_atendente" }), texto("Claro!"));
+    await escreve(N, "Quero falar com uma pessoa");
+  };
+  const mandarDados = async (N: string, nome: string) => {
+    respostas.push(usar("anotar_dados_do_contato", { nome, interesse: "financiamento", cidade_bairro: "Imperatriz, Bacuri", faixa_de_renda: "até 3 salários", fgts: "sim" }),
+      texto("Perfeito!"));
+    await escreve(N, `Sou ${nome}, de Imperatriz no Bacuri, ganho até 3 salários e tenho FGTS. Quero financiar uma casa`);
+  };
+  const devolver = (N: string) => caller("admin").whatsapp.mudarAtendimentoDaConversa({ numero: N, acao: "devolver" });
+
+  it("passagem sem dados → devolução → nova passagem com lead: sai o SEGUNDO resumo, com os dados novos e o lead", async () => {
+    const N = "5599930000070";
+    await passarSemDados(N);
+    expect(resumos()).toHaveLength(1);
+    expect(resumos()[0]).toContain("Nome: não informou");
+    expect(await devolver(N)).toMatchObject({ estado: "dolores" });
+    await mandarDados(N, "Marta Ribeiro Lopes");
+    const [novo] = await q<{ id: number }>(`SELECT id FROM leads WHERE name = 'Marta Ribeiro Lopes'`);
+    expect(novo).toBeTruthy();
+    expect(resumos()).toHaveLength(2);
+    for (const parte of ["Marta Ribeiro Lopes", "financiamento", "Imperatriz, Bacuri", `#${novo.id}`]) expect(resumos()[1]).toContain(parte);
+    expect((await q(`SELECT situacao, resumo_enviado, resumo_tentativas FROM dolores_contatos_novos`))[0]).toMatchObject({ situacao: "passado", resumo_enviado: true, resumo_tentativas: 1 });
+    expect(await q(`SELECT modo FROM whatsapp_atendimento_modo`)).toEqual([{ modo: "humano" }]);
+    // a mesma passagem não gera outro resumo: mensagens seguidas (calada) e reenvios não mandam nada
+    await escreve(N, "Obrigada!");
+    await reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + 30 * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+    expect(resumos()).toHaveLength(2);
+  });
+
+  it("nova passagem SEM devolução no meio (o assumir não ficou gravado): nada é zerado, não sai segundo resumo", async () => {
+    const N = "5599930000071";
+    await passarSemDados(N);
+    expect(resumos()).toHaveLength(1);
+    // a conversa nunca foi devolvida: só não ficou assumida (ex.: falha ao gravar o modo na passagem)
+    await banco.pg.exec(`DELETE FROM whatsapp_atendimento_modo`);
+    await mandarDados(N, "Rita Alves Moura");
+    expect(await q(`SELECT id FROM leads WHERE name = 'Rita Alves Moura'`)).toHaveLength(1);
+    expect((await q(`SELECT situacao, resumo_enviado, resumo_tentativas FROM dolores_contatos_novos`))[0]).toMatchObject({ situacao: "passado", resumo_enviado: true, resumo_tentativas: 1 });
+    await reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + 30 * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() });
+    expect(resumos()).toHaveLength(1);
+  });
+
+  it("primeira passagem com as tentativas do resumo esgotadas → devolução → nova passagem: o resumo novo sai", async () => {
+    const N = "5599930000072";
+    enviarAoDono.mockImplementation(async (p: { texto: string }) => !String(p.texto).startsWith("Contato novo"));
+    await passarSemDados(N);
+    enviarAoDono.mockImplementation(async () => true);
+    await banco.pg.exec(`UPDATE dolores_contatos_novos SET resumo_tentativas = ${MAX_TENTATIVAS_RESUMO}`);
+    expect((await q(`SELECT resumo_enviado FROM dolores_contatos_novos`))[0]).toMatchObject({ resumo_enviado: false });
+    // esgotado: o reenvio não manda mais nada
+    expect(await reenviarResumosPendentes({ agora: new Date(AGORA.getTime() + 30 * 60_000), prazoFinal: Date.now() + 45_000, ms: () => Date.now() })).toEqual({ reenviados: 0, falharam: 0 });
+    const antes = enviarAoDono.mock.calls.length;
+    await devolver(N);
+    await mandarDados(N, "Lúcia Gomes Ferreira");
+    const [novo] = await q<{ id: number }>(`SELECT id FROM leads WHERE name = 'Lúcia Gomes Ferreira'`);
+    const novos = enviarAoDono.mock.calls.slice(antes).map(c => String(c[0].texto)).filter(t => t.startsWith("Contato novo"));
+    expect(novos).toHaveLength(1);
+    expect(novos[0]).toContain(`#${novo.id}`);
+    expect((await q(`SELECT resumo_enviado, resumo_tentativas FROM dolores_contatos_novos`))[0]).toMatchObject({ resumo_enviado: true, resumo_tentativas: 1 });
+  });
+});
