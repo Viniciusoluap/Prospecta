@@ -55,6 +55,7 @@ import { gerarRascunhosNoCron } from "../server/fiscal/gerador.js";
 import { capturarRecebidasNoCron } from "../server/fiscal/distribuicao.js";
 // EPIC-031 S-2 (26/11): nomes antigos dos arquivos de Projetos trocados no Drive pelo nome padrão, um lote por execução no cron da tarde.
 import { renomearNomesDriveNoCron } from "../server/projetos-nome-drive.js";
+import { filaDeDocumentosNoCron } from "../server/dolores/fila-documentos-cron.js";
 
 const app = express();
 // Pedido de 24/10: webhook do WhatsApp publicado na Vercel. Precisa do corpo bruto (assinatura),
@@ -191,6 +192,9 @@ app.get("/api/cron/lead-card-due", async (req, res) => {
   catch (error) { console.error("[cron/lead-card-due]", error); return res.status(500).json({ error: "Falha ao processar avisos" }); }
 });
 
+/** EPIC-033 S-6a: a fila dos documentos usa o tempo do cron até aqui (a função tem 60 s; ficam 6 s de margem). */
+const PRAZO_FILA_DOCUMENTOS_MS = 54_000;
+
 // ── Cron: rondas e relatório diário da Dolores (EPIC-025 E6) ─
 // Só GET da Vercel com "Authorization: Bearer <CRON_SECRET>" (sem segredo configurado, recusa sempre). Query e corpo são
 // ignorados: a janela, o alvo e o destino (só o número do dono) vêm do servidor. Tudo desligado por padrão; cabe em 45 s.
@@ -214,6 +218,11 @@ app.get([...CAMINHOS_CRON_DOLORES], async (req, res) => {
     // gerador ligado; idempotente; nunca lança nem muda a resposta (nem o erro) da Dolores.
     await gerarRascunhosNoCron(getDb, Math.min(15_000, 45_000 - (Date.now() - inicio)));
     await garantirModeloPadraoNoCron(Math.min(10_000, 55_000 - (Date.now() - inicio)));
+    // EPIC-033 S-6a: por ÚLTIMO, com o que sobra até 54 s, a fila dos documentos dos grupos (classificação e notas de obra) anda
+    // sozinha, pelas mesmas travas do botão e do webhook. Sem tempo (cada documento precisa de 30–38 s livres), fica para a próxima.
+    // Nunca lança nem muda o status (nem o erro) da Dolores; só contagens vão na resposta.
+    const filaDocumentos = await filaDeDocumentosNoCron(inicio + PRAZO_FILA_DOCUMENTOS_MS);
+    if (saida.status === 200) saida = { ...saida, body: { ...saida.body, filaDocumentos } };
   }
   return res.status(saida.status).json(saida.body);
 });
@@ -231,7 +240,9 @@ app.get([...CAMINHOS_CRON_AVISOS], async (req, res) => {
     // Nunca lança nem muda o status da resposta; o resumo (só contagens) vai junto. Só escreve com
     // PROJETOS_NOME_DRIVE_ESCREVER=1 (sem ela, só confere: contagens, sem exemplos). Total do cron até 50 s.
     const nomesDrive = await renomearNomesDriveNoCron(cronAutorizado(req.headers.authorization), Math.min(30_000, 50_000 - (Date.now() - inicio)));
-    return res.status(saida.status).json(saida.status === 200 ? { ...saida.body, nomesDrive } : saida.body);
+    // EPIC-033 S-6a: por último, a fila dos documentos dos grupos com o que sobra até 54 s (mesmas travas; nunca lança).
+    const filaDocumentos = cronAutorizado(req.headers.authorization) ? await filaDeDocumentosNoCron(inicio + PRAZO_FILA_DOCUMENTOS_MS) : undefined;
+    return res.status(saida.status).json(saida.status === 200 ? { ...saida.body, nomesDrive, filaDocumentos } : saida.body);
   } catch (err) {
     console.error("[cron/dolores-avisos]", erroParaLog(err));
     return res.status(500).json({ error: "Falha nos avisos da Dolores" });

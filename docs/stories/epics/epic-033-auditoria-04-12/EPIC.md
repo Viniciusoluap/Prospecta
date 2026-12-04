@@ -13,6 +13,7 @@ teste em tela e leitura da produção). Relatórios em `relatorios/`; prompt apr
 | S-3 Datas e horas | B1–B7 + suspeitos (conversor único de data/hora de Imperatriz) | InReview |
 | S-4 Telas que perdem informação | C2–C5 (chats, Central WhatsApp, FGTS/Interesse), C6–C9 | Pendente |
 | S-5 Segurança restante | A5–A9 (empreiteiro, imóveis, formulários públicos, termo, JWT/setup-admin, webhooks, CSP, criar obra, painel e corretores) | Pendente |
+| S-6a Fila da classificação da Dolores (reprocessar, autorizado pelo dono em 04/12) | E1 (S-2 AC6): a fila anda sozinha nos crons da Dolores que já existem, com as mesmas travas | InReview |
 | S-6 Produção e base técnica | E2–E5 e D1 (controle de migrações, maquete presa, YCloud sem saldo, tarefas sem responsável) | Pendente |
 | S-7 Revarredura final | refazer as cinco frentes e entregar a tabela item a item | Pendente |
 

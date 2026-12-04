@@ -9,7 +9,7 @@
 //   `registrar_classificacao` (enum fechado + confiança + motivo), validada por zod. Nada do documento vira ação, pasta,
 //   destino ou link; o motivo é gravado pelo filtro do registro. Este módulo não envia nada a ninguém.
 // Memória e prazo: o arquivo é baixado da Evolution sob demanda, com tamanho máximo e prazo, e não é guardado.
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, notExists, or, sql, type SQL } from "drizzle-orm";
 import { doloresAcoes } from "../../drizzle/schema-dolores.js";
 import { doloresGrupoMensagens, doloresGrupos, doloresGruposConfig, doloresGruposContagem } from "../../drizzle/schema-dolores-grupos.js";
 import {
@@ -316,7 +316,7 @@ export async function marcarExcessoDoDia(grupoId: number, dia: string, excesso: 
 }
 
 export type OpcoesClassificacao = {
-  prazoFinal: number; relogio?: () => number; obterCredencial: () => Promise<CredencialClassificacao>; canal: "whatsapp" | "tela";
+  prazoFinal: number; relogio?: () => number; obterCredencial: () => Promise<CredencialClassificacao>; canal: "whatsapp" | "tela" | "cron";
 };
 
 /**
@@ -509,18 +509,55 @@ export async function classificarDocumentoDoGrupo(mensagemId: number, o: OpcoesC
   }
 }
 
-/** Tela do administrador: classifica até `maximo` pendentes dentro do prazo (o mesmo orçamento de 60 s da Vercel). */
+/**
+ * EPIC-033 S-6a — o que a fila oferece (botão da tela e cron): só documentos dentro da retenção (o vencido nunca é classificado
+ * — QA E4, achado 8 — e, na frente da fila, travava a seleção para sempre) e só de grupos que ainda têm vaga no dia (teto do
+ * grupo não atingido e sem excesso de reserva). É só a SELEÇÃO: as travas de verdade continuam todas em
+ * `classificarDocumentoDoGrupo` / `lerNotaDoGrupo`.
+ */
+export function filtroDaFila(config: { retencaoDias: number; tetoClassificacoesGrupoDia: number }, agora: Date): SQL[] {
+  const dia = diaDeImperatriz(agora);
+  return [
+    gte(doloresGrupoMensagens.criadoEm, new Date(agora.getTime() - config.retencaoDias * 86_400_000)),
+    notExists(getDb().select({ um: sql`1` }).from(doloresGruposContagem).where(and(eq(doloresGruposContagem.grupoId, doloresGrupos.id),
+      eq(doloresGruposContagem.dia, dia), or(gte(doloresGruposContagem.classificacoes, config.tetoClassificacoesGrupoDia), gt(doloresGruposContagem.excessoEntrada, 0))))),
+  ];
+}
+
+/** O teto do dia de TODOS os grupos (linha 0) já foi atingido? Falha na leitura → true (para; não insiste às cegas). */
+export async function tetoTotalDoDiaAtingido(agora: Date, tetoTotal: number): Promise<boolean> {
+  try {
+    const [r] = await getDb().select({ n: doloresGruposContagem.classificacoes }).from(doloresGruposContagem)
+      .where(and(eq(doloresGruposContagem.grupoId, 0), eq(doloresGruposContagem.dia, diaDeImperatriz(agora)))).limit(1);
+    return Number(r?.n ?? 0) >= tetoTotal;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Tela do administrador e cron (EPIC-033 S-6a): classifica até `maximo` pendentes dentro do prazo (o mesmo orçamento de 60 s da
+ * Vercel), um por vez, pelas travas de `classificarDocumentoDoGrupo`.
+ */
 export async function classificarPendentes(o: OpcoesClassificacao & { maximo: number }): Promise<Record<string, number>> {
   const relogio = o.relogio ?? Date.now;
-  const pendentes = await getDb().select({ id: doloresGrupoMensagens.id }).from(doloresGrupoMensagens)
+  const config = await lerConfigGrupos();
+  const agora = new Date();
+  const pendentes = await getDb().select({ id: doloresGrupoMensagens.id, grupoId: doloresGrupoMensagens.grupoId }).from(doloresGrupoMensagens)
     .innerJoin(doloresGrupos, eq(doloresGrupos.id, doloresGrupoMensagens.grupoId))
-    .where(and(eq(doloresGrupos.ativo, true), isNull(doloresGrupos.obraId), sqlGrupoLeDocumentos(), inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]), lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS)))
+    .where(and(eq(doloresGrupos.ativo, true), isNull(doloresGrupos.obraId), sqlGrupoLeDocumentos(), inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]),
+      lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS), ...filtroDaFila(config, agora)))
     .orderBy(doloresGrupoMensagens.id).limit(Math.min(10, o.maximo));
   const contagem: Record<string, number> = {};
+  const gruposNoTeto = new Set<number>();
   for (const p of pendentes) {
+    if (gruposNoTeto.has(p.grupoId)) continue;
     if (o.prazoFinal - relogio() < MINIMO_PARA_CLASSIFICAR_MS) { contagem["sem-tempo"] = (contagem["sem-tempo"] ?? 0) + 1; continue; }
     const r = await classificarDocumentoDoGrupo(p.id, o);
     contagem[r] = (contagem[r] ?? 0) + 1;
+    // S-6a: teto ou excesso só do GRUPO (o do dia de todos ainda tem vaga) → pula os outros documentos desse grupo e segue
+    if (r === "classificacao-excesso") { gruposNoTeto.add(p.grupoId); continue; }
+    if (r === "classificacao-teto" && !(await tetoTotalDoDiaAtingido(agora, config.tetoClassificacoesDia))) { gruposNoTeto.add(p.grupoId); continue; }
     // interruptor desligado, bloqueio, teto, limite, orçamento ou outra em andamento valem para todos: não adianta tentar os
     // outros. O excesso (r2 N3) é só do grupo que causou: segue para os documentos dos outros grupos.
     if (/^classificacao-(desligada|bloqueada|teto|limite|orcamento|outra)/.test(r)) break;

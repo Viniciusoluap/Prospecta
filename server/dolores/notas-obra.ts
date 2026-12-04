@@ -28,7 +28,7 @@ import { getDb } from "../db.js";
 import { registrarAcao } from "./auditoria.js";
 import {
   ArquivoGrandeDemais, MAX_BYTES_IMAGEM_IA, MAX_BYTES_PDF_IA, MAX_PAGINAS_PDF_IA, MAX_TENTATIVAS, RESERVA_ENTRADA_CLASSIFICACAO, baixarArquivo,
-  chamarModeloDocumento, classificacaoPausadaPorFalha, classificarDocumentoDoGrupo, contarComPrazo, desligarPorFalhaNoConsumo, excessoDoDia, marcarExcessoDoDia,
+  chamarModeloDocumento, classificacaoPausadaPorFalha, classificarDocumentoDoGrupo, contarComPrazo, filtroDaFila, tetoTotalDoDiaAtingido, desligarPorFalhaNoConsumo, excessoDoDia, marcarExcessoDoDia,
   reservarVagaDoDia, resumoDoErroDaApi, usoDe,
   MINIMO_PARA_CLASSIFICAR_MS, type BlocoConteudo, type OpcoesClassificacao, type RespostaClassificacao,
 } from "./classificacao.js";
@@ -374,19 +374,26 @@ export async function tratarDocumentoDoGrupo(mensagemId: number, o: ContextoLeit
   return classificarDocumentoDoGrupo(mensagemId, o);
 }
 
-/** Tela do administrador: lê até `maximo` notas pendentes de grupos de obra, uma por vez, dentro do prazo. */
+/** Tela do administrador e cron (EPIC-033 S-6a): lê até `maximo` notas pendentes de grupos de obra, uma por vez, dentro do prazo. */
 export async function lerNotasPendentes(o: ContextoLeitura & { maximo: number }): Promise<Record<string, number>> {
   const relogio = o.relogio ?? Date.now;
-  const pendentes = await getDb().select({ id: doloresGrupoMensagens.id }).from(doloresGrupoMensagens)
+  const configGrupos = await lerConfigGrupos();
+  const agora = new Date();
+  const pendentes = await getDb().select({ id: doloresGrupoMensagens.id, grupoId: doloresGrupoMensagens.grupoId }).from(doloresGrupoMensagens)
     .innerJoin(doloresGrupos, eq(doloresGrupos.id, doloresGrupoMensagens.grupoId))
     .where(and(eq(doloresGrupos.ativo, true), sql`${doloresGrupos.obraId} IS NOT NULL`, inArray(doloresGrupoMensagens.situacao, ["a_classificar", "erro"]),
-      lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS)))
+      lt(doloresGrupoMensagens.tentativas, MAX_TENTATIVAS), ...filtroDaFila(configGrupos, agora)))
     .orderBy(doloresGrupoMensagens.id).limit(Math.min(5, o.maximo));
   const contagem: Record<string, number> = {};
+  const gruposNoTeto = new Set<number>();
   for (const p of pendentes) {
+    if (gruposNoTeto.has(p.grupoId)) continue;
     if (o.prazoFinal - relogio() < MINIMO_PARA_LER_NOTA_MS) { contagem["sem-tempo"] = (contagem["sem-tempo"] ?? 0) + 1; continue; }
     const r = await lerNotaDoGrupo(p.id, o);
     contagem[r] = (contagem[r] ?? 0) + 1;
+    // S-6a: teto ou excesso só do GRUPO → pula os outros documentos desse grupo e segue com os demais
+    if (r === "nota-excesso") { gruposNoTeto.add(p.grupoId); continue; }
+    if (r === "nota-teto" && !(await tetoTotalDoDiaAtingido(agora, configGrupos.tetoClassificacoesDia))) { gruposNoTeto.add(p.grupoId); continue; }
     if (/^nota-(desligada|bloqueada|teto|limite|orcamento|outra)/.test(r)) break;
   }
   return contagem;
