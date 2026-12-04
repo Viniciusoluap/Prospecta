@@ -28,8 +28,9 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
 
 ## Pendências
 - Autorização do dono para reprocessar a fila da classificação da Dolores (195 `a_classificar`, 19 `erro`): gasta créditos.
-- S-3 (datas e horas): implementada (B1–B7, S1–S3), portão de QA CONCERNS → I-1 (relatório sem o que foi quitado de
-  manhã) e N-1/N-3/N-5/N-8 corrigidos; trazida para a branch de trabalho (merge de `wip-s3`); PR aberto, aguardando Codex.
+- S-3 (datas e horas): PUBLICADA — PR #360 mesclado (809f4d81). QA CONCERNS → I-1 e N-1/N-3/N-5/N-8 corrigidos; Codex
+  2 achados reais (pagamento é data só dia no filtro do DRE/receita realizada e no mês do DRE; transação financeira paga
+  passa a gravar o dia ao meio-dia UTC) corrigidos; 3ª revisão "Completed" sem achados.
   Pendências registradas na story: N-2 (pago_em antigo entre 21h e 24h aparece no dia seguinte — corrigir dados é decisão
   do dono), N-4 (vencimento Asaas "amanhã" em UTC), N-6, N-7; DH-10 foi para a S-4; S4 (cron MCMV às 05h) é horário, não fuso.
   Dados gravados errados: consultas só leitura de contagem na story — corrigir depende do dono.
@@ -41,6 +42,6 @@ Branch de trabalho: `claude/lucid-hawking-yja7ww` (um PR por etapa; depois do me
   E1 — 3 testes novos; tsc 0 erros nas duas branches. Antes: S-1 — 14 testes novos (inclui PGlite com tentativas em paralelo) + 111 existentes de login/e-mail/consentimento/rbac; tsc 0 erros  (b) manuais: —  S-3 — 4 arquivos de teste novos + regressão de 503 testes (QA), tsc 0 erros, TZ=UTC e TZ=America/Fortaleza  (c) pendentes em produção: datas de tarefas/obras/BPO na tela; login com limite e senha forte (conferir no próximo login real); medições na tela
 
 ## Próximo passo exato
-- PR da S-3: esperar o Codex "Completed", corrigir achados reais, mesclar e conferir a Vercel.
+- Conferir a publicação da S-3 na Vercel (809f4d81) e erros de execução.
 - S-4: receber o relatório do @dev (`wip-s4`), portão de QA, merge na branch de trabalho, PR, Codex, merge, Vercel.
   A S-4 tem migração ADITIVA (colunas FGTS/Interesse do lead): aplicar no Neon antes/junto do merge.
