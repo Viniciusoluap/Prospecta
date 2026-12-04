@@ -68,12 +68,19 @@ export default function AdminJuridico() {
   });
   const invalidate = async () => Promise.all([utils.juridico.list.invalidate(), utils.juridico.getById.invalidate(), utils.juridico.chats.invalidate(), utils.juridico.chatMessages.invalidate()]);
   // EPIC-033 S-4 (C9): abrir a conversa marca como lidas as mensagens do cliente (sem botão novo); o contador some da lista.
-  const marcarLido = trpc.juridico.markChatRead.useMutation({ onSuccess: () => utils.juridico.chats.invalidate() });
+  const ultimaMarcacao = useRef<string | null>(null);
+  const marcarLido = trpc.juridico.markChatRead.useMutation({ onSuccess: () => utils.juridico.chats.invalidate(), onError: () => { ultimaMarcacao.current = null; } });
   const naoLidasAbertas = chats.find(c => c.leadId === chatLeadId)?.naoLidas ?? 0;
+  // Codex #362: trocar de conversa enquanto a marcação anterior ainda está em andamento não pode deixar a nova sem marcar —
+  // a condição é reavaliada quando a marcação termina; o mesmo pedido (cliente + contagem) não é repetido (salvo se falhou).
   useEffect(() => {
-    if (tab === "chat" && chatLeadId && naoLidasAbertas > 0 && !marcarLido.isPending) marcarLido.mutate({ leadId: chatLeadId });
+    if (tab !== "chat" || !chatLeadId || naoLidasAbertas <= 0 || marcarLido.isPending) return;
+    const pedido = `${chatLeadId}:${naoLidasAbertas}`;
+    if (ultimaMarcacao.current === pedido) return;
+    ultimaMarcacao.current = pedido;
+    marcarLido.mutate({ leadId: chatLeadId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, chatLeadId, naoLidasAbertas]);
+  }, [tab, chatLeadId, naoLidasAbertas, marcarLido.isPending]);
   const criar = trpc.juridico.create.useMutation({ onSuccess: async item => { await invalidate(); setFormOpen(false); setSelectedId(item.id); toast.success("Contrato criado"); }, onError: e => toast.error(e.message) });
   const gerar = trpc.juridico.generatePdf.useMutation({ onSuccess: async () => { await invalidate(); toast.success("PDF gerado e salvo nos documentos do contrato"); }, onError: e => toast.error(e.message) });
   const confirmar = trpc.juridico.confirmarAssinaturas.useMutation({onSuccess:async()=>{await invalidate();toast.success("Contrato confirmado como assinado por todos");},onError:e=>toast.error(e.message)});
