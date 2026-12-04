@@ -13,7 +13,9 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
-    "db:push": "drizzle-kit generate && drizzle-kit migrate"
+    "db:push": "echo 'db:push desativado (EPIC-033 S-6): use npm run db:migrar e npm run db:conferir' && exit 1",
+    "db:migrar": "tsx scripts/migrar.ts",
+    "db:conferir": "tsx scripts/conferir-schema.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.106.0",
