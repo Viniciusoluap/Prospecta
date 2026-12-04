@@ -201,6 +201,45 @@ describe("E13 — vínculo por nome completo + CPF (código)", () => {
     expect(enviadosPara(N).at(-1)).toBe("Seu financiamento está em andamento.");
   });
 
+  it("revisão do Codex: o número novo é cadastrado em outro lead durante a espera → o \"pode\" NÃO troca e o dono é avisado", async () => {
+    const N = "5599930000040";
+    await escreve(N, `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    await banco.pg.exec(`INSERT INTO leads (name, phone, stage) VALUES ('Outro Cadastro', '99930000040', 'lead_new')`);
+    await donoResponde("pode");
+    expect((await lead(paula)).phone).toBe("99911112222");
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+    expect((await q(`SELECT count(*)::int AS n FROM leads WHERE regexp_replace(phone, '[^0-9]', '', 'g') = '99930000040'`))[0].n).toBe(1);
+    expect(avisosAoDono().at(-1)).toMatch(/já está ligado a um cadastro/);
+    expect(enviadosPara(N)).toEqual([FRASE_CONFIRMANDO_COM_EQUIPE]);
+  });
+
+  it("portão (2ª passada): admin aprovando pela TELA não troca (só o \"pode\" do dono no WhatsApp)", async () => {
+    await escreve("5599930000041", `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    const [item] = await q<{ codigo: string }>(`SELECT codigo FROM dolores_aprovacoes WHERE funcao = 'trocar_telefone_cliente'`);
+    expect(await caller("admin").dolores.fila.aprovar({ codigo: item.codigo })).toMatchObject({ ok: false });
+    expect((await lead(paula)).phone).toBe("99911112222");
+    expect(await q(`SELECT * FROM dolores_vinculos_telefone`)).toHaveLength(0);
+  });
+
+  it("portão (2ª passada): \"pode todos\" não inclui a troca; o \"pode\" à pergunta dela, sim", async () => {
+    const N = "5599930000042";
+    await escreve(N, `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    await donoResponde("pode todos");
+    expect((await lead(paula)).phone).toBe("99911112222");
+    // a resposta ao "pode todos" tirou a pergunta da ordem: o sistema mostra a proposta de novo e o "pode" seguinte vale
+    await donoResponde("pode");
+    if ((await lead(paula)).phone !== "99930000042") await donoResponde("pode");
+    expect((await lead(paula)).phone).toBe("99930000042");
+  });
+
+  it("portão (2ª passada): no máximo 1 proposta de troca por cadastro por dia", async () => {
+    await escreve("5599930000043", `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    await escreve("5599930000044", `Sou Paula Lima, CPF ${CPF_PAULA}`);
+    expect(avisosAoDono().filter(t => t.includes("pede para trocar o telefone"))).toHaveLength(1);
+    expect(enviadosPara("5599930000044")).toEqual([FRASE_CONFIRMANDO_COM_EQUIPE]);
+    expect((await q(`SELECT count(*)::int AS n FROM whatsapp_atendimento_modo WHERE modo = 'humano'`))[0].n).toBe(1);
+  });
+
   it("troca recusada pelo dono: nada muda e a conversa fica com a equipe", async () => {
     const N = "5599930000016";
     await escreve(N, `Sou Paula Lima, CPF ${CPF_PAULA}`);
