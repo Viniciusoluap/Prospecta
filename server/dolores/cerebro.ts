@@ -113,6 +113,8 @@ const PRAZO_CONSULTA_MS = 15_000;
 // edição, o pior caso medido em s6-reserva.test.ts foi 22.302 → piso 24.000 (folga 1.698 ≥ 1.000). As de edição só vão ao modelo
 // quando a mensagem do dono pede mudança (cerebro.ts, `abreEdicao`), então o prefixo comum fica menor que o pior caso.
 export const RESERVA_MINIMA_ENTRADA = 24_000;
+/** QA E14: a continuação de um pedido de ação ("um pra cada", "isso, pro Yann") é curta: acima disto não é continuação. */
+export const MAX_PALAVRAS_CONTINUACAO = 12;
 /** Tokens que a API acrescenta por conta própria quando há ferramentas (instrução de uso de ferramentas), por cima. */
 export const SOBRECARGA_DE_FERRAMENTAS = 500;
 /** A reserva vence sozinha depois disto (a função da Vercel morre aos 60 s). */
@@ -307,7 +309,11 @@ export async function executarComando(p: PedidoComando): Promise<ResultadoComand
   // Continuação: a mensagem anterior do dono (digitada) pedia ação e esta é curta e direta ("Cria", "um pra cada", "isso, pro Yann")
   // → as ferramentas de ação continuam oferecidas. Nada executa sem o "pode" dele (exigirConfirmacao), como sempre.
   const ultimaDoDono = mensagensDoDono.at(-1);
-  const continuaAcao = textosDoDono.length > 0 && !!ultimaDoDono && !ehPedidoDeRelatorio(ultimaDoDono) && intencaoDeAcao(ultimaDoDono);
+  // QA E14 (portão de 04/12): "curta e direta" por CÓDIGO — até MAX_PALAVRAS_CONTINUACAO palavras e sem pergunta. Uma pergunta ou um
+  // pedido de leitura ("e o que o contrato do Marcio diz?") depois de um pedido de ação não reabre as ferramentas de escrita.
+  const atual = trechoDoDono(p.comando);
+  const curtaEDireta = !atual.includes("?") && atual.trim().split(/\s+/).filter(Boolean).length <= MAX_PALAVRAS_CONTINUACAO;
+  const continuaAcao = textosDoDono.length > 0 && curtaEDireta && !!ultimaDoDono && !ehPedidoDeRelatorio(ultimaDoDono) && intencaoDeAcao(ultimaDoDono);
   const comAcoes = !p.somenteLeitura && !ehPedidoDeRelatorio(p.comando) && (intencaoDeAcao(p.comando) || continuaAcao || querMemoria || tiposMesa.length > 0 || lerConfirmacao(p.comando)?.tipo === "sim" || lerConfirmacao(p.comando)?.tipo === "confirmo");
   // EPIC-025 E14 (C. editar): as ferramentas de EDIÇÃO só são oferecidas quando a mensagem do dono (ou a anterior dele, numa
   // continuação) pede mudança, por código — e o texto dele vai à ação para conferir valores e datas (nunca o que foi lido).

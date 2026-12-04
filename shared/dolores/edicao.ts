@@ -117,13 +117,37 @@ const PARTICULAS = new Set(["da", "de", "do", "das", "dos", "e"]);
  * Nome vazio, curto demais ou só partícula → false (na dúvida, não é dele).
  */
 export function nomeNasPalavrasDoDono(nome: string | null | undefined, textosDoDono: readonly string[]): boolean {
-  const ts = normalizarNome(nome).split(" ").filter(t => t && !PARTICULAS.has(t));
-  if (!ts.length) return false;
-  const doDono = ` ${textosDoDono.map(t => normalizarNome(t)).join(" | ")} `;
+  return frasesDoNomeNasPalavras(nome, textosDoDono).length > 0;
+}
+
+/** Os tokens de um nome (normalizado, sem partículas). */
+export const tokensDoNomeDeCadastro = (nome: string | null | undefined) => normalizarNome(nome).split(" ").filter(t => t && !PARTICULAS.has(t));
+
+/** As formas pelas quais um nome de cadastro pode ser citado: o nome inteiro, o primeiro nome (3+ letras) e os dois primeiros. */
+export function frasesDoNome(nome: string | null | undefined): string[] {
+  const ts = tokensDoNomeDeCadastro(nome);
+  if (!ts.length) return [];
   const frases = new Set<string>([ts.join(" ")]);
   if (ts[0].length >= 3) frases.add(ts[0]);
   if (ts.length >= 2) frases.add(`${ts[0]} ${ts[1]}`);
-  return Array.from(frases).some(f => f.replace(/\s/g, "").length >= 3 && doDono.includes(` ${f} `));
+  return Array.from(frases).filter(f => f.replace(/\s/g, "").length >= 3);
+}
+
+/** Quais dessas formas aparecem (palavra inteira) nas palavras do dono. */
+export function frasesDoNomeNasPalavras(nome: string | null | undefined, textosDoDono: readonly string[]): string[] {
+  const doDono = ` ${textosDoDono.map(t => normalizarNome(t)).join(" | ")} `;
+  return frasesDoNome(nome).filter(f => doDono.includes(` ${f} `));
+}
+
+/**
+ * QA E14 (portão de 04/12): o nome citado pelo dono aponta SÓ este cadastro? Há uma forma citada que nenhum outro cadastro também
+ * tem ("Jefferson" com dois Jeffersons no CRM → não; "Jefferson Alves" → sim). Sem forma citada → false.
+ */
+export function nomeCitadoSemEmpate(nome: string | null | undefined, outros: ReadonlyArray<string | null | undefined>, textosDoDono: readonly string[]): boolean {
+  const citadas = frasesDoNomeNasPalavras(nome, textosDoDono);
+  if (!citadas.length) return false;
+  const dosOutros = new Set(outros.flatMap(o => frasesDoNome(o)));
+  return citadas.some(f => !dosOutros.has(f));
 }
 
 /** O texto que o modelo passou (ex.: o responsável "Yann") está, palavra por palavra, nas palavras do dono? */
