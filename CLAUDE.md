@@ -494,3 +494,29 @@ depois de responder às decisões abaixo. Handoff a cada etapa: `HANDOFF-04-12-A
 10. **Respostas do dono em 04/12 às dúvidas da S-4** (não perguntar de novo): o SLA da tarefa passa a ser EDITÁVEL (na
    criação e no "Editar"); o tipo de projeto continua vindo do CRM (o digitado na obra é só informação); a UF da
    incorporação continua obrigatória (a tela avisa em vez de deixar apagar).
+
+## EPIC-034 — decisões do dono sobre as pendências da auditoria (REGRA — estabelecida pelo dono em 05/12/2026)
+
+Palavras do dono: "você deva fazer tudo automático, eu não quero fazer coisas manuais, apenas tomar decisões". Vale para
+qualquer agente: o que o sistema ou o agente consegue fazer com o que já está guardado, ele faz; ao dono só vão decisões
+(e o que for pagamento ou credencial, que continua só dele). Epic: `docs/stories/epics/epic-034-pendencias-auditoria/`.
+Handoff: `HANDOFF-05-12-PENDENCIAS.md`. Ritmo contínuo, com migração aditiva, merge e Vercel autorizados a cada etapa, e
+portão de QA + revisão do Codex "Completed" antes de cada merge.
+
+Respostas dele (05/12), não perguntar de novo:
+1. Tarefas 2, 3 e 14 sem responsável → todas para o dono (feito em 05/12).
+2. Maquete 14 presa em leitura → zerar e ler de novo do zero (pode gastar créditos). 3. Maquete 15 → autorizar a leitura.
+4. E-mails antigos com link de definir senha → mascarar no banco (o dono perguntou se podiam ser excluídos; ver o handoff).
+5. Datas já gravadas erradas → corrigir, com backup antes e conferência das quantidades.
+6. Máscara de dinheiro → o ponto digitado separa milhar; a vírgula é o centavo (substitui a regra de 27/10).
+7. Financiamento × corretor que mudou de papel → manter como hoje (desfaz o vínculo ao salvar).
+8. Perfil salva sem e-mail; trocar o e-mail de LOGIN exige confirmar pelo e-mail novo.
+9. Campanha da YCloud → refazer sozinha quando o saldo voltar (a recarga é do dono).
+10. Template padrão do WhatsApp → editar o próprio padrão (sem criar cópia).
+11. Código sem uso → manter (não remover).
+12. Lembrete MCMV → 08h de Imperatriz.
+13. Documentos 7 e 9 do lead apagado → apagar, com backup antes.
+14. CSP de scripts → aplicar de vez, depois de conferir site, painel, maquete, mapas e PDF.
+15. Chave do mapa no navegador → conferir a restrição de domínio; se não houver, achar solução segura SEM trocar a chave.
+16. Segundo fator para ação séria da Dolores → desenhar proposta DEPOIS desta sequência e avisar o dono (pendência marcada).
+17. Testes da Dolores que falham → verificar o que foi feito, avisar o dono do que falta e só executar depois.
