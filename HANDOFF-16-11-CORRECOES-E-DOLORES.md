@@ -1084,13 +1084,13 @@ Ramo `feat-dolores-e14-direta` (worktree `/home/user/Prospecta-e14`), commits lo
   nome digitado que bate com mais de um cadastro (ou vocativo da equipe) não tira mais o aviso; obra só conta como nomeada com 2+ palavras
   do título sem empate (ou cliente único da obra); continuação só para mensagem curta (até 12 palavras) e sem interrogação.
   Codex do PR #372 (`ca586b80`): desfazer o responsável antigo sem id, "cancela" abre as ações, linha travada (FOR UPDATE) na gravação.
-  Pendente do DONO (médio): `dolores_edicoes` guarda em claro e-mail/observações anterior e novo (para desfazer). Médios/baixos sem
+  **Decidido pelo dono em 05/12:** `dolores_edicoes` pode guardar em claro e-mail/observações anterior e novo (para desfazer). Médios/baixos sem
   bloquear: palavras do dono valem pela janela inteira; valores fechados não conferidos contra as palavras; desfazer um desfazer refaz.
 - **05/12 — rodadas do Codex no PR #372:** concluídas e limpas no `85cdbba` ("Didn't find any major issues"). Corrigidos com teste:
   conclusão da tarefa volta no desfazer (campo interno `concluidaEm`); responsável sem id só no desfazer; título da obra renomeia o imóvel
   gerado (`obra-<id>-%`); valor novo inteiro na pergunta; "cancela" abre as ações; datas só-dia (previsão/início/fim) mostradas em UTC;
   no desfazer, observações sem o teto de 5.000 e título de tarefa até 255; rótulos de voz das funções novas; texto do sistema < 6.500.
   Migração **0182 APLICADA no Neon** (4 índices, tabela vazia).
-- **Falha que já existe na main (não é da E14):** `e8-respostas-e-custo.test.ts` ("admin: salva preço…") usa o mês fixo 2026-11 e quebra
-  em dezembro. Corrigir o teste para usar o mês corrente.
-- **Próximo passo:** mesclar o PR #372 (squash), conferir a publicação na Vercel e repetir o roteiro do print no WhatsApp do dono.
+- **Teste do preço (e8) com mês fixo:** corrigido no PR #374.
+- **Publicado em 05/12** (PR #372). Fora da E14: o dono disse "OK, se precisar mudar eu aviso".
+- **Próximo passo:** repetir o roteiro do print no WhatsApp do dono.
