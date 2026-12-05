@@ -1050,7 +1050,7 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   resposta do atendimento de cliente.
   Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
 
-## 04/12/2026 — E14: Dolores curta, de primeira e edita com autorização (NÃO publicada)
+## 04/12/2026 — E14: Dolores curta, de primeira e edita com autorização
 
 Ramo `feat-dolores-e14-direta` (worktree `/home/user/Prospecta-e14`), commits locais, sem push. Story:
 `docs/stories/epics/epic-025-dolores/E14-curta-de-primeira-e-edita.md`. Decisão do dono de 04/12 (A, B e C autorizados), a partir do print
@@ -1086,5 +1086,11 @@ Ramo `feat-dolores-e14-direta` (worktree `/home/user/Prospecta-e14`), commits lo
   Codex do PR #372 (`ca586b80`): desfazer o responsável antigo sem id, "cancela" abre as ações, linha travada (FOR UPDATE) na gravação.
   Pendente do DONO (médio): `dolores_edicoes` guarda em claro e-mail/observações anterior e novo (para desfazer). Médios/baixos sem
   bloquear: palavras do dono valem pela janela inteira; valores fechados não conferidos contra as palavras; desfazer um desfazer refaz.
-- **Próximo passo:** portão de QA (@qa) e de segurança sobre o ramo; push (@devops), PR, revisão do Codex "Completed"; aplicar a 0182 no
-  Neon e publicar.
+- **05/12 — rodadas do Codex no PR #372:** concluídas e limpas no `85cdbba` ("Didn't find any major issues"). Corrigidos com teste:
+  conclusão da tarefa volta no desfazer (campo interno `concluidaEm`); responsável sem id só no desfazer; título da obra renomeia o imóvel
+  gerado (`obra-<id>-%`); valor novo inteiro na pergunta; "cancela" abre as ações; datas só-dia (previsão/início/fim) mostradas em UTC;
+  no desfazer, observações sem o teto de 5.000 e título de tarefa até 255; rótulos de voz das funções novas; texto do sistema < 6.500.
+  Migração **0182 APLICADA no Neon** (4 índices, tabela vazia).
+- **Falha que já existe na main (não é da E14):** `e8-respostas-e-custo.test.ts` ("admin: salva preço…") usa o mês fixo 2026-11 e quebra
+  em dezembro. Corrigir o teste para usar o mês corrente.
+- **Próximo passo:** mesclar o PR #372 (squash), conferir a publicação na Vercel e repetir o roteiro do print no WhatsApp do dono.
