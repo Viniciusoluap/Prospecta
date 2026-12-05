@@ -128,6 +128,11 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
 
 **Portão 2: PASS** (ressalvas R-1: a corrida de M-2 fica só reduzida — índice único depende do dono; R-2: teto por destinatário pode atrasar o dono real do endereço em 24 h).
 
+**Revisão automática do PR #373 (corrigido):**
+- P1: o pedido guarda a versão da sessão (migração 0184, aplicada); se as sessões caírem depois do pedido (senha redefinida, conta desativada), o link deixa de valer.
+- P2: com troca pendente, o campo de e-mail do perfil mostra o endereço pedido; salvar outro campo não cancela a troca.
+- P2: colar só dígitos depois do ponto pendente mantém os zeros ("45." + "000" = 45.000).
+
 **Ficam como pendência registrada:**
 - M-3: openId derivado do e-mail antigo.
 - M-4: reautenticação para trocar o e-mail.

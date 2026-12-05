@@ -13,9 +13,12 @@ import { Loader2, User, Save, Camera, CheckCircle, XCircle, ArrowLeft } from "lu
 import { useLocation } from "wouter";
 import { getLoginUrl } from "@/const";
 import { MeuConsentimento } from "@/components/consentimento/MeuConsentimento";
+
 import { AvisoConsultaCadastral } from "@/components/AvisoConsultaCadastral";
 import { useAutoPreenchimentoCep } from "@/hooks/useAutoPreenchimentoCadastral";
 import { enderecoEmLinha } from "@shared/consulta-cadastral";
+
+const normalizarCampoEmail = (e: string | null | undefined) => (e ?? "").trim().toLowerCase();
 
 const ESTADOS_BRASIL = [
   { value: "AC", label: "Acre" },
@@ -156,6 +159,13 @@ export default function Perfil() {
 
   // EPIC-034 C-1: troca do e-mail de login aguardando confirmação pelo endereço novo.
   const emailPendente = trpc.user.emailPendente.useQuery(undefined, { enabled: isAuthenticated });
+  // Revisão do PR #373: com troca pendente, o campo mostra o e-mail pedido. Senão salvar outro campo mandaria o e-mail
+  // antigo e cancelaria a troca sem a pessoa perceber (voltar ao e-mail antigo de propósito continua cancelando).
+  const emailPedido = emailPendente.data?.email;
+  useEffect(() => {
+    if (!emailPedido) return;
+    setFormData(f => (normalizarCampoEmail(f.email) === normalizarCampoEmail(user?.email) ? { ...f, email: emailPedido } : f));
+  }, [emailPedido, user?.email]);
 
   const updateProfileMutation = trpc.user.updateProfile.useMutation({
     onSuccess: (data) => {

@@ -74,6 +74,11 @@ describe("item 6 — o ponto digitado separa milhar; a vírgula é o centavo", (
     expect(colar("R$ 45.000,00")).toMatchObject({ numero: 45000 });
   });
 
+  it("revisão #373: colar dígitos depois do ponto pendente mantém os zeros à esquerda", () => {
+    expect(aplicarEdicao("45.", "45.000", 6, { casas: 2 })).toMatchObject({ numero: 45000 });
+    expect(aplicarEdicao("45.", "45.01", 5, { casas: 2 }).numero).toBe(45.01);
+  });
+
   it("teclado de celular só com ponto: 1–2 dígitos depois do ponto e nenhuma vírgula = centavos ao sair do campo", () => {
     const e = digitar("1500.25");
     expect(e.numero).toBe(1500.25);
@@ -114,6 +119,7 @@ async function criarBanco() {
   const pg = new PGlite();
   await pg.exec(passos.join(";\n"));
   // Contador dos tetos (mesma tabela do login, migração 0177), para a troca de e-mail usar o contador real.
+  await pg.exec(`ALTER TABLE troca_email_pendente ADD COLUMN IF NOT EXISTS session_version integer`);
   await pg.exec(`CREATE TABLE auth_login_tentativas (chave text PRIMARY KEY, falhas integer NOT NULL DEFAULT 0,
     primeira_falha timestamptz NOT NULL DEFAULT now(), bloqueado_ate timestamptz)`);
   return { pg, db: drizzle(pg) };
@@ -285,6 +291,16 @@ describe("item 8 — trocar o e-mail de login exige confirmação pelo e-mail no
     // outra conta já com o endereço: o UPDATE não troca (corrida entre duas confirmações)
     expect(await repositorioPadrao.trocarEmail(3, "novo@exemplo.test")).toBe(false);
     expect(await q(`SELECT email FROM users WHERE id = 3`)).toEqual([{ email: null }]);
+  });
+
+  it("revisão #373 (P1): sessões derrubadas depois do pedido (senha redefinida) invalidam o link", async () => {
+    const { enviados, enviar } = envioFalso();
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    await pedirTrocaDeEmail(usuario1, "novo@exemplo.test", { repo: repositorioPadrao, enviar }, t0);
+    expect(await q(`SELECT session_version FROM troca_email_pendente`)).toEqual([{ session_version: 3 }]);
+    await banco.pg.exec(`UPDATE users SET "sessionVersion" = "sessionVersion" + 1 WHERE id = 1`);
+    await expect(confirmarTrocaDeEmail(tokenDoLink(enviados[0].html), repositorioPadrao, t0)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await q(`SELECT email FROM users WHERE id = 1`)).toEqual([{ email: "antigo@exemplo.test" }]);
   });
 
   it("link vencido (24 h) ou fora do formato não troca nada", async () => {

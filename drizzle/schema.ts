@@ -347,6 +347,9 @@ export const trocaEmailPendente = pgTable("troca_email_pendente", {
   tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
   expiraEm: timestamp("expira_em").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  // Revisão do PR #373 (P1): versão da sessão de quem pediu; se as sessões caírem depois (senha redefinida, conta
+  // desativada…), o link deixa de valer. Migração 0184.
+  sessionVersion: integer("session_version"),
 });
 
 export const draws = pgTable("draws", {

@@ -170,8 +170,10 @@ export const repositorioPadrao: RepositorioTrocaEmail = {
     return linha ?? null;
   },
   async gravarPedido(userId, emailNovo, tokenHash, expiraEm, agora) {
-    await getDb().insert(trocaEmailPendente).values({ userId, emailNovo, tokenHash, expiraEm, createdAt: agora })
-      .onConflictDoUpdate({ target: trocaEmailPendente.userId, set: { emailNovo, tokenHash, expiraEm, createdAt: agora } });
+    // A versão da sessão é lida do banco no momento do pedido (revisão do PR #373, P1).
+    const sessao = sql`(SELECT u."sessionVersion" FROM users u WHERE u.id = ${userId})`;
+    await getDb().insert(trocaEmailPendente).values({ userId, emailNovo, tokenHash, expiraEm, createdAt: agora, sessionVersion: sessao })
+      .onConflictDoUpdate({ target: trocaEmailPendente.userId, set: { emailNovo, tokenHash, expiraEm, createdAt: agora, sessionVersion: sessao } });
   },
   async apagarPedido(userId) {
     await getDb().delete(trocaEmailPendente).where(eq(trocaEmailPendente.userId, userId));
@@ -187,7 +189,10 @@ export const repositorioPadrao: RepositorioTrocaEmail = {
   },
   async tomarPedido(tokenHash, agora) {
     const [linha] = await getDb().delete(trocaEmailPendente)
-      .where(and(eq(trocaEmailPendente.tokenHash, tokenHash), gt(trocaEmailPendente.expiraEm, agora)))
+      // Só vale se as sessões não caíram depois do pedido (redefinição de senha, desativação, termo…): quem pediu com
+      // uma sessão roubada perde o link quando o admin recupera a conta.
+      .where(and(eq(trocaEmailPendente.tokenHash, tokenHash), gt(trocaEmailPendente.expiraEm, agora),
+        sql`${trocaEmailPendente.sessionVersion} = (SELECT u."sessionVersion" FROM users u WHERE u.id = ${trocaEmailPendente.userId})`))
       .returning({ userId: trocaEmailPendente.userId, emailNovo: trocaEmailPendente.emailNovo });
     return linha ?? null;
   },

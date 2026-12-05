@@ -342,7 +342,9 @@ export function aplicarEdicao(
     ) sufixo++;
     const trecho = novo.slice(prefixo, novo.length - sufixo);
     if (trecho.length > 1 && /\d/.test(trecho)) {
-      const canonico = canonizarColagem(trecho, opcoes);
+      // Revisão do PR #373: só dígitos são colados como estão (zeros à esquerda contam depois do ponto pendente:
+      // "45." + "000" = 45.000; "45." + "01" = 45,01).
+      const canonico = /^\d+$/.test(trecho) ? trecho : canonizarColagem(trecho, opcoes);
       const antes = novo.slice(0, prefixo);
       const depois = novo.slice(novo.length - sufixo);
       const juntos = antes + canonico + depois;

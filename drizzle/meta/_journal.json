@@ -1212,6 +1212,13 @@
       "when": 1796400909004,
       "tag": "0183_troca_email_pendente",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1796400909005,
+      "tag": "0184_troca_email_sessao",
+      "breakpoints": true
     }
   ]
 }
