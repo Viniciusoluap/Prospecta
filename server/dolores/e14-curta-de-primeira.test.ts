@@ -273,6 +273,20 @@ describe("E14 — segurança", () => {
     expect((await q<any>("SELECT titulo FROM imoveis WHERE slug = 'obra-1-casa-ana'"))[0].titulo).toBe("Obra — Casa Ana");
   });
 
+  it("Codex (PR #372, 5ª rodada): observação antiga com mais de 5.000 caracteres volta inteira no desfazer", async () => {
+    const { desfazerLote } = await import("./edicoes.js");
+    const longa = "a".repeat(6000);
+    await banco.pg.query("UPDATE leads SET notes = $1 WHERE id = 5", [longa]);
+    await emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "cliente", registroId: 5, campo: "observacoes", anterior: longa, novo: "curta" }],
+      { lote: "l1", aprovacaoId: null, mensagemId: null, funcao: "editar_cliente", agora: SEXTA }));
+    const ls = await q<any>("SELECT id FROM dolores_edicoes WHERE lote = 'l1'");
+    await emTransacaoDeEscrita(() => desfazerLote(ls.map(l => l.id), { lote: "l2", aprovacaoId: null, mensagemId: null, agora: SEXTA }));
+    expect((await q<any>("SELECT notes FROM leads WHERE id = 5"))[0].notes).toBe(longa);
+    // texto novo continua com o teto
+    await expect(emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "cliente", registroId: 5, campo: "observacoes", anterior: longa, novo: longa }],
+      { lote: "l3", aprovacaoId: null, mensagemId: null, funcao: "editar_cliente", agora: SEXTA }))).rejects.toBeInstanceOf(RecusaAcao);
+  });
+
   it("\"confirmo\" continua obrigatório para o sério (nota fiscal, cobrança); edição é registro (\"pode\")", () => {
     for (const f of ["emitir_nota_fiscal", "cancelar_nota_fiscal", "preparar_cobranca"]) expect(nivelDoItem(f, {}), f).toBe("serio");
     for (const f of ["editar_tarefa", "editar_cliente", "editar_obra", "desfazer_alteracao"]) expect(nivelDoItem(f, {}), f).toBe("registro");
@@ -291,6 +305,9 @@ describe("E14 — regras puras", () => {
     const obs = "Cliente ligou ".repeat(20).trim().slice(0, 275);
     expect(valorEmGente("cliente", "observacoes", obs, true)).toBe(`"${obs}"`);
     expect(valorEmGente("cliente", "observacoes", obs).length).toBeLessThan(obs.length);
+    // Codex (PR #372, 5ª rodada): data "só dia" antiga (meia-noite UTC) da obra/etapa mostra o dia certo
+    expect(valorEmGente("obra", "previsaoTermino", "2026-12-07T00:00:00.000Z")).toBe(dataCurta("2026-12-07"));
+    expect(valorEmGente("etapa", "inicio", "2026-12-07T15:00:00.000Z")).toBe(dataCurta("2026-12-07"));
     // Codex (PR #372, 3ª rodada): valor curto que o dono digitou inteiro vale ("Ana", "ART"); o que ele não digitou continua recusado
     expect(textoNovo("Ana", ["muda o nome da cliente para Ana"], 255)).toBe("Ana");
     expect(textoNovo("ART", ["troca o título da tarefa para ART"], 150)).toBe("ART");

@@ -90,6 +90,8 @@ const texto = (v: unknown, max: number, campo: string, vazioVira: "null" | "recu
  * O que gravar na coluna, para um campo da lista permitida — com as MESMAS validações da tela. Campo fora da lista → recusa (nunca
  * grava). Devolve o pedaço do `set` daquela tabela.
  */
+// Codex (PR #372): no DESFAZER o valor volta da auditoria (era o que estava gravado): o teto de 5.000 caracteres das observações vale só
+// para o texto novo — observação antiga maior que isso (a tela não limita) volta inteira.
 async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora: Date, desfazendo = false): Promise<Record<string, unknown>> {
   if (desfazendo && campoInterno(m)) return { completedAt: data(m.novo, "a data de conclusão") };
   if (!campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
@@ -123,7 +125,7 @@ async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora:
       if (!(LEAD_TEMPERATURAS as readonly string[]).includes(String(v))) throw new RecusaAcao("Temperatura inválida. Nada foi mudado.");
       return { temperature: v };
     case "cliente.retorno": return { followupDate: data(v, "a data de retorno") };
-    case "cliente.observacoes": return { notes: texto(v, 5000, "texto das observações", "null") };
+    case "cliente.observacoes": return { notes: texto(v, desfazendo ? Number.MAX_SAFE_INTEGER : 5000, "texto das observações", "null") };
     case "obra.titulo": return { title: texto(v, 255, "título", "recusa") };
     case "obra.previsaoTermino": return { estimatedEndDate: data(v, "a previsão de término") };
     case "obra.situacao": {
@@ -131,13 +133,13 @@ async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora:
       if (erro) throw new RecusaAcao(`${erro} Nada foi mudado.`);
       return { status: v };
     }
-    case "obra.observacoes": return { notes: texto(v, 5000, "texto das observações", "null") };
+    case "obra.observacoes": return { notes: texto(v, desfazendo ? Number.MAX_SAFE_INTEGER : 5000, "texto das observações", "null") };
     case "etapa.situacao":
       if (!SIT_ETAPA.includes(String(v))) throw new RecusaAcao("Situação de etapa inválida. Nada foi mudado.");
       return { status: v };
     case "etapa.inicio": return { startDate: data(v, "o início") };
     case "etapa.fim": return { endDate: data(v, "o fim") };
-    case "etapa.observacoes": return { notes: texto(v, 5000, "texto das observações", "null") };
+    case "etapa.observacoes": return { notes: texto(v, desfazendo ? Number.MAX_SAFE_INTEGER : 5000, "texto das observações", "null") };
     default:
       throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
   }

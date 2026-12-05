@@ -7,7 +7,7 @@ import { z } from "zod";
 import { constructionProjects, constructionStages, leads, tasks } from "../../../drizzle/schema.js";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { lerPrazo, prefixoDaFila, textoDeDado, umaLinha } from "../../../shared/dolores/fila.js";
-import { diaFortaleza } from "../../../shared/dolores/formato.js";
+import { diaDoPrazo, diaFortaleza } from "../../../shared/dolores/formato.js";
 import {
   PRIORIDADE_TAREFA, ROTULO_CAMPO, ROTULO_PRIORIDADE, ROTULO_SITUACAO_ETAPA, ROTULO_SITUACAO_TAREFA, ROTULO_TEMPERATURA, SITUACAO_ETAPA, SITUACAO_TAREFA,
   dataCurta, datasDitasPeloDono, lerDataFalada, nomeNasPalavrasDoDono, textoNasPalavrasDoDono, type EntidadeEdicao,
@@ -38,7 +38,10 @@ const lista = (nomes: readonly string[]) => (nomes.length <= 1 ? nomes.join("") 
 
 /** Valor em gente, para a pergunta e o "Feito" (texto do SISTEMA; texto de cadastro passa por textoDeDado). */
 export function valorEmGente(entidade: EntidadeEdicao, campo: string, v: unknown, inteiro = false): string {
-  if (["prazo", "retorno", "previsaoTermino", "inicio", "fim"].includes(campo)) return v ? dataCurta(diaFortaleza(String(v))) : campo === "prazo" ? "sem prazo" : "sem data";
+  // Codex (PR #372): previsão da obra e início/fim da etapa são "só dia" (gravados à meia-noite UTC nos cadastros antigos): lidos em UTC,
+  // como em leitura/obras.ts; prazo da tarefa e retorno do cliente são instantes, lidos no fuso de Imperatriz.
+  if (["previsaoTermino", "inicio", "fim"].includes(campo)) return v ? dataCurta(diaDoPrazo(String(v)) ?? "") : "sem data";
+  if (["prazo", "retorno"].includes(campo)) return v ? dataCurta(diaFortaleza(String(v))) : campo === "prazo" ? "sem prazo" : "sem data";
   if (campo === "responsavel") return textoDeDado(String((v as { nome?: unknown } | null)?.nome ?? "ninguém"), 80);
   if (campo === "situacao") {
     if (entidade === "tarefa") return ROTULO_SITUACAO_TAREFA[String(v)] ?? String(v);
