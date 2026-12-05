@@ -97,7 +97,8 @@ app.post("/api/auth/setup-admin", (req, res) => { void tratarSetupAdmin(req, res
 // ── Cron: lembrete de 30 dias p/ revisar as regras do MCMV ─
 // Vercel não roda um processo persistente (server/_core/index.ts), então o
 // setInterval de startMcmvRulesReminder() nunca dispara em produção aqui.
-// Esta rota é chamada periodicamente pelo Vercel Cron (ver vercel.json).
+// Esta rota é chamada periodicamente pelo Vercel Cron (ver vercel.json): todo dia às 08h de Imperatriz
+// ("0 11 * * *" — Imperatriz é UTC−3 o ano todo; decisão do dono em 05/12, EPIC-034 C-1; antes 05h).
 app.get("/api/cron/mcmv-reminder", async (req, res) => {
   // EPIC-033 S-5 (A9/SEG-12): sem CRON_SECRET recusa sempre (igual aos outros crons), em tempo constante.
   if (!cronAutorizado(req.headers.authorization)) return res.status(401).json({ error: "Não autorizado" });

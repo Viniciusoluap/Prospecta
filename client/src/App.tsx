@@ -68,6 +68,7 @@ import SimuladorFinanciamento from "./pages/SimuladorFinanciamento";
 import WhatsAppFloat from "./components/WhatsAppFloat";
 import Login from "./pages/Login";
 import DefinirSenha from "./pages/DefinirSenha";
+import ConfirmarEmail from "./pages/ConfirmarEmail";
 import TermoConsentimento from "./pages/TermoConsentimento";
 import { ConsentimentoNoLogin } from "./components/consentimento/ConsentimentoNoLogin";
 import Portal from "./pages/Portal";
@@ -90,6 +91,7 @@ function Router() {
     <Switch>
       <Route path="/login" component={Login} />
       <Route path="/definir-senha/:token" component={DefinirSenha} />
+      <Route path="/confirmar-email/:token" component={ConfirmarEmail} />
       <Route path="/termo-de-consentimento" component={TermoConsentimento} />
       <Route path="/portal/*">
         <PortalRoute>
