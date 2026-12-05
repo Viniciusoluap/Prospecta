@@ -332,19 +332,46 @@ describe("A9: webhook da Meta, cron, /api/health e detalhes de erro", () => {
     expect(fonte).toMatch(/tratarSetupAdmin/);
   });
 
-  it("vercel.json: frame-ancestors aplicado a tudo e CSP completa em modo de observação", () => {
+  it("vercel.json: CSP completa APLICADA (EPIC-034 C-2), sem modo de observação", () => {
     const cfg = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
     const geral = cfg.headers.find((h: any) => h.source === "/(.*)");
     const valor = (k: string) => geral.headers.find((h: any) => h.key === k)?.value as string;
-    expect(valor("Content-Security-Policy")).toMatch(/frame-ancestors 'self'/);
-    // QA S-5: object-src 'none' APLICADO herda para os PDFs em blob: (prévia da proposta em iframe, "abrir em nova aba") e o
-    // leitor de PDF do Chrome é bloqueado como plugin. Fica só no Report-Only até conferir o console em produção.
-    expect(valor("Content-Security-Policy")).not.toMatch(/object-src/);
-    expect(valor("Content-Security-Policy-Report-Only")).toMatch(/object-src 'none'/);
+    // Uma única CSP, aplicada; a cópia "Report-Only" saiu.
+    expect(geral.headers.filter((h: any) => h.key === "Content-Security-Policy")).toHaveLength(1);
+    expect(geral.headers.some((h: any) => /Report-Only/i.test(h.key))).toBe(false);
+    const csp = valor("Content-Security-Policy");
+    const diretiva = (nome: string) => (csp.split(";").map(d => d.trim()).find(d => d.split(/\s+/)[0] === nome) ?? "").split(/\s+/).slice(1);
+    expect(diretiva("default-src")).toEqual(["'self'"]);
+    // Script: nada de inline nem eval (um XSS injetado não roda). Só WebAssembly (pdf.worker) por 'wasm-unsafe-eval'.
+    expect(diretiva("script-src")).not.toContain("'unsafe-inline'");
+    expect(diretiva("script-src")).not.toContain("'unsafe-eval'");
+    expect(diretiva("script-src")).not.toContain("blob:");
+    expect(diretiva("script-src")).toContain("'wasm-unsafe-eval'");
+    // Conexões só para a lista conhecida (mapas, IBGE e a barra da prévia), nunca qualquer https:/wss:.
+    expect(diretiva("connect-src")).not.toContain("https:");
+    expect(diretiva("connect-src")).not.toContain("wss:");
+    expect(diretiva("connect-src").every((o: string) => o === "'self'" || /^(https|wss):\/\/[a-z0-9.-]+$/.test(o))).toBe(true);
+    expect(diretiva("connect-src")).toEqual(expect.arrayContaining(["'self'", "https://server.arcgisonline.com", "https://tile.openstreetmap.org", "https://servicodados.ibge.gov.br"]));
+    // Pluggy abre o iframe connect.pluggy.ai (BPO › Bancos); YouTube e Google Maps nas páginas públicas.
+    expect(diretiva("frame-src")).toEqual(expect.arrayContaining(["https://connect.pluggy.ai", "https://www.youtube.com", "https://www.google.com", "blob:"]));
+    expect(diretiva("worker-src")).toEqual(["'self'", "blob:"]);
+    // C-2: object-src 'none' aplicado. Conferido no Chromium: a prévia em PDF por blob: (iframe e nova aba) abre igual.
+    expect(diretiva("object-src")).toEqual(["'none'"]);
+    expect(diretiva("frame-ancestors")).toEqual(["'self'"]);
+    expect(diretiva("base-uri")).toEqual(["'self'"]);
+    expect(diretiva("form-action")).toEqual(["'self'"]);
     expect(valor("X-Frame-Options")).toBe("SAMEORIGIN");
     expect(valor("X-Content-Type-Options")).toBe("nosniff");
-    expect(valor("Content-Security-Policy-Report-Only")).toMatch(/default-src 'self'/);
+    expect(valor("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(cfg.headers.some((h: any) => h.source === "/maquete/(.*)")).toBe(true);
+  });
+
+  it("main.tsx: o zod roda sem JIT (sem tentativa de eval bloqueada pela CSP) e isso vem antes de qualquer import", () => {
+    const main = readFileSync(new URL("../client/src/main.tsx", import.meta.url), "utf8");
+    const primeiroImport = main.split("\n").find(l => l.startsWith("import "));
+    expect(primeiroImport).toBe('import "./lib/zod-sem-eval";');
+    const modulo = readFileSync(new URL("../client/src/lib/zod-sem-eval.ts", import.meta.url), "utf8");
+    expect(modulo).toMatch(/z\.config\(\{ jitless: true \}\)/);
   });
 });
 
