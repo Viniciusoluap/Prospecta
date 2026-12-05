@@ -1,5 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { formatarDiaSemFuso } from "@shared/datas";
+import { repetirSalvoAcessoNegado } from "@shared/consulta-retry";
 import { formatarPercentual, progressoDaObra } from "@shared/financeiro/progresso";
 import { obraStatusLabel } from "@shared/obra-status";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,11 @@ export default function ObraDetalhes({ admin: adminProp = false, empreiteiro = f
 
   const { data: project, isLoading, error } = trpc.construction.getProjectDetails.useQuery(
     { projectId },
-    { enabled: isAuthenticated && Number.isInteger(projectId) && projectId > 0 }
+    {
+      enabled: isAuthenticated && Number.isInteger(projectId) && projectId > 0,
+      // EPIC-033 S-7c (NOVO-5): obra alheia (FORBIDDEN) ou inexistente (NOT_FOUND) mostra "Obra não encontrada" logo.
+      retry: repetirSalvoAcessoNegado,
+    }
   );
   // Etapas, resumo financeiro e estatísticas: os mesmos números do editor da obra.
   const { data: detalhe } = trpc.obraProgresso.detalhe.useQuery(
