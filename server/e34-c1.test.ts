@@ -18,6 +18,9 @@ import { appRouter } from "./routers.js";
 import {
   confirmarTrocaDeEmail,
   FRASE_EMAIL_EM_USO,
+  FRASE_MUITAS_TROCAS,
+  LIMITE_TROCA_POR_DESTINATARIO_DIA,
+  LIMITE_TROCA_POR_HORA,
   hashDoToken,
   INTERVALO_MINIMO_PEDIDOS_MS,
   mascararEmail,
@@ -110,6 +113,9 @@ async function criarBanco() {
   const passos: string[] = await generateMigration(generateDrizzleJson({}), generateDrizzleJson(escolhidas));
   const pg = new PGlite();
   await pg.exec(passos.join(";\n"));
+  // Contador dos tetos (mesma tabela do login, migração 0177), para a troca de e-mail usar o contador real.
+  await pg.exec(`CREATE TABLE auth_login_tentativas (chave text PRIMARY KEY, falhas integer NOT NULL DEFAULT 0,
+    primeira_falha timestamptz NOT NULL DEFAULT now(), bloqueado_ate timestamptz)`);
   return { pg, db: drizzle(pg) };
 }
 
@@ -220,6 +226,65 @@ describe("item 8 — trocar o e-mail de login exige confirmação pelo e-mail no
     await expect(confirmarTrocaDeEmail(tokenDoLink(enviados[0].html), repositorioPadrao, t0)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await pedirTrocaDeEmail(usuario1, "antigo@exemplo.test", deps, t0);
     expect(await q(`SELECT * FROM troca_email_pendente`)).toEqual([]);
+  });
+
+  it("QA I-1: cancelar e pedir de novo não contorna o teto; a checagem de \"e-mail em uso\" também conta", async () => {
+    const { enviados, enviar } = envioFalso();
+    const deps = { repo: repositorioPadrao, enviar };
+    let t = new Date("2026-12-05T12:00:00Z").getTime();
+    // ciclo pede → cancela (volta ao atual) → pede outro endereço: só LIMITE_TROCA_POR_HORA pedidos passam
+    for (let i = 0; i < LIMITE_TROCA_POR_HORA; i++) {
+      await pedirTrocaDeEmail(usuario1, `alvo${i}@exemplo.test`, deps, new Date(t));
+      await pedirTrocaDeEmail(usuario1, "antigo@exemplo.test", deps, new Date(t));
+      t += 1_000;
+    }
+    await expect(pedirTrocaDeEmail(usuario1, "mais@exemplo.test", deps, new Date(t))).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS", message: FRASE_MUITAS_TROCAS });
+    // a consulta de cadastro (CONFLICT) fica atrás do teto: não revela mais nada
+    await expect(pedirTrocaDeEmail(usuario1, "ocupado@exemplo.test", deps, new Date(t))).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    const confirmacoes = enviados.filter(e => /confirmar-email/.test(e.html));
+    expect(confirmacoes).toHaveLength(LIMITE_TROCA_POR_HORA);
+  });
+
+  it("QA I-1: o mesmo destinatário recebe no máximo LIMITE_TROCA_POR_DESTINATARIO_DIA confirmações por dia", async () => {
+    const { enviar } = envioFalso();
+    const deps = { repo: repositorioPadrao, enviar };
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    const usuarios = [usuario1, { ...usuario1, id: 2, email: "ocupado@exemplo.test" }, { ...usuario1, id: 3, email: null }];
+    await banco.pg.exec(`INSERT INTO users (id, "openId", name, email, role) VALUES (4, 'u4', 'Quarta', 'q@exemplo.test', 'cliente')`);
+    usuarios.push({ ...usuario1, id: 4, email: "q@exemplo.test" });
+    for (let i = 0; i < LIMITE_TROCA_POR_DESTINATARIO_DIA; i++) await pedirTrocaDeEmail(usuarios[i], "vitima@exemplo.test", deps, t0);
+    await expect(pedirTrocaDeEmail(usuarios[3], "vitima@exemplo.test", deps, t0)).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+  });
+
+  it("QA I-2: envio que falha não deixa pedido pendente; salvar de novo tenta enviar outra vez", async () => {
+    const enviados: string[] = [];
+    let falhar = true;
+    const enviar: EnvioEmail = async d => { enviados.push(d.to); return !falhar; };
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    expect(await pedirTrocaDeEmail(usuario1, "novo@exemplo.test", { repo: repositorioPadrao, enviar }, t0)).toMatchObject({ situacao: "pendente", emailEnviado: false });
+    expect(await q(`SELECT * FROM troca_email_pendente`)).toEqual([]);
+    falhar = false;
+    expect(await pedirTrocaDeEmail(usuario1, "novo@exemplo.test", { repo: repositorioPadrao, enviar }, new Date(t0.getTime() + 5_000))).toMatchObject({ situacao: "pendente", emailEnviado: true });
+    expect(enviados.filter(e => e === "novo@exemplo.test")).toHaveLength(2);
+    expect(await q(`SELECT email_novo FROM troca_email_pendente`)).toEqual([{ email_novo: "novo@exemplo.test" }]);
+    // envio que lança exceção também não deixa pedido
+    await pedirTrocaDeEmail(usuario1, "antigo@exemplo.test", { repo: repositorioPadrao, enviar }, t0);
+    const lanca: EnvioEmail = async () => { throw new Error("smtp fora"); };
+    await expect(pedirTrocaDeEmail(usuario1, "x@exemplo.test", { repo: repositorioPadrao, enviar: lanca }, new Date(t0.getTime() + 120_000))).resolves.toMatchObject({ emailEnviado: false });
+    expect(await q(`SELECT * FROM troca_email_pendente`)).toEqual([]);
+  });
+
+  it("QA M-1/M-2: a troca invalida o link de definir senha e não deixa duas contas com o mesmo e-mail", async () => {
+    await banco.pg.exec(`UPDATE users SET "tokenPrimeiroAcesso" = 'tok-antigo', "tokenPrimeiroAcessoExpiraEm" = now() + interval '1 day' WHERE id = 1`);
+    const { enviados, enviar } = envioFalso();
+    const t0 = new Date("2026-12-05T12:00:00Z");
+    await pedirTrocaDeEmail(usuario1, "novo@exemplo.test", { repo: repositorioPadrao, enviar }, t0);
+    await confirmarTrocaDeEmail(tokenDoLink(enviados[0].html), repositorioPadrao, t0);
+    expect(await q(`SELECT email, "tokenPrimeiroAcesso", "tokenPrimeiroAcessoExpiraEm" FROM users WHERE id = 1`))
+      .toEqual([{ email: "novo@exemplo.test", tokenPrimeiroAcesso: null, tokenPrimeiroAcessoExpiraEm: null }]);
+    // outra conta já com o endereço: o UPDATE não troca (corrida entre duas confirmações)
+    expect(await repositorioPadrao.trocarEmail(3, "novo@exemplo.test")).toBe(false);
+    expect(await q(`SELECT email FROM users WHERE id = 3`)).toEqual([{ email: null }]);
   });
 
   it("link vencido (24 h) ou fora do formato não troca nada", async () => {

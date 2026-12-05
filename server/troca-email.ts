@@ -13,10 +13,30 @@ import { TRPCError } from "@trpc/server";
 import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { trocaEmailPendente, users } from "../drizzle/schema.js";
 import { getDb } from "./db.js";
+import { armazemNoBanco, resumo, type Chave } from "./_core/login-seguro.js";
 
 export const VALIDADE_TROCA_EMAIL_MS = 24 * 60 * 60 * 1000;
 /** Um pedido novo (para outro endereço) só depois de 1 minuto do anterior — evita usar o perfil para disparar e-mails. */
 export const INTERVALO_MINIMO_PEDIDOS_MS = 60 * 1000;
+/**
+ * Teto por conta (portão de QA do C-1, achado I-1): cada tentativa de troca para um endereço novo conta — inclusive a
+ * que é recusada por "e-mail em uso" —, guardado FORA do pedido (cancelar o pedido não zera o contador). Também há
+ * teto por destinatário, para ninguém usar o SMTP da empresa para encher a caixa de terceiros.
+ */
+export const LIMITE_TROCA_POR_HORA = 5;
+export const LIMITE_TROCA_POR_DIA = 10;
+export const LIMITE_TROCA_POR_DESTINATARIO_DIA = 3;
+export const FRASE_MUITAS_TROCAS = "Muitos pedidos de troca de e-mail seguidos. Tente de novo mais tarde.";
+
+export function chavesDaTroca(userId: number): Chave[] {
+  return [
+    { chave: `troca-email-hora:${resumo(String(userId))}`, limite: LIMITE_TROCA_POR_HORA, janelaMin: 60, bloqueioMin: 60 },
+    { chave: `troca-email-dia:${resumo(String(userId))}`, limite: LIMITE_TROCA_POR_DIA, janelaMin: 24 * 60, bloqueioMin: 24 * 60 },
+  ];
+}
+export function chaveDoDestinatario(email: string): Chave {
+  return { chave: `troca-email-dest:${resumo(normalizarEmail(email))}`, limite: LIMITE_TROCA_POR_DESTINATARIO_DIA, janelaMin: 24 * 60, bloqueioMin: 24 * 60 };
+}
 const SITE_URL = "https://www.prospectaconstrucoes.com";
 
 export const FRASE_EMAIL_EM_USO = "Este e-mail já é usado por outra conta.";
@@ -45,6 +65,8 @@ export interface RepositorioTrocaEmail {
   /** Grava (ou substitui) o pedido do usuário. */
   gravarPedido(userId: number, emailNovo: string, tokenHash: string, expiraEm: Date, agora: Date): Promise<void>;
   apagarPedido(userId: number): Promise<void>;
+  /** Conta uma tentativa nas chaves e diz se ainda está dentro do teto (true = pode). */
+  reservarTentativa(chaves: Chave[]): Promise<boolean>;
   /** Apaga e devolve o pedido do hash, só se ainda estiver na validade (uso único). */
   tomarPedido(tokenHash: string, agora: Date): Promise<{ userId: number; emailNovo: string } | null>;
   /** Troca o e-mail e derruba as sessões antigas (sessionVersion + 1). */
@@ -78,16 +100,23 @@ export async function pedirTrocaDeEmail(
     await deps.repo.apagarPedido(usuario.id);
     return { situacao: "sem_mudanca" };
   }
+  const anterior = await deps.repo.pedidoDoUsuario(usuario.id);
+  if (anterior && anterior.emailNovo === novo && anterior.expiraEm > agora) {
+    // Salvar o perfil de novo não reenvia o e-mail (o pedido só fica gravado quando o envio deu certo).
+    return { situacao: "ja_pendente", emailPendente: novo, emailEnviado: true };
+  }
+  // O teto vem ANTES da checagem de "e-mail em uso" (senão ela vira consulta ilimitada de quem tem cadastro).
+  if (!(await deps.repo.reservarTentativa(chavesDaTroca(usuario.id)))) {
+    throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: FRASE_MUITAS_TROCAS });
+  }
   if (await deps.repo.emailEmUsoPorOutro(novo, usuario.id)) {
     throw new TRPCError({ code: "CONFLICT", message: FRASE_EMAIL_EM_USO });
   }
-  const anterior = await deps.repo.pedidoDoUsuario(usuario.id);
-  if (anterior && anterior.emailNovo === novo && anterior.expiraEm > agora) {
-    // Salvar o perfil de novo não reenvia o e-mail.
-    return { situacao: "ja_pendente", emailPendente: novo, emailEnviado: true };
-  }
   if (anterior && agora.getTime() - anterior.createdAt.getTime() < INTERVALO_MINIMO_PEDIDOS_MS) {
     throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Aguarde um minuto antes de pedir outra troca de e-mail." });
+  }
+  if (!(await deps.repo.reservarTentativa([chaveDoDestinatario(novo)]))) {
+    throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: FRASE_MUITAS_TROCAS });
   }
 
   const token = randomBytes(32).toString("hex");
@@ -100,7 +129,13 @@ export async function pedirTrocaDeEmail(
     link: `${SITE_URL}/confirmar-email/${token}`,
     validadeHoras: VALIDADE_TROCA_EMAIL_MS / 3_600_000,
   });
-  const emailEnviado = await deps.enviar({ to: novo, subject: confirmacao.subject, html: confirmacao.html, recipientName: nome, templateType: "troca_email" });
+  const emailEnviado = await deps.enviar({ to: novo, subject: confirmacao.subject, html: confirmacao.html, recipientName: nome, templateType: "troca_email" })
+    .catch(() => false);
+  if (!emailEnviado) {
+    // Achado I-2 do portão de QA: sem o link enviado, o pedido não fica (senão "salvar de novo" diria que enviou).
+    await deps.repo.apagarPedido(usuario.id);
+    return { situacao: "pendente", emailPendente: novo, emailEnviado: false };
+  }
   if (atual) {
     const aviso = trocaEmailAvisoTemplate({ name: nome, emailNovoMascarado: mascararEmail(novo) });
     await deps.enviar({ to: atual, subject: aviso.subject, html: aviso.html, recipientName: nome, templateType: "troca_email" }).catch(() => false);
@@ -141,6 +176,15 @@ export const repositorioPadrao: RepositorioTrocaEmail = {
   async apagarPedido(userId) {
     await getDb().delete(trocaEmailPendente).where(eq(trocaEmailPendente.userId, userId));
   },
+  async reservarTentativa(chaves) {
+    try {
+      return (await armazemNoBanco.reservar(chaves)) === 0;
+    } catch (erro) {
+      // Mesma regra do login: o contador indisponível não derruba o perfil.
+      console.error("[troca-email] contador indisponível:", erro instanceof Error ? erro.message : "erro");
+      return true;
+    }
+  },
   async tomarPedido(tokenHash, agora) {
     const [linha] = await getDb().delete(trocaEmailPendente)
       .where(and(eq(trocaEmailPendente.tokenHash, tokenHash), gt(trocaEmailPendente.expiraEm, agora)))
@@ -149,8 +193,12 @@ export const repositorioPadrao: RepositorioTrocaEmail = {
   },
   async trocarEmail(userId, emailNovo) {
     const linhas = await getDb().update(users)
-      .set({ email: emailNovo, sessionVersion: sql`${users.sessionVersion} + 1`, updatedAt: new Date() })
-      .where(eq(users.id, userId)).returning({ id: users.id });
+      // M-1: link de definir senha mandado ao e-mail antigo deixa de valer. M-2: a unicidade é conferida no próprio
+      // UPDATE (duas confirmações simultâneas para o mesmo endereço não deixam duas contas com ele).
+      .set({ email: emailNovo, sessionVersion: sql`${users.sessionVersion} + 1`, tokenPrimeiroAcesso: null, tokenPrimeiroAcessoExpiraEm: null, updatedAt: new Date() })
+      .where(and(eq(users.id, userId),
+        sql`NOT EXISTS (SELECT 1 FROM users u2 WHERE lower(trim(u2.email)) = ${emailNovo} AND u2.id <> ${userId})`))
+      .returning({ id: users.id });
     return linhas.length > 0;
   },
 };

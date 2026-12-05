@@ -108,3 +108,27 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
 
 ## Change Log
 - 05/12/2026 — @dev (Dex): implementação dos itens 6, 8, 10 e 12; migração 0182 criada (não aplicada). Status → InReview.
+
+## QA Results
+
+**Portão 1 (05/12/2026): FAIL.**
+- I-1: o limite de 1 minuto se contornava cancelando o pedido, e a checagem de "e-mail em uso" não tinha limite.
+- I-2: um envio que falhava deixava o pedido gravado, e "salvar de novo" dizia que tinha enviado.
+- Menores: M-1 a M-7.
+
+**Correção (`server/troca-email.ts`).**
+- I-1:
+  - Teto por conta guardado fora do pedido (contador do login, `auth_login_tentativas`): 5 por hora e 10 por dia.
+  - O teto vale antes da checagem de "e-mail em uso".
+  - Teto por destinatário: 3 por dia.
+- I-2: se o envio falha ou lança erro, o pedido é apagado e o retorno é `emailEnviado: false`.
+- M-1: a troca zera o link de definir senha.
+- M-2: a unicidade do e-mail é conferida dentro do próprio UPDATE.
+- Testes novos em `server/e34-c1.test.ts`. Resultado: 25/25.
+
+**Ficam como pendência registrada:**
+- M-3: openId derivado do e-mail antigo.
+- M-4: reautenticação para trocar o e-mail.
+- M-5: o perfil não é salvo quando o teto bloqueia.
+- M-6: colar "000" depois do ponto pendente, e "1.500.25" visual durante a digitação.
+- M-7: duas abas ao mesmo tempo; o teto já limita.
