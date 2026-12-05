@@ -148,8 +148,12 @@ describe("aplicarEdicao — digitação", () => {
   it(",52 vira 0,52", () => {
     expect(digitar(",52")).toEqual({ texto: "0,52", numero: 0.52, cursor: 4 });
   });
-  it("ponto no fim vira vírgula (teclado sem vírgula); ponto no meio é ignorado", () => {
-    expect(digitar("1500.25")).toEqual({ texto: "1.500,25", numero: 1500.25, cursor: 8 });
+  it("ponto no fim fica pendente (teclado só com ponto: decimal até virar milhar); ponto no meio é ignorado", () => {
+    // Regra de 05/12 (EPIC-034 C-1): o "." separa milhar; com 1–2 dígitos
+    // depois e sem vírgula o valor é lido como decimal (teclado sem vírgula).
+    const e = digitar("1500.25");
+    expect(e).toEqual({ texto: "1.500.25", numero: 1500.25, cursor: 8 });
+    expect(finalizarTexto(e.numero)).toBe("1.500,25");
     const meio = aplicarEdicao("1.500", "1.5.00", 4);
     expect(meio).toEqual({ texto: "1.500", numero: 1500, cursor: 3 });
   });

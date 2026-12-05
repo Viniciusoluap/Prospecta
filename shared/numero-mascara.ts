@@ -1,25 +1,37 @@
-// Correção 21 (AD-01) — máscara numérica pt-BR única dos dois sistemas.
+// Correção 21 (AD-01) — máscara numérica pt-BR única.
 //
 // Lógica pura (sem React, sem DOM) por trás do `NumeroInput`
-// (`client/src/components/ui/numero-input.tsx`). Gêmea, com o mesmo texto,
-// de `web/src/lib/numero-mascara.ts` no Grupo Santa Fé — qualquer mudança
-// aqui deve ser espelhada lá.
+// (`client/src/components/ui/numero-input.tsx`). Nasceu gêmea de
+// `web/src/lib/numero-mascara.ts` no Grupo Santa Fé; desde 22/11/2026 os
+// sistemas são independentes (porte só a pedido do dono).
 //
-// Modelo de digitação (decidido em 27/10):
+// Modelo de digitação (27/10, revisto pelo dono em 05/12 — EPIC-034 C-1):
 //  - Digitação livre com vírgula decimal: os pontos de milhar aparecem
 //    enquanto a pessoa digita ("1000000" -> "1.000.000"); as casas decimais
 //    só são completadas ao sair do campo ("1.000.000" -> "1.000.000,00").
-//  - "," inicia os decimais. Um "." digitado NO FIM do texto também vira
-//    vírgula (teclado numérico do iPhone/Android sem vírgula); "." digitado
-//    no meio é ignorado (o milhar é posto pela própria máscara) — exceto com
-//    `pontoDecimal` (percentuais), em que ponto digitado é sempre decimal.
+//  - "," inicia os decimais (centavos). O "." digitado SEPARA MILHAR
+//    (decisão do dono em 05/12, que substitui a regra de 27/10 em que um
+//    "." no fim virava vírgula e "45.000,00" digitado tecla a tecla dava
+//    R$ 45,00): "45.000,00" digitado = 45.000,00.
+//    "." no meio é ignorado (o milhar é posto pela própria máscara). "." no
+//    fim fica no texto como PONTO PENDENTE ("45." , "45.0", "45.00"):
+//      · ao completar 3 dígitos depois dele, é milhar ("45.000" = 45000);
+//      · enquanto tiver 0–2 dígitos depois e nenhuma vírgula, o valor do
+//        campo é lido como decimal ("1500.25" = 1.500,25). Isso preserva o
+//        teclado numérico de celular que só tem "." (motivo da regra de
+//        27/10): quem digita "1500.25" e sai do campo fica com 1.500,25.
+//      · com ponto pendente, "," só é aceita logo depois do ponto ("45." +
+//        "," = "45,"); um segundo "." é ignorado.
+//    Com `pontoDecimal` (percentuais), ponto digitado é sempre decimal.
 //  - Decimais limitados a `casas`: tecla que excederia é ignorada (o texto
 //    não muda e o cursor não pula).
 //  - "-" em qualquer posição alterna o sinal (quando `negativo` permitido).
-//  - Colagem ("1.234,56", "1234.56", "R$ 1.234,56", "1,234.56") é
-//    interpretada por `lerNumero` e arredondada para `casas`.
+//  - Colagem ("1.234,56", "45.000,00", "45000", "45000,5", "1234.56",
+//    "R$ 1.234,56", "1,234.56") é interpretada por `lerNumero` e
+//    arredondada para `casas`.
 //  - Backspace logo depois de um ponto de milhar apaga o dígito anterior
-//    (senão a máscara recolocaria o ponto e a tecla pareceria travada).
+//    (senão a máscara recolocaria o ponto e a tecla pareceria travada); o
+//    ponto pendente é apagado normalmente.
 //  - Cursor: a nova posição mantém a mesma quantidade de dígitos (e vírgula)
 //    à direita — estável mesmo quando a máscara insere/remove pontos
 //    (inclusive no Safari do iPhone, que move o cursor para o fim quando o
@@ -162,11 +174,33 @@ export function lerNumero(texto: string | number | null | undefined, opcoes: Opc
  */
 export function mascararTexto(
   bruto: string,
-  opcoes: OpcoesNumero = {}
+  opcoes: OpcoesNumero = {},
+  pontoPendente = false
 ): { texto: string; numero: number | null; excedeu: boolean } {
   const casas = normalizarCasas(opcoes.casas);
   const sinais = (bruto.match(/-/g) ?? []).length;
   const negativo = opcoes.negativo !== false && sinais % 2 === 1;
+  if (pontoPendente && casas > 0 && !opcoes.pontoDecimal && !bruto.includes(",")) {
+    // Ponto digitado no fim ainda sem 3 dígitos depois: fica no texto e o
+    // valor é lido como decimal até virar milhar (ver o cabeçalho).
+    const sd = bruto.replace(/[^\d.]/g, "");
+    const ponto = sd.lastIndexOf(".");
+    const depois = ponto >= 0 ? sd.slice(ponto + 1) : "";
+    if (ponto >= 0 && depois.length <= 2) {
+      let inteiro = sd.slice(0, ponto).replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+      let excedeu = false;
+      const limite = maxDigitosInteiros(casas);
+      if (inteiro.length > limite) {
+        inteiro = inteiro.slice(0, limite);
+        excedeu = true;
+      }
+      const int = inteiro || "0";
+      const decimais = depois.slice(0, casas);
+      const texto = `${negativo ? "-" : ""}${agruparMilhar(int)}.${depois}`;
+      const absoluto = Number(`${int}.${decimais || "0"}`);
+      return { texto, numero: negativo && absoluto !== 0 ? -absoluto : absoluto, excedeu };
+    }
+  }
   const s = bruto.replace(/[^\d,]/g, "");
   const virgula = s.indexOf(",");
   const temVirgula = virgula >= 0 && casas > 0;
@@ -190,6 +224,15 @@ export function mascararTexto(
   return { texto, numero, excedeu };
 }
 
+/**
+ * O texto (já mascarado) termina num ponto pendente? A máscara só põe pontos
+ * de milhar seguidos de 3 dígitos; ponto com 0–2 dígitos depois, sem
+ * vírgula, só pode ser o "." que a pessoa digitou no fim.
+ */
+export function temPontoPendente(texto: string, opcoes: OpcoesNumero = {}): boolean {
+  return !opcoes.pontoDecimal && !texto.includes(",") && /\d\.\d{0,2}$/.test(texto);
+}
+
 const contarSignificativos = (t: string) => (t.match(/[\d,]/g) ?? []).length;
 
 /**
@@ -199,6 +242,8 @@ const contarSignificativos = (t: string) => (t.match(/[\d,]/g) ?? []).length;
 export function posicionarCursor(textoDigitado: string, cursorDigitado: number, textoMascarado: string): number {
   const direita = contarSignificativos(textoDigitado.slice(Math.max(0, cursorDigitado)));
   const inicio = textoMascarado.startsWith("-") ? 1 : 0;
+  // Nada à direita: cursor no fim (inclusive depois do ponto pendente "45.").
+  if (direita === 0) return textoMascarado.length;
   let restante = contarSignificativos(textoMascarado);
   if (direita >= restante) return inicio;
   for (let p = 0; p < textoMascarado.length; p++) {
@@ -232,10 +277,12 @@ export function aplicarEdicao(
   let texto = novo;
   let pos = cursor == null ? novo.length : Math.max(0, Math.min(cursor, novo.length));
   const delta = novo.length - anterior.length;
+  const anteriorPendente = temPontoPendente(anterior, opcoes);
+  let pendente = anteriorPendente;
 
   const rejeitar = (): EstadoNumero => ({
     texto: anterior,
-    numero: mascararTexto(anterior, opcoes).numero,
+    numero: mascararTexto(anterior, opcoes, anteriorPendente).numero,
     cursor: Math.max(0, Math.min(pos - Math.max(delta, 0), anterior.length)),
   });
 
@@ -248,18 +295,36 @@ export function aplicarEdicao(
     const posTecla = pos - 1;
     if (tecla === "," || tecla === ".") {
       const noFim = posTecla === anterior.length;
-      // Ponto no meio é milhar digitado (a máscara já põe) — salvo em
-      // percentuais (`pontoDecimal`), onde ponto é sempre decimal.
-      if (tecla === "." && !noFim && !opcoes.pontoDecimal) return rejeitar();
       if (casas === 0 || anterior.includes(",")) return rejeitar();
-      texto = `${novo.slice(0, posTecla)},${novo.slice(pos)}`;
-    } else if (/\d/.test(tecla) && mascararTexto(novo, opcoes).excedeu) {
+      if (opcoes.pontoDecimal) {
+        // Percentuais: ponto digitado é sempre decimal.
+        texto = `${novo.slice(0, posTecla)},${novo.slice(pos)}`;
+      } else if (tecla === ".") {
+        // Ponto separa milhar (05/12). No meio a máscara já põe; no fim fica
+        // pendente até completar 3 dígitos. Um segundo ponto é ignorado.
+        if (!noFim || anteriorPendente) return rejeitar();
+        if (!/\d/.test(anterior)) {
+          texto = `${anterior}0.`;
+          pos = texto.length;
+        }
+        pendente = true;
+      } else if (anteriorPendente) {
+        // "," depois do ponto pendente: só logo em seguida ("45." → "45,").
+        if (!noFim || !anterior.endsWith(".")) return rejeitar();
+        texto = `${anterior.slice(0, -1)},`;
+        pos = texto.length;
+        pendente = false;
+      } else {
+        texto = `${novo.slice(0, posTecla)},${novo.slice(pos)}`;
+      }
+    } else if (/\d/.test(tecla) && mascararTexto(novo, opcoes, anteriorPendente).excedeu) {
       return rejeitar();
     }
   } else if (
     delta === -1 &&
     pos > 0 &&
     anterior[pos] === "." &&
+    !(anteriorPendente && pos === anterior.lastIndexOf(".")) &&
     novo === anterior.slice(0, pos) + anterior.slice(pos + 1)
   ) {
     // Backspace sobre o ponto de milhar: apaga o dígito anterior.
@@ -277,7 +342,9 @@ export function aplicarEdicao(
     ) sufixo++;
     const trecho = novo.slice(prefixo, novo.length - sufixo);
     if (trecho.length > 1 && /\d/.test(trecho)) {
-      const canonico = canonizarColagem(trecho, opcoes);
+      // Revisão do PR #373: só dígitos são colados como estão (zeros à esquerda contam depois do ponto pendente:
+      // "45." + "000" = 45.000; "45." + "01" = 45,01).
+      const canonico = /^\d+$/.test(trecho) ? trecho : canonizarColagem(trecho, opcoes);
       const antes = novo.slice(0, prefixo);
       const depois = novo.slice(novo.length - sufixo);
       const juntos = antes + canonico + depois;
@@ -285,6 +352,7 @@ export function aplicarEdicao(
       if (substituiuTudo || (juntos.match(/,/g) ?? []).length > 1 || (/-/.test(antes + depois) && canonico.startsWith("-"))) {
         texto = canonico;
         pos = canonico.length;
+        pendente = false;
       } else {
         texto = juntos;
         pos = prefixo + canonico.length;
@@ -292,7 +360,7 @@ export function aplicarEdicao(
     }
   }
 
-  const m = mascararTexto(texto, opcoes);
+  const m = mascararTexto(texto, opcoes, pendente);
   return { texto: m.texto, numero: m.numero, cursor: posicionarCursor(texto, pos, m.texto) };
 }
 

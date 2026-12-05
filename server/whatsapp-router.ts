@@ -300,6 +300,11 @@ const templateSchema = z.object({
   conteudo: z.string().trim().min(2).max(4096),
   /** EPIC-027 C7.2: "Usar também em campanha pela API oficial" (só admin) — envia para aprovação da Meta com esta categoria. */
   apiOficial: z.object({ categoria: z.enum(["MARKETING", "UTILITY"]) }).strict().optional(),
+  /**
+   * EPIC-034 C-1 (item 10, decisão do dono em 05/12): editar um template PADRÃO que ainda não está no banco (lista
+   * vinda do código) grava o próprio padrão, pelo slug — não cria cópia "personalizado-…".
+   */
+  slugPadrao: z.string().refine(s => WHATSAPP_TEMPLATES.some(t => t.id === s), "Template padrão desconhecido.").optional(),
 });
 const variaveisPermitidas = new Set<string>(VARIAVEIS_TEMPLATE_PERMITIDAS);
 function validarConteudoTemplate(conteudo: string) {
@@ -331,6 +336,17 @@ export const whatsappRouter = router({
     if (input.id) {
       const [r] = await getDb().update(whatsappTemplates).set(dados).where(eq(whatsappTemplates.id, input.id)).returning();
       if (!r) throw new TRPCError({ code: "NOT_FOUND", message: "Template não encontrado." });
+      id = r.id;
+    } else if (input.slugPadrao) {
+      // EPIC-034 C-1 (item 10): o padrão editado é gravado no próprio slug (upsert), e os outros padrões da lista são
+      // gravados como estão (sem sobrescrever o que já existir) — senão sumiriam da tela, que só mostra a lista do
+      // código enquanto o banco não tem template algum.
+      const db = getDb();
+      const outros = WHATSAPP_TEMPLATES.filter(t => t.id !== input.slugPadrao)
+        .map(t => ({ slug: t.id, nome: t.name, categoria: t.category, conteudo: t.body, criadoPorId: ctx.user.id }));
+      if (outros.length) await db.insert(whatsappTemplates).values(outros).onConflictDoNothing({ target: whatsappTemplates.slug });
+      const [r] = await db.insert(whatsappTemplates).values({ slug: input.slugPadrao, ...dados, criadoPorId: ctx.user.id })
+        .onConflictDoUpdate({ target: whatsappTemplates.slug, set: { ...dados, ativo: true } }).returning();
       id = r.id;
     } else {
       const slug = `personalizado-${Date.now()}-${ctx.user.id}`;

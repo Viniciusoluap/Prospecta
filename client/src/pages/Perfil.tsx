@@ -13,9 +13,12 @@ import { Loader2, User, Save, Camera, CheckCircle, XCircle, ArrowLeft } from "lu
 import { useLocation } from "wouter";
 import { getLoginUrl } from "@/const";
 import { MeuConsentimento } from "@/components/consentimento/MeuConsentimento";
+
 import { AvisoConsultaCadastral } from "@/components/AvisoConsultaCadastral";
 import { useAutoPreenchimentoCep } from "@/hooks/useAutoPreenchimentoCadastral";
 import { enderecoEmLinha } from "@shared/consulta-cadastral";
+
+const normalizarCampoEmail = (e: string | null | undefined) => (e ?? "").trim().toLowerCase();
 
 const ESTADOS_BRASIL = [
   { value: "AC", label: "Acre" },
@@ -154,11 +157,30 @@ export default function Perfil() {
     }
   }, [user]);
 
+  // EPIC-034 C-1: troca do e-mail de login aguardando confirmação pelo endereço novo.
+  const emailPendente = trpc.user.emailPendente.useQuery(undefined, { enabled: isAuthenticated });
+  // Revisão do PR #373: com troca pendente, o campo mostra o e-mail pedido. Senão salvar outro campo mandaria o e-mail
+  // antigo e cancelaria a troca sem a pessoa perceber (voltar ao e-mail antigo de propósito continua cancelando).
+  const emailPedido = emailPendente.data?.email;
+  useEffect(() => {
+    if (!emailPedido) return;
+    setFormData(f => (normalizarCampoEmail(f.email) === normalizarCampoEmail(user?.email) ? { ...f, email: emailPedido } : f));
+  }, [emailPedido, user?.email]);
+
   const updateProfileMutation = trpc.user.updateProfile.useMutation({
-    onSuccess: () => {
-      toast.success("Perfil atualizado com sucesso!");
+    onSuccess: (data) => {
+      if (data.emailPendente) {
+        toast.success(
+          data.emailEnviado
+            ? `Perfil atualizado. Enviamos um link para ${data.emailPendente}: o e-mail de acesso só muda depois que você confirmar por ele.`
+            : `Perfil atualizado, mas não conseguimos enviar o link para ${data.emailPendente} agora. Tente salvar de novo mais tarde.`
+        );
+      } else {
+        toast.success("Perfil atualizado com sucesso!");
+      }
       setIsSaving(false);
       utils.auth.me.invalidate();
+      utils.user.emailPendente.invalidate();
     },
     onError: (error: { message: string }) => {
       toast.error("Erro ao atualizar perfil: " + error.message);
@@ -368,7 +390,7 @@ export default function Perfil() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email" className="text-gray-300">Email</Label>
+                  <Label htmlFor="email" className="text-gray-300">Email (opcional)</Label>
                   <Input
                     id="email"
                     type="email"
@@ -377,6 +399,15 @@ export default function Perfil() {
                     placeholder="seu@email.com"
                     className="bg-[#2a3a4a] border-[#3a4a5a] text-white placeholder:text-gray-400"
                   />
+                  {/* EPIC-034 C-1: e-mail vazio não apaga o de acesso; trocar exige confirmar pelo e-mail novo. */}
+                  <p className="text-xs text-gray-400">
+                    É o e-mail de acesso. Para trocá-lo, enviamos um link de confirmação ao endereço novo.
+                  </p>
+                  {emailPendente.data && (
+                    <p className="text-xs text-amber-300">
+                      Aguardando confirmação de {emailPendente.data.email}. Até lá, o acesso continua com o e-mail atual.
+                    </p>
+                  )}
                 </div>
               </div>
 

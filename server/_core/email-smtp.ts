@@ -259,7 +259,8 @@ export const ADMIN_NOTIFICATION_EMAIL = "atendimento@prospectaconstrucoes.com";
  * de outra pessoa (auditoria 04/12, SEG-02). O e-mail enviado continua com o link completo.
  */
 export function ocultarSegredosDoLog(html: string): string {
-  return html.replace(/(\/definir-senha\/)[^"'\s<>&]+/g, "$1[oculto]");
+  // EPIC-034 C-1: o link de confirmar a troca do e-mail de login também é segredo.
+  return html.replace(/(\/(?:definir-senha|confirmar-email)\/)[^"'\s<>&]+/g, "$1[oculto]");
 }
 
 /** Escapa HTML para evitar XSS ao interpolar texto de origem não confiável (formulários públicos) em templates de e-mail. */
@@ -357,6 +358,76 @@ export function primeiroAcessoTemplate(data: { name: string; link: string; novoU
               : "Foi solicitada a redefinição da sua senha de acesso. Defina a nova senha pelo link abaixo:"}</p>
             <p style="text-align: center;"><a href="${escapeHtml(data.link)}" class="button">Definir minha senha</a></p>
             <p style="font-size: 13px; color: #666;">Este link expira em 7 dias e só pode ser usado uma vez. Se você não pediu isso, ignore este email.</p>
+          </div>
+          <div class="footer"><p>${rodapeEmail()}</p></div>
+        </div>
+      </body>
+      </html>
+    `,
+  };
+}
+
+const ESTILO_EMAIL_CONTA = `
+          body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+          .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+          .header { background: linear-gradient(135deg, #1A2332 0%, #C9A961 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
+          .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
+          .button { display: inline-block; background: #C9A961; color: #1A2332; font-weight: bold; padding: 14px 32px; text-decoration: none; border-radius: 5px; margin-top: 20px; }
+          .footer { text-align: center; margin-top: 30px; color: #666; font-size: 13px; }`;
+
+/**
+ * EPIC-034 C-1 (item 8): confirmação da troca do e-mail de LOGIN, enviada ao endereço NOVO. O e-mail da conta só muda
+ * quando a pessoa abre o link. O link não fica no histórico (`ocultarSegredosDoLog`).
+ */
+export function trocaEmailConfirmacaoTemplate(data: { name: string; link: string; validadeHoras: number }) {
+  return {
+    subject: "Confirme seu novo e-mail de acesso",
+    html: `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8">
+        <style>${ESTILO_EMAIL_CONTA}
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header"><h1>Confirme seu novo e-mail</h1></div>
+          <div class="content">
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
+            <p>Foi pedido que este endereço passe a ser o e-mail de acesso da sua conta no sistema da ${IDENTIDADE_EMAIL}.
+              A troca só vale depois que você confirmar pelo link abaixo:</p>
+            <p style="text-align: center;"><a href="${escapeHtml(data.link)}" class="button">Confirmar novo e-mail</a></p>
+            <p style="font-size: 13px; color: #666;">Este link expira em ${data.validadeHoras} horas e só pode ser usado uma vez.
+              Depois de confirmar, entre de novo com o e-mail novo. Se você não pediu isso, ignore este e-mail: nada muda.</p>
+          </div>
+          <div class="footer"><p>${rodapeEmail()}</p></div>
+        </div>
+      </body>
+      </html>
+    `,
+  };
+}
+
+/** EPIC-034 C-1: aviso ao e-mail ANTIGO de que houve um pedido de troca (sem link; o endereço novo vai mascarado). */
+export function trocaEmailAvisoTemplate(data: { name: string; emailNovoMascarado: string }) {
+  return {
+    subject: "Pedido de troca do seu e-mail de acesso",
+    html: `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8">
+        <style>${ESTILO_EMAIL_CONTA}
+        </style>
+      </head>
+      <body>
+        <div class="container">
+          <div class="header"><h1>Pedido de troca de e-mail</h1></div>
+          <div class="content">
+            <p>Olá <strong>${escapeHtml(data.name)}</strong>,</p>
+            <p>Foi pedido, pela tela "Meu perfil", que o e-mail de acesso da sua conta passe a ser
+              <strong>${escapeHtml(data.emailNovoMascarado)}</strong>. Enquanto o novo endereço não confirmar, o seu acesso
+              continua com este e-mail.</p>
+            <p style="font-size: 13px; color: #666;">Se não foi você, troque sua senha e avise a equipe da ${IDENTIDADE_EMAIL}.</p>
           </div>
           <div class="footer"><p>${rodapeEmail()}</p></div>
         </div>
