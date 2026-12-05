@@ -347,6 +347,8 @@ describe("A9: webhook da Meta, cron, /api/health e detalhes de erro", () => {
     expect(diretiva("script-src")).not.toContain("'unsafe-eval'");
     expect(diretiva("script-src")).not.toContain("blob:");
     expect(diretiva("script-src")).toContain("'wasm-unsafe-eval'");
+    // Portão de QA do C-2: lista exata (nada de https:, * ou outra origem entrando sem revisão).
+    expect(diretiva("script-src")).toEqual(["'self'", "'wasm-unsafe-eval'", "https://vercel.live"]);
     // Conexões só para a lista conhecida (mapas, IBGE e a barra da prévia), nunca qualquer https:/wss:.
     expect(diretiva("connect-src")).not.toContain("https:");
     expect(diretiva("connect-src")).not.toContain("wss:");
@@ -354,6 +356,7 @@ describe("A9: webhook da Meta, cron, /api/health e detalhes de erro", () => {
     expect(diretiva("connect-src")).toEqual(expect.arrayContaining(["'self'", "https://server.arcgisonline.com", "https://tile.openstreetmap.org", "https://servicodados.ibge.gov.br"]));
     // Pluggy abre o iframe connect.pluggy.ai (BPO › Bancos); YouTube e Google Maps nas páginas públicas.
     expect(diretiva("frame-src")).toEqual(expect.arrayContaining(["https://connect.pluggy.ai", "https://www.youtube.com", "https://www.google.com", "blob:"]));
+    expect(diretiva("frame-src").some((o: string) => o === "https:" || o === "*" || o === "http:")).toBe(false);
     expect(diretiva("worker-src")).toEqual(["'self'", "blob:"]);
     // C-2: object-src 'none' aplicado. Conferido no Chromium: a prévia em PDF por blob: (iframe e nova aba) abre igual.
     expect(diretiva("object-src")).toEqual(["'none'"]);

@@ -115,3 +115,21 @@ Chromium headless padrão e com o Chromium completo: mesmo resultado.
 - `client/src/main.tsx`
 - `server/auditoria-seguranca-s5.test.ts`
 - `docs/stories/epics/epic-034-pendencias-auditoria/C-2-seguranca.md` (novo)
+
+## QA Results
+
+**Portão (05/12/2026): PASS**, com achados menores. Já incorporados:
+- O teste exige `script-src` exato e `frame-src` sem curinga.
+- `isEvalSupported` do pdf.js: não existe mais no pdfjs-dist 6, então não foi aplicado. O efeito é só um aviso no console, sem quebra.
+- Nota de reversão (abaixo).
+
+Ficam registrados:
+- `img-src https:` continua amplo, porque as fotos externas precisam dele.
+- Fotos antigas com URL externa podem sumir do relatório de obra em PDF.
+- Imagens `http:` sem TLS passam a ser bloqueadas.
+- `vercel.live` e o Pusher também valem em produção. É o recomendado pela Vercel.
+
+**Como reverter, se algo quebrar em produção:**
+1. Mais rápido: Instant Rollback da Vercel para a publicação anterior.
+2. Por código: renomear o cabeçalho para `Content-Security-Policy-Report-Only` e manter uma entrada aplicada só com
+   `frame-ancestors 'self'; base-uri 'self'`.
