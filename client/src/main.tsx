@@ -1,3 +1,5 @@
+// Primeiro import de propósito (EPIC-034 C-2): desliga o JIT do zod antes de qualquer esquema ser criado.
+import "./lib/zod-sem-eval";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
