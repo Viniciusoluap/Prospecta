@@ -194,7 +194,7 @@ export const repositorioPadrao: RepositorioTrocaEmail = {
   async trocarEmail(userId, emailNovo) {
     const linhas = await getDb().update(users)
       // M-1: link de definir senha mandado ao e-mail antigo deixa de valer. M-2: a unicidade é conferida no próprio
-      // UPDATE (duas confirmações simultâneas para o mesmo endereço não deixam duas contas com ele).
+      // UPDATE (reduz a janela de duas confirmações simultâneas; o definitivo é um índice único, que depende do dono).
       .set({ email: emailNovo, sessionVersion: sql`${users.sessionVersion} + 1`, tokenPrimeiroAcesso: null, tokenPrimeiroAcessoExpiraEm: null, updatedAt: new Date() })
       .where(and(eq(users.id, userId),
         sql`NOT EXISTS (SELECT 1 FROM users u2 WHERE lower(trim(u2.email)) = ${emailNovo} AND u2.id <> ${userId})`))

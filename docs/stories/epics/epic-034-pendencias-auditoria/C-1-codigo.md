@@ -126,6 +126,8 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
 - M-2: a unicidade do e-mail é conferida dentro do próprio UPDATE.
 - Testes novos em `server/e34-c1.test.ts`. Resultado: 25/25.
 
+**Portão 2: PASS** (ressalvas R-1: a corrida de M-2 fica só reduzida — índice único depende do dono; R-2: teto por destinatário pode atrasar o dono real do endereço em 24 h).
+
 **Ficam como pendência registrada:**
 - M-3: openId derivado do e-mail antigo.
 - M-4: reautenticação para trocar o e-mail.
