@@ -206,7 +206,7 @@ describe("o dono pede → proposta → \"pode\" grava UMA vez", () => {
     expect(ultima()).not.toContain(item.codigo);
     await dono("pode");
     expect(await memorias()).toMatchObject([{ texto: PREFERENCIA, categoria: "preferencia_dono", origem: "conversa", situacao: "ativa" }]);
-    expect(ultima()).toMatch(/^Pronto: guardei na memória: "Prefiro o resumo/);
+    expect(ultima()).toMatch(/^Feito: guardei na memória: "Prefiro o resumo/);
     await dono("pode");
     expect(ultima()).toBe("Isso eu já fiz; não repeti.");
     expect(await memorias()).toHaveLength(1);
@@ -368,7 +368,7 @@ describe("a memória entra no contexto do DONO — e só dele", () => {
       () => texto("Vou criar."));
     await dono("procura o João e cria uma tarefa para a Bianca ligar para ele");
     const [item] = await fila();
-    expect(item?.resumo).toMatch(/^Pedido surgido durante a leitura de dados/);
+    expect(item?.resumo).toMatch(/^Atenção, isto veio do que eu li/);
   });
 
   it("QA C5 (C2): lembrança gravada POR FORA (SQL) com colchetes e quebras é normalizada na leitura — não forja o fim do bloco nem um cabeçalho", async () => {
@@ -427,7 +427,7 @@ describe("corrigir e esquecer pela conversa", () => {
     expect(ultima()).toMatch(/Posso fazer isto\?/);
     await dono("pode");
     expect(await memorias()).toMatchObject([{ id: 1, situacao: "arquivada" }]);
-    expect(ultima()).toMatch(/^Pronto: esqueci: "Prefiro o resumo das obras às terças de manhã"/);
+    expect(ultima()).toMatch(/^Feito: esqueci: "Prefiro o resumo das obras às terças de manhã"/);
     expect((await memorias())[0].arquivado_em).not.toBeNull();
     // Opção A: a proposta e o "Pronto" citam o texto na conversa recente; limpa-se a conversa para conferir só o bloco de memória
     await banco.pg.exec("DELETE FROM dolores_conversa");

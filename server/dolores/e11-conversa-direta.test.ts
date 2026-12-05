@@ -241,7 +241,7 @@ describe("roteiros da conversa real (23/11) — pela IA, com a ordem direta", ()
     expect(await grupoPorCodigo("KHMN")).toMatchObject({ tipo: "cliente", lead_id: EMILY, situacao_confirmacao: "confirmado", decidido_por: "whatsapp:dono" });
     expect(await pendenciasAbertas()).toEqual([]);
     expect(ultima()).toMatch(/^Feito: o grupo «EMILY VICTORIA BRITO» \(grupo nº \d+\) agora é do tipo cliente de «EMILY VICTORIA BRITO SOUSA» \(cliente nº 6\)\. Lá eu só respondo quando me marcarem \(se não for esse, me diga o cliente certo\)\. Se algo estiver errado, me diga que eu corrijo\.$/);
-    expect(ultima()).not.toMatch(/Posso fazer isto|Pedido surgido durante a leitura|responda "pode"|logo abaixo/i);
+    expect(ultima()).not.toMatch(/Posso fazer isto|Pedido surgido durante a leitura|veio do que eu li|responda "pode"|logo abaixo/i);
     // o item passou pela fila (resumo + hash + auditoria) e foi executado uma vez
     expect((await fila()).map((i: any) => [i.funcao, i.situacao])).toEqual([["classificar_grupo", "executada"]]);
     // a consulta de grupos mostra o código ao modelo
@@ -271,7 +271,7 @@ describe("roteiros da conversa real (23/11) — pela IA, com a ordem direta", ()
     expect(ultima()).toMatch(/A proposta anterior ficou de lado/);
     await dono("O grupo da maria Dayane pode");
     expect(await grupoPorCodigo("AA7W")).toMatchObject({ tipo: "cliente", lead_id: MARIA });
-    expect(ultima()).toMatch(/^Pronto: o grupo «MARIA DAYANE OBRA PROSPECTA IMP»/);
+    expect(ultima()).toMatch(/^Feito: o grupo «MARIA DAYANE OBRA PROSPECTA IMP»/);
     await dono("Grupo da emily pode");
     expect(await grupoPorCodigo("KHMN")).toMatchObject({ tipo: "cliente", lead_id: EMILY });
     expect(await pendenciasAbertas()).toEqual([]);

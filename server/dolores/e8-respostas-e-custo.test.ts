@@ -15,7 +15,7 @@ import { ADMIN_MODULES } from "../../shared/admin-permissions.js";
 import { custoDoMes, custoDoUso, entradaNoLimite, linhaDoCustoParaRelatorio } from "../../shared/dolores/custo.js";
 import { estimarReais, montarRelatorio } from "../../shared/dolores/operacao.js";
 import { diasDoPlano, distribuirIgualmente, fimDoMes, montarPlano } from "../../shared/dolores/plano-atrasos.js";
-import { MAX_CARACTERES_WHATSAPP, partesDaResposta } from "../../shared/dolores/whatsapp.js";
+import { MAX_CARACTERES_WHATSAPP, mesFortaleza, partesDaResposta } from "../../shared/dolores/whatsapp.js";
 import { configuracaoAnthropicPainel } from "../_core/anthropic-painel.js";
 import { ENV } from "../_core/env.js";
 import { getDb } from "../db.js";
@@ -382,7 +382,7 @@ describe("tela — preços por modelo e cotação (só admin, pelo appRouter)", 
     const admin = caller("admin");
     await banco.pg.exec(`UPDATE dolores_operacao_config SET preco_entrada_milhao = 15, preco_saida_milhao = 75;
       INSERT INTO dolores_consumo (mes, mensagem_id, modelo, volta, tokens_entrada, tokens_saida, tokens_cache_escrita, tokens_cache_leitura, parada)
-        VALUES ('2026-11', NULL, '${HAIKU}', 1, ${REAL.entrada}, ${REAL.saida}, ${REAL.cacheEscrita}, ${REAL.cacheLeitura}, 'end_turn');`);
+        VALUES ('${mesFortaleza(new Date())}', NULL, '${HAIKU}', 1, ${REAL.entrada}, ${REAL.saida}, ${REAL.cacheEscrita}, ${REAL.cacheLeitura}, 'end_turn');`);
     // antes do preço do Haiku: usa a reserva (o preço antigo) e avisa
     const antes = await admin.dolores.operacao.situacao();
     expect(antes.gasto.custo!.usouReserva).toEqual([HAIKU]);

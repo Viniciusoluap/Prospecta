@@ -16,6 +16,7 @@
 //  (f) só chega aqui mensagem do número do dono, na conversa direta, não encaminhada e sem mídia (whatsapp.ts). Mensagem de grupo,
 //      de cliente ou de terceiro nunca chega; texto de consulta ou de ferramenta nunca é lido como resposta.
 // Nesta tabela não há texto nem dado pessoal: só ids, nível, situação e horas. Os resumos mostrados vêm de dolores_aprovacoes.
+import { linhaDeTarefasIguais } from "../../shared/dolores/edicao.js";
 import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { doloresAprovacoes } from "../../drizzle/schema-dolores-fila.js";
 import { doloresConversaPendencia, type DoloresConversaPendencia } from "../../drizzle/schema-dolores-pendencia.js";
@@ -321,7 +322,7 @@ export async function tratarConfirmacao(c: Confirmacao, ctx: Contexto): Promise<
 }
 
 /**
- * A resposta ao dono depois de executar, em voz natural e sem código: "Pronto: …" com o que foi feito; o que não deu, com o motivo.
+ * A resposta ao dono depois de executar, em voz natural e sem código: "Feito: …" com o que foi feito; o que não deu, com o motivo.
  * O que ficou esperando por falta de tempo (ou pausa) volta a ser proposta (mesma validade, sem prorrogar).
  */
 async function respostaDoResultado(lista: ItemDaPendencia[], rs: ResultadoDecisao[], ctx: Contexto & { venceEm: Date }): Promise<{ texto: string; novaId: number | null }> {
@@ -338,7 +339,11 @@ async function respostaDoResultado(lista: ItemDaPendencia[], rs: ResultadoDecisa
   }
   const partes: string[] = [];
   let novaId: number | null = null;
-  if (feitos.length) partes.push(`Pronto: ${feitos.join("; ")}.`);
+  // EPIC-025 E14 (texto curto, decisão do dono de 04/12): "Feito: …"; várias tarefas iguais feitas de uma vez viram UMA linha
+  // ("Feito: 4 tarefas \"…\" para o Yann (…), prazo segunda (07/12).")
+  const itensFeitos = rs.filter(r => r.ok).map(r => porCodigo.get(r.codigo)).filter((i): i is ItemDaPendencia => Boolean(i));
+  const agrupado = itensFeitos.length === feitos.length ? linhaDeTarefasIguais(itensFeitos, "feito") : null;
+  if (feitos.length) partes.push(`Feito: ${agrupado ?? feitos.join("; ")}.`);
   if (falhas.length) partes.push(`Não consegui: ${falhas.join(" ")}`);
   if (deNovo.length) {
     const motivo = rs.find(r => r.situacao === "bloqueada" && porCodigo.has(r.codigo));

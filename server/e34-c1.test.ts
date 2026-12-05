@@ -309,8 +309,8 @@ describe("item 8 — trocar o e-mail de login exige confirmação pelo e-mail no
     expect(mascararEmail("semarroba")).toBe("***");
   });
 
-  it("a migração 0182 é aditiva e cria o que o schema declara", () => {
-    const sql = readFileSync(new URL("../drizzle/0182_troca_email_pendente.sql", import.meta.url), "utf8");
+  it("a migração 0183 é aditiva e cria o que o schema declara", () => {
+    const sql = readFileSync(new URL("../drizzle/0183_troca_email_pendente.sql", import.meta.url), "utf8");
     expect(sql).toMatch(/ADD VALUE IF NOT EXISTS 'troca_email'/);
     expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS "troca_email_pendente"/);
     const semComentarios = sql.split("\n").filter(l => !l.trim().startsWith("--")).join("\n");

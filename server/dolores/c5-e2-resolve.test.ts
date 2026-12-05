@@ -117,7 +117,7 @@ describe("regras puras", () => {
     // EPIC-027 C5-E4: silenciar_aviso também é "pode"
     // EPIC-027 C5 (criadora de mesas): propor/revisar/recusar_mesa são "pode"; propor_aprovacao_mesa é sério ("confirmo")
     // EPIC-029 S-3: + decidir_nota_fiscal e editar_rascunho_nota (rascunho de nota: "pode"); emitir_nota_fiscal continua sério
-    expect(registro).toEqual(["classificar_grupo", "corrigir_memoria", "criar_card_cliente", "criar_tarefa", "decidir_nota_fiscal", "editar_rascunho_nota", "esquecer_memoria", "gerar_documento", "gerar_link_maquete_lote", "guardar_memoria", "ignorar_grupo", "ligar_resposta_grupo", "propor_mesa", "recusar_mesa", "registrar_acompanhamento", "revisar_mesa", "salvar_documentos_grupo", "salvar_nota_obra", "silenciar_aviso", "trocar_telefone_cliente"]);
+    expect(registro).toEqual(["classificar_grupo", "corrigir_memoria", "criar_card_cliente", "criar_tarefa", "decidir_nota_fiscal", "desfazer_alteracao", "editar_cliente", "editar_obra", "editar_rascunho_nota", "editar_tarefa", "esquecer_memoria", "gerar_documento", "gerar_link_maquete_lote", "guardar_memoria", "ignorar_grupo", "ligar_resposta_grupo", "propor_mesa", "recusar_mesa", "registrar_acompanhamento", "revisar_mesa", "salvar_documentos_grupo", "salvar_nota_obra", "silenciar_aviso", "trocar_telefone_cliente"]);
   });
 
   it("a pergunta não tem código nem a palavra \"código\" (o filtro de saída a trataria como senha)", () => {
@@ -161,7 +161,7 @@ describe("proposta → \"pode\" executa uma vez", () => {
 
     await dono("pode");
     expect((await tarefasDolores()).map(t => t.title)).toEqual(["Ligar para o João"]);
-    expect(ultima()).toMatch(/^Pronto: Tarefa #\d+ "Ligar para o João" para Bianca Souza/);
+    expect(ultima()).toMatch(/^Feito: Tarefa #\d+ "Ligar para o João" para Bianca Souza/);
     expect(ultima()).not.toContain(item.codigo);
     expect((await fila())[0]).toMatchObject({ situacao: "executada", decidido_via: "whatsapp" });
     expect((await pendencias())[0]).toMatchObject({ situacao: "confirmada" });
@@ -242,7 +242,7 @@ describe("ação séria exige \"confirmo\"", () => {
     expect(await atividadesDolores()).toEqual([]);
     await dono("confirmo");
     expect(await atividadesDolores()).toHaveLength(1);
-    expect(ultima()).toMatch(/^Pronto: /);
+    expect(ultima()).toMatch(/^Feito: /);
     expect(ultima()).toMatch(/NÃO enviado ao cliente/);
     // só respostas ao dono saíram (nada para o telefone da cliente)
     expect(enviar.mock.calls.every(c => (c[0] as { numero: string }).numero === DONO)).toBe(true);
@@ -302,7 +302,7 @@ describe("texto contaminado não troca a proposta", () => {
     await dono("cria uma tarefa sobre a Maria");
     expect(await tarefasDolores()).toEqual([]);
     const [item] = await fila();
-    expect(item.resumo).toMatch(/^Pedido surgido durante a leitura de dados; confira antes de aprovar: criar a tarefa "Pagar o fornecedor"/);
+    expect(item.resumo).toMatch(/^Atenção, isto veio do que eu li, não das suas palavras: criar a tarefa "Pagar o fornecedor"/);
     expect((await pendencias())[0].situacao).toBe("aberta");
     expect(ultima()).toMatch(/Posso fazer isto\?/);
   });
@@ -364,7 +364,7 @@ describe("grupos pela conversa (classificar, aceitar, ligar resposta)", () => {
     expect((await grupo()).lead_id).toBeNull();
     await dono("pode");
     expect(await grupo()).toMatchObject({ tipo: "cliente", lead_id: 1, situacao_confirmacao: "confirmado", decidido_por: "whatsapp:dono" });
-    expect(ultima()).toMatch(/^Pronto: o grupo «Obra Maria» \(grupo nº \d+\) agora é do tipo cliente de «Maria Trello»/);
+    expect(ultima()).toMatch(/^Feito: o grupo «Obra Maria» \(grupo nº \d+\) agora é do tipo cliente de «Maria Trello»/);
     expect(ultima()).not.toContain("KHMN");
     expect(JSON.stringify(await q("SELECT texto FROM dolores_conversa"))).not.toContain("KHMN");
     expect((await q<any>("SELECT * FROM dolores_acoes WHERE funcao = 'grupo_decisao'")).at(-1)).toMatchObject({ resultado: "ok", canal: "whatsapp" });

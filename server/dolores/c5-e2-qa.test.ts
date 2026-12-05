@@ -250,7 +250,7 @@ describe("QA 3 — injeção e resumo do sistema", () => {
     roteiro.push(() => ferramenta(["consultar_cliente", { busca: "Maria" }]), () => texto("A Maria Trello está em atendimento."));
     await dono("como está a Maria?");
     await proporTarefa("Ligar para a Maria", "cria aquela tarefa para a Bianca");
-    expect(ultima()).toMatch(/- Pedido surgido durante a leitura de dados; confira antes de aprovar: criar a tarefa "Ligar para a Maria"/);
+    expect(ultima()).toMatch(/- Atenção, isto veio do que eu li, não das suas palavras: criar a tarefa "Ligar para a Maria"/);
   });
 });
 

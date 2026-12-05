@@ -1,6 +1,6 @@
 # C-1 — Código: máscara de dinheiro, perfil/e-mail de login, template padrão e lembrete MCMV (EPIC-034)
 
-**Status:** InReview (falta o portão de QA; aplicar a migração `0182_troca_email_pendente.sql` no Neon ANTES do deploy) ·
+**Status:** InReview (falta o portão de QA; aplicar a migração `0183_troca_email_pendente.sql` no Neon ANTES do deploy) ·
 **Executor:** @dev (Dex)
 **Origem:** `docs/stories/epics/epic-033-auditoria-04-12/TABELA-FINAL.md` (coluna "Dono") — itens 6, 8, 10 e 12.
 **Decisões do dono que valem aqui:** CLAUDE.md › EPIC-034 (05/12) itens 6, 8, 10 e 12; 22/11 item 3 ("botão novo só se
@@ -55,7 +55,7 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
       anterior (o perfil não vira disparador de e-mails); voltar ao e-mail atual cancela o pedido.
 - [x] AC8.8 — "Meu perfil" avisa "Aguardando confirmação de …" (`user.emailPendente`) e o toast explica que o acesso só muda
       depois da confirmação.
-- [x] AC8.9 — Migração ADITIVA `drizzle/0182_troca_email_pendente.sql` (novo valor de enum `troca_email` + tabela nova,
+- [x] AC8.9 — Migração ADITIVA `drizzle/0183_troca_email_pendente.sql` (novo valor de enum `troca_email` + tabela nova,
       `IF NOT EXISTS`), registrada no journal; o teste do banco limpo (`schema-migracoes.test.ts`) confere contra o
       schema Drizzle. **Não aplicada em produção** (fica para o deploy; sem ela, salvar o perfil falha).
 
@@ -78,7 +78,7 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
 - `server/routers.ts` — `user.updateProfile` (e-mail opcional, vira pedido), `user.emailPendente`, `user.confirmarTrocaEmail`.
 - `server/_core/email-smtp.ts` — `trocaEmailConfirmacaoTemplate`, `trocaEmailAvisoTemplate`, `ocultarSegredosDoLog`.
 - `drizzle/schema.ts` — tabela `trocaEmailPendente`, valor `troca_email` no enum de e-mails.
-- `drizzle/0182_troca_email_pendente.sql` (novo), `drizzle/meta/_journal.json`.
+- `drizzle/0183_troca_email_pendente.sql` (novo), `drizzle/meta/_journal.json`.
 - `client/src/pages/Perfil.tsx` — "Email (opcional)", aviso de pendência e toast.
 - `client/src/pages/ConfirmarEmail.tsx` (novo), `client/src/App.tsx` — rota `/confirmar-email/:token`.
 - `server/whatsapp-router.ts`, `client/src/pages/admin/AdminWhatsApp.tsx` — `slugPadrao`.
@@ -107,7 +107,7 @@ nenhum existente servir"); EPIC-033 item 2 (link de segredo nunca fica no histó
   o próximo lembrete MCMV às 08h.
 
 ## Change Log
-- 05/12/2026 — @dev (Dex): implementação dos itens 6, 8, 10 e 12; migração 0182 criada (não aplicada). Status → InReview.
+- 05/12/2026 — @dev (Dex): implementação dos itens 6, 8, 10 e 12; migração 0183 criada (não aplicada). Status → InReview.
 
 ## QA Results
 

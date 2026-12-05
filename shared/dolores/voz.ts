@@ -60,6 +60,10 @@ export const ROTULO_CONSULTA: Readonly<Record<string, string>> = Object.freeze({
   // EPIC-027 C5 (criadora de mesas)
   consultar_limites_receita: "limites de receita das empresas",
   listar_mesas: "mesas", propor_mesa: "proposta de mesa", revisar_mesa: "proposta de mesa", propor_aprovacao_mesa: "aprovação de mesa", recusar_mesa: "proposta de mesa",
+  // EPIC-025 E14 (editar com autorização)
+  editar_tarefa: "mudança na tarefa", editar_cliente: "mudança no cadastro do cliente", editar_obra: "mudança na obra", desfazer_alteracao: "desfazer a última mudança",
+  // EPIC-025 E13 (contatos novos)
+  trocar_telefone_cliente: "telefone do cliente",
 });
 
 /** "tarefas, obras" — os rótulos das consultas feitas, sem repetir e na ordem; nome desconhecido vira "outra consulta". */

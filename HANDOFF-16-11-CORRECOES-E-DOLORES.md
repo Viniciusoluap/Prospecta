@@ -1049,3 +1049,48 @@ O dono mandou parar tudo em 24/11 e deixar o plano aqui. Nada está rodando. **E
   c2-qa-seguranca, roteamento-eco-campanha, e10-qa, e10-cobrancas, epic027-c2-qa-seguranca 269/269; tsc limpo. (b) manuais: nenhum. (c) produção: cliente manda nome, CPF e pergunta em sequência rápida → vínculo e
   resposta do atendimento de cliente.
   Próximo passo: nova passada do Codex no PR #357 e do portão de segurança sobre este commit; depois push (@devops), aplicar a 0177 e publicar.
+
+## 04/12/2026 — E14: Dolores curta, de primeira e edita com autorização
+
+Ramo `feat-dolores-e14-direta` (worktree `/home/user/Prospecta-e14`), commits locais, sem push. Story:
+`docs/stories/epics/epic-025-dolores/E14-curta-de-primeira-e-edita.md`. Decisão do dono de 04/12 (A, B e C autorizados), a partir do print
+"faz um pra cada cliente" → "não tenho acesso"; "Cria" → 4 itens com "Pedido surgido durante a leitura de dados … cliente 16";
+"Bota prazo … segunda-feira" → "não tenho como editar".
+
+- **Concluído:**
+  - **A (curta):** prompt com 2–3 linhas e "nunca diga que não tem acesso"; resumo da tarefa com o NOME do cliente (sem "cliente N", sem
+    "prioridade media"/"sem vínculo"); várias tarefas iguais = UMA linha ("Crio "…" para Yann Costa em 4 clientes (…), sem prazo? Responda
+    "pode" ou "não"."); "Feito: …" no lugar de "Pronto: …", agrupado; avisos sem "leitura de dados".
+  - **B (de primeira):** novos verbos de ação ("faz", "bota", "muda", "adia", "desfaz", "conclui"…); continuação (mensagem anterior
+    digitada pelo dono pedia ação → ferramentas continuam); `server/dolores/alvos-do-dono.ts`: alvo nomeado nas palavras digitadas pelo
+    dono → fila SEM aviso, com um "pode". Alvo só do que foi lido → aviso continua.
+  - **C (editar):** `editar_tarefa` (lote), `editar_cliente`, `editar_obra` (obra e etapa) e `desfazer_alteracao`, todas de fila/registro;
+    lista permitida em `shared/dolores/edicao.ts` + gravação em `server/dolores/edicoes.ts` (fora de `acoes/` por causa do teste estático),
+    auditoria em `dolores_edicoes` (anterior/novo), conferência do valor de hoje antes de gravar; datas faladas ("segunda-feira" = próxima
+    segunda em Imperatriz), só se ditas pelo dono.
+  - Migração **`drizzle/0182_dolores_edicoes.sql`** (aditiva). **NÃO aplicada em banco nenhum.**
+  - `RESERVA_MINIMA_ENTRADA` 22.000 → 24.000 (pior prefixo medido 22.302; as ferramentas de edição só vão ao modelo com pedido de mudança).
+- **Fora (pendências):** apagar; editar entrada do histórico (`lead_activities`); endereço/etapa/valores/CPF/telefone/responsável/LGPD do
+  lead. O exemplo do dono dizia "segunda (08/12)"; a próxima segunda depois de sexta 04/12 é 07/12 (o sistema calcula).
+- **Testes (a) automáticos:** `e14-curta-de-primeira` 12/12 (roteiro do print pelo webhook, prazo em lote 07/12 18:00, desfazer, áudio não
+  confirma, alvo lido mantém aviso, campo fora da lista recusado, "confirmo" no sério). Baterias: e11-conversa-direta, c5-e2-resolve,
+  c5-e2-qa, acoes, e9-qa-seg, e13-contatos-novos 320/320; correcoes-e3, correcoes-e3-r2, correcoes-e3-whatsapp, c5-e1-memoria,
+  c5-memoria-longa, c5-mesas 136/136 (após ajustar o texto novo); c5-mesa-comercial, c5-e3-grupo-registro, correcoes-e3-r2-whatsapp,
+  s6-reserva, c5-e1-qa-r4 88/88; s3-fiscal, e8-qa-seguranca, c5-integracao-qa 78/78; acoes-whatsapp, e9-qa-seg-r2, c5-e4-proatividade,
+  c5-tarefa-demorada 270/270; `npx tsc --noEmit` limpo. Testes antigos ajustados só ao texto novo (aviso, "Feito:", resumo da tarefa,
+  mapa de níveis/contaminação com as funções novas — o mapa de `correcoes-e3` já estava sem `trocar_telefone_cliente` na main).
+  (b) manuais: nenhum. (c) produção: repetir o roteiro do print no WhatsApp do dono depois de aplicar a 0182.
+- **Portão de QA/segurança (04/12): CONCERNS, sem achado importante aberto.** Corrigidos com teste (`270ba060`, `e14-qa-seg` 5/5):
+  nome digitado que bate com mais de um cadastro (ou vocativo da equipe) não tira mais o aviso; obra só conta como nomeada com 2+ palavras
+  do título sem empate (ou cliente único da obra); continuação só para mensagem curta (até 12 palavras) e sem interrogação.
+  Codex do PR #372 (`ca586b80`): desfazer o responsável antigo sem id, "cancela" abre as ações, linha travada (FOR UPDATE) na gravação.
+  **Decidido pelo dono em 05/12:** `dolores_edicoes` pode guardar em claro e-mail/observações anterior e novo (para desfazer). Médios/baixos sem
+  bloquear: palavras do dono valem pela janela inteira; valores fechados não conferidos contra as palavras; desfazer um desfazer refaz.
+- **05/12 — rodadas do Codex no PR #372:** concluídas e limpas no `85cdbba` ("Didn't find any major issues"). Corrigidos com teste:
+  conclusão da tarefa volta no desfazer (campo interno `concluidaEm`); responsável sem id só no desfazer; título da obra renomeia o imóvel
+  gerado (`obra-<id>-%`); valor novo inteiro na pergunta; "cancela" abre as ações; datas só-dia (previsão/início/fim) mostradas em UTC;
+  no desfazer, observações sem o teto de 5.000 e título de tarefa até 255; rótulos de voz das funções novas; texto do sistema < 6.500.
+  Migração **0182 APLICADA no Neon** (4 índices, tabela vazia).
+- **Teste do preço (e8) com mês fixo:** corrigido no PR #374.
+- **Publicado em 05/12** (PR #372). Fora da E14: o dono disse "OK, se precisar mudar eu aviso".
+- **Próximo passo:** repetir o roteiro do print no WhatsApp do dono.
