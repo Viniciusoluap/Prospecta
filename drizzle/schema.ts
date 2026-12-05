@@ -128,6 +128,8 @@ export const emailTemplateTypeEnum = pgEnum("email_template_type", [
   "maquete_3d",
   // EPIC-024 S-06 (migração 0120): proposta formal de aquisição do terreno.
   "proposta_terreno",
+  // EPIC-034 C-1 (migração 0182): confirmação da troca do e-mail de login e aviso ao e-mail antigo.
+  "troca_email",
 ]);
 export const emailStatusEnum = pgEnum("email_status", [
   "pending",
@@ -333,6 +335,19 @@ export const users = pgTable("users", {
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
+
+/**
+ * EPIC-034 C-1 (item 8, migração 0182): pedido de troca do e-mail de LOGIN feito em "Meu perfil". O e-mail só muda
+ * depois que a pessoa abre o link enviado ao endereço NOVO. Guarda só o hash (SHA-256) do token, nunca o token.
+ * Um pedido por usuário (o novo substitui o anterior); apagado ao confirmar.
+ */
+export const trocaEmailPendente = pgTable("troca_email_pendente", {
+  userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  emailNovo: varchar("email_novo", { length: 320 }).notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  expiraEm: timestamp("expira_em").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
 
 export const draws = pgTable("draws", {
   id: serial("id").primaryKey(),

@@ -321,7 +321,9 @@ export const appRouter = router({
           // EPIC-025 (QA R2 N2): o nome aparece para outros (tarefas, Dolores) — até 100 caracteres, uma linha só
           name: z.string().max(100, "O nome pode ter no máximo 100 caracteres.")
             .refine(n => !/[\u0000-\u001f\u007f\u2028\u2029]/.test(n), "O nome deve ter uma linha só, sem caracteres de controle.").optional(),
-          email: z.string().email().optional(),
+          // EPIC-034 C-1: e-mail opcional no perfil (vazio não apaga o e-mail de login); trocar exige confirmação.
+          email: z.string().trim().max(320)
+            .refine(v => v === "" || z.string().email().safeParse(v).success, "E-mail inválido.").optional(),
           cpf: z.string().max(14).optional(),
           phone: z.string().max(20).optional(),
           address: z.string().optional(),
@@ -343,8 +345,33 @@ export const appRouter = router({
           }
         }
 
-        await db.updateUserProfile(ctx.user.id, input);
-        return { success: true };
+        // EPIC-034 C-1: o e-mail de login nunca é gravado direto daqui — vira pedido confirmado pelo endereço novo
+        // (recusa antes de salvar o resto se o e-mail já for de outra conta).
+        const { email, ...perfil } = input;
+        const { pedirTrocaDeEmail, repositorioPadrao } = await import("./troca-email.js");
+        const { sendEmail } = await import("./_core/email-smtp.js");
+        const troca = await pedirTrocaDeEmail(ctx.user, email, { repo: repositorioPadrao, enviar: sendEmail });
+        await db.updateUserProfile(ctx.user.id, perfil);
+        return troca.situacao === "sem_mudanca"
+          ? { success: true as const, emailPendente: null, emailEnviado: null }
+          : { success: true as const, emailPendente: troca.emailPendente, emailEnviado: troca.emailEnviado };
+      }),
+
+    // EPIC-034 C-1: troca de e-mail de login aguardando confirmação (para a tela "Meu perfil" avisar).
+    emailPendente: protectedProcedure.query(async ({ ctx }) => {
+      const { repositorioPadrao } = await import("./troca-email.js");
+      const pedido = await repositorioPadrao.pedidoDoUsuario(ctx.user.id);
+      return pedido && pedido.expiraEm > new Date() ? { email: pedido.emailNovo, expiraEm: pedido.expiraEm } : null;
+    }),
+
+    // EPIC-034 C-1: link enviado ao e-mail novo (/confirmar-email/:token). Público: quem abre o link prova que controla
+    // o endereço novo; as sessões antigas caem e a pessoa entra de novo com o e-mail novo.
+    confirmarTrocaEmail: publicProcedure
+      .input(z.object({ token: z.string().max(128) }))
+      .mutation(async ({ input }) => {
+        const { confirmarTrocaDeEmail, repositorioPadrao } = await import("./troca-email.js");
+        const { emailNovo } = await confirmarTrocaDeEmail(input.token, repositorioPadrao);
+        return { success: true as const, email: emailNovo };
       }),
 
     // Upload de avatar
