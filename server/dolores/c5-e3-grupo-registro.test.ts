@@ -167,7 +167,7 @@ describe("o dono pede no grupo", () => {
     expect((await pendencias())[0]).toMatchObject({ situacao: "aberta", adjacente: true });
     await donoNoPrivado("pode");
     expect(await anotacoes()).toEqual([{ lead_id: 1, description: "a cliente entregou a matrícula hoje" }]);
-    expect(aoDono().at(-1)).toMatch(/^Pronto: /);
+    expect(aoDono().at(-1)).toMatch(/^Feito: /);
     await donoNoPrivado("pode");
     expect(await anotacoes()).toHaveLength(1);
     expect(aoDono().at(-1)).toMatch(/já fiz/);

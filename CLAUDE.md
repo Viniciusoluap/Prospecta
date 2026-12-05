@@ -455,6 +455,21 @@ Story: `docs/stories/epics/epic-025-dolores/E11-conversa-direta.md`.
    anotação é sempre do tipo "anotação". Vocativo, saudação e palavras de ligação nunca apontam cliente nem grupo; código de grupo que
    também é palavra ou nome ("VERA") só vale em maiúsculas. Story: `docs/stories/epics/epic-025-dolores/E11-conversa-direta.md`.
 
+## Dolores — curta, de primeira e edita (decisão do dono em 04/12/2026) (REGRA)
+
+Story: `docs/stories/epics/epic-025-dolores/E14-curta-de-primeira-e-edita.md`. O dono autorizou A, B e C:
+1. **Curta**: no máximo 2–3 linhas; sem repetir o que ele mandou; nunca id interno ("cliente 16"), nome de ferramenta nem "leitura de
+   dados". O "pode" é UMA linha (agrupada: "Crio … para o Yann em 4 clientes (…)?"); o feito é "Feito: …" curto.
+2. **De primeira**: alvo NOMEADO nas palavras que o dono digitou (conferido por código, `server/dolores/alvos-do-dono.ts`) = ordem dele:
+   vai à fila sem aviso, com um "pode". Alvo que veio só do que ela leu mantém o aviso. Nunca "não tenho acesso" ao que existe.
+3. **Edita com autorização**: tarefa (prazo, responsável, situação, prioridade, título, em lote), cadastro do cliente (nome, e-mail,
+   temperatura, retorno, observações), obra e etapa — sempre pela fila com um "pode", auditado em `dolores_edicoes` (valor anterior e
+   novo); "desfazer a última alteração" também pelo "pode". Lista permitida travada no servidor (`shared/dolores/edicao.ts`); fora dela:
+   senhas, chaves, tokens, permissões/papéis de usuário, integrações, interruptores da Dolores, CPF, telefone, valores. Apagar continua fora.
+4. "segunda-feira" = a próxima segunda no fuso de Imperatriz; a pergunta mostra a data. Data só vale se o dono a disse.
+5. Continua: só o número do dono comanda; texto lido, grupo, cliente ou colaborador nunca dispara escrita; áudio "pode" não confirma;
+   sério (apagar, dinheiro, nota fiscal, mensagem a terceiro) pede "confirmo" uma vez.
+
 ## Mapa do código — graphify (estabelecido pelo dono em 23/11/2026)
 
 Objetivo: economizar créditos. Em vez de abrir arquivo por arquivo para achar onde as coisas estão, o agente consulta

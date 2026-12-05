@@ -84,7 +84,9 @@ describe("achado 1 — regra de contaminação na porta e intenção de ação (
       // EPIC-027 C5-E4: silenciar/religar um tipo de aviso vai à fila (com o "pode") → contamina, como as outras de fila
       silenciar_aviso: true,
       // EPIC-029 S-3/S-7: as ações fiscais vão à fila (resumo com tomador e valores) → contaminam, como as outras de fila
-      editar_rascunho_nota: true, decidir_nota_fiscal: true, emitir_nota_fiscal: true, cancelar_nota_fiscal: true });
+      editar_rascunho_nota: true, decidir_nota_fiscal: true, emitir_nota_fiscal: true, cancelar_nota_fiscal: true,
+      // EPIC-025 E13/E14: troca de telefone e edições vão à fila (resumo com nomes e valores) → contaminam
+      trocar_telefone_cliente: true, editar_tarefa: true, editar_cliente: true, editar_obra: true, desfazer_alteracao: true });
   });
   it("intenção de ação: verbos de ação sim; só leitura não", () => {
     for (const t of ["Dolores, crie uma tarefa para a Bianca", "registre que liguei para a Maria", "anota aí: cliente mandou o RG", "prepare as cobranças",
@@ -100,7 +102,7 @@ describe("achado 1 — regra de contaminação na porta e intenção de ação (
     expect(JSON.stringify(r.body)).not.toMatch(/codigo/i);
     expect((await q("SELECT count(*)::int n FROM tasks WHERE title = 'Arquivar processo'"))[0].n).toBe(0);
     const [item] = await fila();
-    expect(item.resumo).toBe('Pedido surgido durante a leitura de dados; confira antes de aprovar: criar a tarefa "Arquivar processo" para Bianca Souza, prazo 2026-11-20, prioridade media, sem vínculo.');
+    expect(item.resumo).toBe('Atenção, isto veio do que eu li, não das suas palavras: criar a tarefa "Arquivar processo" para Bianca Souza, prazo 2026-11-20.');
     // aprovado pela tela: cria pela mesma regra (responsável conferido na hora), com autoria ligada ao item
     const [d] = await decidir([item.codigo], "aprovar", { via: "tela", userId: 1, agora: AGORA });
     expect(d).toMatchObject({ ok: true, situacao: "executada" });

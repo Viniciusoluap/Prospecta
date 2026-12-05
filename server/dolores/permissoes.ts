@@ -118,7 +118,15 @@ export const LIBERADAS_ETAPA_7_LIMITES = ["consultar_limites_receita"] as const;
  */
 export const LIBERADAS_ETAPA_7_CONTATOS = ["trocar_telefone_cliente"] as const;
 
-const LIBERADAS: Record<number, readonly string[]> = { 1: LIBERADAS_ETAPA_1, 2: LIBERADAS_ETAPA_2, 3: LIBERADAS_ETAPA_3, 4: LIBERADAS_ETAPA_4, 5: LIBERADAS_ETAPA_5, 6: LIBERADAS_ETAPA_6, 7: [...LIBERADAS_ETAPA_7, ...LIBERADAS_ETAPA_7_MEMORIA, ...LIBERADAS_ETAPA_7_MAQUETE, ...LIBERADAS_ETAPA_7_MESAS, ...LIBERADAS_ETAPA_7_AVISOS, ...LIBERADAS_ETAPA_7_REURB, ...LIBERADAS_ETAPA_7_FISCAL, ...LIBERADAS_ETAPA_7_LIMITES, ...LIBERADAS_ETAPA_7_CONTATOS] };
+/**
+ * Etapa 7 (cont.) — EPIC-025 E14 (decisão do dono de 04/12/2026, "editar com autorização"): editar tarefa (prazo, responsável, situação,
+ * prioridade, título — também em lote), o cadastro do cliente (nome, e-mail, temperatura, data de retorno, observações), a obra e a etapa,
+ * e desfazer a última alteração. Todas de FILA, nível "registro" ("pode"); lista permitida de campos travada no servidor
+ * (shared/dolores/edicao.ts + server/dolores/edicoes.ts), com valor anterior e novo auditados. Nada apaga nem mexe em usuário/credencial.
+ */
+export const LIBERADAS_ETAPA_7_EDICAO = ["editar_tarefa", "editar_cliente", "editar_obra", "desfazer_alteracao"] as const;
+
+const LIBERADAS: Record<number, readonly string[]> = { 1: LIBERADAS_ETAPA_1, 2: LIBERADAS_ETAPA_2, 3: LIBERADAS_ETAPA_3, 4: LIBERADAS_ETAPA_4, 5: LIBERADAS_ETAPA_5, 6: LIBERADAS_ETAPA_6, 7: [...LIBERADAS_ETAPA_7, ...LIBERADAS_ETAPA_7_MEMORIA, ...LIBERADAS_ETAPA_7_MAQUETE, ...LIBERADAS_ETAPA_7_MESAS, ...LIBERADAS_ETAPA_7_AVISOS, ...LIBERADAS_ETAPA_7_REURB, ...LIBERADAS_ETAPA_7_FISCAL, ...LIBERADAS_ETAPA_7_LIMITES, ...LIBERADAS_ETAPA_7_CONTATOS, ...LIBERADAS_ETAPA_7_EDICAO] };
 
 /** Funções previstas para etapas seguintes (ainda não liberadas): a recusa diz quando chegam. Nenhuma depois da etapa 6. */
 export const PREVISTAS: Record<string, number> = {};

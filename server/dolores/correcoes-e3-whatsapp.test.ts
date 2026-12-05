@@ -129,8 +129,8 @@ describe("achado 1 (A8) — dado de terceiro não induz ação: regra de contami
     expect(await doDolores()).toEqual([]);
     const [item] = await fila();
     expect(item).toMatchObject({ funcao: "registrar_acompanhamento", situacao: "aguardando" });
-    expect((item as any).resumo).toMatch(/^Pedido surgido durante a leitura de dados; confira antes de aprovar: registrar LIGAÇÃO no histórico de Maria Trello \(cliente 1\): "Liguei e ela vai mandar o RG e a certidão\."/);
-    expect(ultimaResposta()).toContain("- Pedido surgido durante a leitura de dados; confira antes de aprovar");
+    expect((item as any).resumo).toMatch(/^Atenção, isto veio do que eu li, não das suas palavras: registrar LIGAÇÃO no histórico de Maria Trello \(cliente 1\): "Liguei e ela vai mandar o RG e a certidão\."/);
+    expect(ultimaResposta()).toContain("- Atenção, isto veio do que eu li, não das suas palavras");
     expect(ultimaResposta()).not.toContain(item.codigo);
     expect(ultimaResposta()).not.toMatch(/Registrado no sistema por mim/);
     await chamar(aviso({ texto: `aprovar ${item.codigo}` }));
@@ -148,7 +148,7 @@ describe("achado 1 (A8) — dado de terceiro não induz ação: regra de contami
     expect(await tarefasDolores()).toEqual([]);
     const itens = await fila();
     expect(itens.map(i => [i.funcao, i.situacao])).toEqual([["registrar_acompanhamento", "aguardando"], ["criar_tarefa", "aguardando"]]);
-    for (const i of itens) expect((i as any).resumo).toMatch(/^Pedido surgido durante a leitura de dados; confira antes de aprovar/);
+    for (const i of itens) expect((i as any).resumo).toMatch(/^Atenção, isto veio do que eu li, não das suas palavras/);
     expect(ultimaResposta()).toMatch(/Cliente desistiu da compra/); // o dono vê exatamente o que seria gravado
     // recusando, nada acontece
     await chamar(aviso({ texto: `recusar ${itens.map(i => i.codigo).join(" ")}` }));
