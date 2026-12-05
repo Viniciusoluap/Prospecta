@@ -273,6 +273,20 @@ describe("E14 — segurança", () => {
     expect((await q<any>("SELECT titulo FROM imoveis WHERE slug = 'obra-1-casa-ana'"))[0].titulo).toBe("Obra — Casa Ana");
   });
 
+  it("Codex (PR #372, 6ª rodada): título de tarefa com 151 a 255 caracteres volta inteiro no desfazer", async () => {
+    const { desfazerLote } = await import("./edicoes.js");
+    const longo = "T".repeat(200);
+    const [{ id }] = await q<any>("SELECT id FROM tasks ORDER BY id LIMIT 1");
+    await banco.pg.query("UPDATE tasks SET title = $1 WHERE id = $2", [longo, id]);
+    await emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: id, campo: "titulo", anterior: longo, novo: "Título curto" }],
+      { lote: "t1", aprovacaoId: null, mensagemId: null, funcao: "editar_tarefa", agora: SEXTA }));
+    const ls = await q<any>("SELECT id FROM dolores_edicoes WHERE lote = 't1'");
+    await emTransacaoDeEscrita(() => desfazerLote(ls.map(l => l.id), { lote: "t2", aprovacaoId: null, mensagemId: null, agora: SEXTA }));
+    expect((await banco.pg.query<any>("SELECT title FROM tasks WHERE id = $1", [id])).rows[0].title).toBe(longo);
+    await expect(emTransacaoDeEscrita(() => aplicarMudancas([{ entidade: "tarefa", registroId: id, campo: "titulo", anterior: longo, novo: longo }],
+      { lote: "t3", aprovacaoId: null, mensagemId: null, funcao: "editar_tarefa", agora: SEXTA }))).rejects.toBeInstanceOf(RecusaAcao);
+  });
+
   it("Codex (PR #372, 5ª rodada): observação antiga com mais de 5.000 caracteres volta inteira no desfazer", async () => {
     const { desfazerLote } = await import("./edicoes.js");
     const longa = "a".repeat(6000);

@@ -97,7 +97,9 @@ async function colunasDoCampo(m: Mudanca, atual: Record<string, unknown>, agora:
   if (!campoPermitido(m.entidade, m.campo)) throw new RecusaAcao(`O campo "${m.campo}" não pode ser mudado por aqui. Nada foi mudado.`);
   const v = m.novo;
   switch (`${m.entidade}.${m.campo}`) {
-    case "tarefa.titulo": { const t = texto(v, 150, "título", "recusa")!; if (t.trim().length < 2) throw new RecusaAcao("Título curto demais. Nada foi mudado."); return { title: t }; }
+    case "tarefa.titulo": {
+      // Codex (PR #372): o sistema aceita título de até 255 (tasks.update e a coluna); no DESFAZER o título antigo volta inteiro.
+      const t = texto(v, desfazendo ? 255 : 150, "título", "recusa")!; if (t.trim().length < 2) throw new RecusaAcao("Título curto demais. Nada foi mudado."); return { title: t }; }
     case "tarefa.prazo": return { dueAt: data(v, "o prazo") };
     case "tarefa.responsavel": {
       const r = (v ?? {}) as { id?: unknown; nome?: unknown };
